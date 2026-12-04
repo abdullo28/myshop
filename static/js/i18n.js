@@ -1,9 +1,11 @@
 "use strict";
-/* i18n: Uzbek is the source language of the UI. In Russian mode every text node and
+/* i18n: Uzbek is the source language of the UI. In Russian/English mode every text node and
    placeholder/title/aria-label is translated as it appears in the DOM (MutationObserver),
-   including server error messages. Add new UI strings to RU (exact text) or RU_PATTERNS. */
+   including server error messages. Add new UI strings to RU / EN (exact text) or *_PATTERNS.
+   EN and EN_PATTERNS live in i18n-en.js, which is loaded before this file. */
 
-const LANG = (() => { try { return JSON.parse(localStorage.getItem("lang")) === "ru" ? "ru" : "uz"; } catch { return "uz"; } })();
+const LANGS = [["uz", "O'Z", "O'zbekcha"], ["ru", "RU", "Русский"], ["en", "EN", "English"]];
+const LANG = (() => { try { const l = JSON.parse(localStorage.getItem("lang")); return LANGS.some(([c]) => c === l) ? l : "uz"; } catch { return "uz"; } })();
 document.documentElement.lang = LANG;
 
 function setLang(l) {
@@ -488,19 +490,25 @@ const RU_PATTERNS = [
   ["dan {}", "от {}"],
   ["{} dona", (n) => `${n} шт.`],
   ["{} · {}", "{} · {}"],
-].map(([src, dst]) => {
+];
+
+const compilePatterns = (list) => list.map(([src, dst]) => {
   const re = new RegExp("^" + src.split("{}").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)") + "$");
   return [re, dst];
 });
+const I18N = {
+  ru: { dict: RU, patterns: compilePatterns(RU_PATTERNS) },
+  en: { dict: typeof EN === "object" ? EN : {}, patterns: compilePatterns(typeof EN_PATTERNS === "object" ? EN_PATTERNS : []) },
+}[LANG];
 
 /** translate one string (no-op in Uzbek mode) */
 function tr(s) {
-  if (LANG !== "ru" || !s || !/[A-Za-z]/.test(s)) return s;
+  if (!I18N || !s || !/[A-Za-z]/.test(s)) return s;
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
   const core = m[2].replace(/\s+/g, " ");
-  let r = RU[core];
+  let r = I18N.dict[core];
   if (r === undefined) {
-    for (const [re, dst] of RU_PATTERNS) {
+    for (const [re, dst] of I18N.patterns) {
       const mm = re.exec(core);
       if (!mm) continue;
       const caps = mm.slice(1).map(tr);
@@ -512,7 +520,7 @@ function tr(s) {
   return r === undefined ? s : m[1] + r + m[3];
 }
 
-if (LANG === "ru") {
+if (I18N) {
   const ATTRS = ["placeholder", "title", "aria-label"];
   const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE"]);
   const noTr = (el) => !el || SKIP.has(el.nodeName) || !!el.closest?.('[translate="no"]');

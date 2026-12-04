@@ -279,7 +279,7 @@ function renderChrome() {
   $("#topRight").innerHTML = `
     <a class="top-btn create" href="/add" data-link>${I.plus}<span>Yaratish</span></a>
     <a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>
-    <button class="top-btn lang-btn" id="langBtn" translate="no" title="${LANG === "ru" ? "Сменить язык" : "Tilni almashtirish"}">${LANG === "ru" ? "O'Z" : "RU"}</button>
+    <button class="top-btn lang-btn" id="langBtn" translate="no" title="${{ uz: "Tilni almashtirish", ru: "Сменить язык", en: "Change language" }[LANG]}">${LANGS.find(([c]) => c === LANG)[1]}</button>
     <button class="top-btn icon" id="themeBtn" aria-label="Mavzuni almashtirish">${document.documentElement.dataset.theme === "light" ? I.moon : I.sun}</button>
     ${me ? `<button class="me-btn" id="meBtn" aria-label="Profil">${avatarHtml(me.name, me.avatar, "avatar sm")}</button>`
          : `<a class="btn btn-light login-btn" href="/login" data-link>Kirish</a>`}`;
@@ -292,7 +292,17 @@ function renderChrome() {
 function closeMenus() { $$(".menu").forEach((m) => m.remove()); }
 
 document.addEventListener("click", (e) => {
-  if (e.target.closest("#langBtn")) return setLang(LANG === "ru" ? "uz" : "ru");
+  const langPick = e.target.closest("[data-lang]");
+  if (langPick) { closeMenus(); return langPick.dataset.lang === LANG ? null : setLang(langPick.dataset.lang); }
+  if (e.target.closest("#langBtn")) {
+    if ($(".menu")) return closeMenus();
+    const m = document.createElement("div");
+    m.className = "menu lang-menu";
+    m.setAttribute("translate", "no");
+    m.innerHTML = LANGS.map(([c, short, name]) => `<button data-lang="${c}" class="${c === LANG ? "on" : ""}"><b>${short}</b> ${name}${c === LANG ? " " + I.check : ""}</button>`).join("");
+    document.body.appendChild(m);
+    return;
+  }
   if (e.target.closest("#themeBtn")) {
     const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;

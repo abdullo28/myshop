@@ -784,3 +784,7 @@ dialog.modal.drawer {
 /* Russian: capitalize only the first letter ("Товары для дома", not "Товары Для Дома") */
 html[lang="ru"] .side-cats a, html[lang="ru"] .chip { text-transform: none; }
 html[lang="ru"] .side-cats a::first-letter, html[lang="ru"] .chip::first-letter { text-transform: uppercase; }
+.lang-menu { min-width: 200px; }
+.lang-menu button b { display: inline-block; width: 32px; font-size: 13px; color: var(--muted); }
+.lang-menu button.on { font-weight: 700; }
+.lang-menu button svg { margin-left: auto; color: var(--accent-soft); }
