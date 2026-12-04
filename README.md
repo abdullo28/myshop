@@ -17,6 +17,13 @@ py server.py --dev
 
 Brauzerda: http://localhost:8000
 
+## Tillar
+
+Sayt o'zbek va rus tillarida ishlaydi — tepadagi **RU / O'Z** tugmasi bilan almashtiriladi (tanlov brauzerda saqlanadi).
+Interfeys matnlari o'zbek tilida yoziladi; rus tarjimasi `static/js/i18n.js` dagi `RU` lug'atida
+(o'zgaruvchan matnlar uchun `RU_PATTERNS`). Yangi matn qo'shsangiz, tarjimasini ham shu yerga qo'shing.
+Foydalanuvchilar kiritgan matnlar (video nomi, mahsulot nomi va h.k.) tarjima qilinmaydi.
+
 ## Rollar
 
 | Rol | Imkoniyatlar |
@@ -72,7 +79,7 @@ $env:GOOGLE_CLIENT_ID="xxxx.apps.googleusercontent.com"; $env:ADMIN_EMAILS="siz@
 - `db.py` — sxema va migratsiyalar (eski bazalar avtomatik yangilanadi)
 - `auth.py` — Telegram/Google tekshiruvi, sessiyalar, Telegram xabarnomalari
 - `api.py` — barcha API: videolar, do'konlar, mahsulotlar, buyurtmalar, admin
-- `static/js/` — `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
+- `static/js/` — `i18n.js` (o'zbek/rus tili), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)
 

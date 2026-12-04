@@ -41,6 +41,7 @@ page(/^\/login$/, (m, params) => {
     sc.dataset.radius = "12";
     sc.dataset.requestAccess = "write"; // so the bot can send order notifications
     sc.dataset.onauth = "onTelegramAuth(user)";
+    sc.dataset.lang = LANG;
     $("#tgLogin").appendChild(sc);
   }
   if (cfg.googleClientId) {
@@ -49,7 +50,7 @@ page(/^\/login$/, (m, params) => {
         client_id: cfg.googleClientId,
         callback: (resp) => post("/api/auth/google", { credential: resp.credential }).then(done).catch((err) => toast(err.message)),
       });
-      google.accounts.id.renderButton($("#gLogin"), { theme: "filled_black", size: "large", shape: "pill", text: "signin_with", width: 280 });
+      google.accounts.id.renderButton($("#gLogin"), { theme: "filled_black", size: "large", shape: "pill", text: "signin_with", width: 280, locale: LANG === "ru" ? "ru" : "uz" });
     };
     if (window.google?.accounts) init();
     else {

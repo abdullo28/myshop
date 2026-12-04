@@ -778,3 +778,9 @@ dialog.modal.drawer {
   dialog.modal.drawer { border-radius: 0; }
   .drawer-body { padding: 18px 14px 40px; }
 }
+
+/* language switch */
+.lang-btn { font-size: 14px; font-weight: 800; letter-spacing: .04em; padding: 0 12px; border: 1px solid var(--line); height: 40px; }
+/* Russian: capitalize only the first letter ("Товары для дома", not "Товары Для Дома") */
+html[lang="ru"] .side-cats a, html[lang="ru"] .chip { text-transform: none; }
+html[lang="ru"] .side-cats a::first-letter, html[lang="ru"] .chip::first-letter { text-transform: uppercase; }
