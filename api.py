@@ -142,6 +142,7 @@ def item_json(row, shop=None):
         "id": row["id"], "shopId": row["shop_id"], "title": row["title"], "description": row["description"],
         "price": row["price"], "oldPrice": row["old_price"], "images": json.loads(row["images"] or "[]"),
         "stock": row["stock"], "active": bool(row["active"]), "createdAt": row["created_at"],
+        "sku": row["sku"],
     }
     if shop is not None:
         out["shop"] = {"id": shop["id"], "slug": shop["slug"], "name": shop["name"], "logo": shop["logo"]}
@@ -149,7 +150,9 @@ def item_json(row, shop=None):
 
 
 def order_json(c, o, with_user=False):
-    items = c.execute("SELECT * FROM order_items WHERE order_id=? ORDER BY id", (o["id"],)).fetchall()
+    items = c.execute(
+        """SELECT oi.*, it.sku AS cur_sku FROM order_items oi LEFT JOIN items it ON it.id = oi.item_id
+           WHERE oi.order_id=? ORDER BY oi.id""", (o["id"],)).fetchall()
     events = c.execute("SELECT * FROM order_events WHERE order_id=? ORDER BY id", (o["id"],)).fetchall()
     shop = c.execute("SELECT id, slug, name, phone, telegram FROM shops WHERE id=?", (o["shop_id"],)).fetchone()
     out = {
@@ -160,7 +163,7 @@ def order_json(c, o, with_user=False):
         "deliveryDate": o["delivery_date"], "deliveryTime": o["delivery_time"], "comment": o["comment"],
         "total": o["total"], "createdAt": o["created_at"], "updatedAt": o["updated_at"],
         "items": [{"itemId": i["item_id"], "title": i["title"], "price": i["price"], "qty": i["qty"],
-                   "image": i["image"]} for i in items],
+                   "image": i["image"], "sku": i["sku"] or i["cur_sku"] or ""} for i in items],
         "events": [{"status": e["status"], "label": db.ORDER_STATUSES.get(e["status"], e["status"]),
                     "actor": e["actor"], "note": e["note"], "createdAt": e["created_at"]} for e in events],
     }
@@ -595,7 +598,10 @@ def validate_item(d):
     stock = to_int(d.get("stock"), -1)
     if not 0 <= stock <= 1_000_000:
         fail("Ombordagi sonini kiriting (0 yoki ko'proq)")
-    return {"title": title, "description": s(d.get("description"), 3000), "price": price, "old_price": old,
+    sku = s(d.get("sku"), 40).upper().replace(" ", "-")
+    if sku and not re.fullmatch(r"[A-Z0-9][A-Z0-9_.\-/]*", sku):
+        fail("SKU faqat lotin harflari, raqamlar va - _ . / belgilaridan iborat bo'lsin")
+    return {"title": title, "sku": sku, "description": s(d.get("description"), 3000), "price": price, "old_price": old,
             "images": json.dumps(clean), "stock": stock, "active": 1 if d.get("active", True) else 0}
 
 
@@ -639,14 +645,23 @@ def seller_items(req):
     return [dict(item_json(r), sold=r["sold"]) for r in rows]
 
 
+def check_sku(req, sku, item_id=0):
+    if sku and req.c.execute("SELECT 1 FROM items WHERE shop_id=? AND sku=? AND id<>?",
+                             (req.shop["id"], sku, item_id)).fetchone():
+        fail(f"«{sku}» SKU boshqa mahsulotda bor. Boshqa SKU kiriting.")
+
+
 @route("POST", r"/api/seller/items", role="seller")
 def create_item(req):
     d = validate_item(req.body)
+    check_sku(req, d["sku"])
     cur = req.c.execute(
-        """INSERT INTO items (shop_id, title, description, price, old_price, images, stock, active, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        (req.shop["id"], d["title"], d["description"], d["price"], d["old_price"], d["images"], d["stock"],
-         d["active"], now(), now()))
+        """INSERT INTO items (shop_id, title, sku, description, price, old_price, images, stock, active, created_at,
+           updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (req.shop["id"], d["title"], d["sku"], d["description"], d["price"], d["old_price"], d["images"],
+         d["stock"], d["active"], now(), now()))
+    if not d["sku"]:
+        req.c.execute("UPDATE items SET sku=? WHERE id=?", (f"MS-{cur.lastrowid:05d}", cur.lastrowid))
     return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -661,11 +676,13 @@ def own_item(req, item_id):
 def update_item(req, item_id):
     own_item(req, item_id)
     d = validate_item(req.body)
+    d["sku"] = d["sku"] or f"MS-{int(item_id):05d}"
+    check_sku(req, d["sku"], int(item_id))
     req.c.execute(
-        """UPDATE items SET title=?, description=?, price=?, old_price=?, images=?, stock=?, active=?, updated_at=?
-           WHERE id=?""",
-        (d["title"], d["description"], d["price"], d["old_price"], d["images"], d["stock"], d["active"], now(),
-         int(item_id)))
+        """UPDATE items SET title=?, sku=?, description=?, price=?, old_price=?, images=?, stock=?, active=?,
+           updated_at=? WHERE id=?""",
+        (d["title"], d["sku"], d["description"], d["price"], d["old_price"], d["images"], d["stock"], d["active"],
+         now(), int(item_id)))
     return item_json(req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone())
 
 
@@ -752,8 +769,8 @@ def create_order(req):
         for it, q in its:
             imgs = json.loads(it["images"] or "[]")
             req.c.execute(
-                "INSERT INTO order_items (order_id, item_id, title, price, qty, image) VALUES (?,?,?,?,?,?)",
-                (oid, it["id"], it["title"], it["price"], q, imgs[0] if imgs else ""))
+                "INSERT INTO order_items (order_id, item_id, title, price, qty, image, sku) VALUES (?,?,?,?,?,?,?)",
+                (oid, it["id"], it["title"], it["price"], q, imgs[0] if imgs else "", it["sku"]))
         add_event(req.c, oid, "new", "customer", comment)
         created.append(oid)
         owner = req.c.execute(

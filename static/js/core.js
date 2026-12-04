@@ -83,9 +83,9 @@ function copyText(text) {
 }
 
 /* simple modal on <dialog> */
-function modal(html, { wide = false } = {}) {
+function modal(html, { wide = false, drawer = false } = {}) {
   const d = document.createElement("dialog");
-  d.className = "modal" + (wide ? " wide" : "");
+  d.className = "modal" + (wide ? " wide" : "") + (drawer ? " drawer" : "");
   d.innerHTML = `<button class="modal-x" aria-label="Yopish" value="close">${I.close}</button>${html}`;
   document.body.appendChild(d);
   d.querySelector(".modal-x").addEventListener("click", () => d.close());
@@ -236,6 +236,14 @@ const NAV = [
   { path: "/saved", label: "Saqlanganlar", icon: "bookmark" },
 ];
 
+const SELLER_NAV = [
+  { path: "/seller", label: "Bosh sahifa", icon: "chart" },
+  { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders" },
+  { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
+  { path: "/seller/videos", label: "Videolar", icon: "feed" },
+  { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
+];
+
 function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
@@ -251,7 +259,18 @@ function renderChrome() {
   const active = (p) => p === "/" ? (path === "/" || path.startsWith("/v/")) : path === p || path.startsWith(p + "/");
   const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span></a>`;
   const cab = cabinetLinks();
-  $("#nav").innerHTML = NAV.map(link).join("") + (cab.length ? `<div class="nav-sep"></div>` + cab.map(link).join("") : "");
+  const sellerMode = !!(state.me?.shop && /^\/seller(\/|$)/.test(path));
+  document.body.classList.toggle("seller-mode", sellerMode);
+  if (sellerMode) {
+    const sh = state.me.shop;
+    const sl = (n) => `<a href="${n.path}" data-link class="${path === n.path ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" ${state.sellerNew ? "" : "hidden"}>${state.sellerNew || ""}</b>` : ""}</a>`;
+    $("#nav").innerHTML = `<a class="shop-switch" href="/s/${esc(sh.slug)}" data-link title="Do'konni ko'rish">${avatarHtml(sh.name, sh.logo, "avatar sm")}
+        <span class="ss-t"><b>${esc(sh.name)}</b><small>Do'konni ko'rish</small></span>${I.ext}</a>`
+      + SELLER_NAV.map(sl).join("")
+      + `<div class="nav-sep"></div>` + sl({ path: "/", label: "Saytga qaytish", icon: "feed" });
+  } else {
+    $("#nav").innerHTML = NAV.map(link).join("") + (cab.length ? `<div class="nav-sep"></div>` + cab.map(link).join("") : "");
+  }
   $("#sideCats").innerHTML = "<h4>Kategoriyalar</h4>" + state.categories.map((c) =>
     `<a href="/explore?c=${encodeURIComponent(c)}" data-link class="${path === "/explore" && state.category === c ? "active" : ""}">${esc(c)}</a>`).join("");
 

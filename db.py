@@ -178,6 +178,9 @@ def init():
         _add_column(c, "videos", "shop_id", "INTEGER REFERENCES shops(id)")
         _add_column(c, "products", "item_id", "INTEGER")
         _add_column(c, "comments", "user_id", "INTEGER")
+        _add_column(c, "items", "sku", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "order_items", "sku", "TEXT NOT NULL DEFAULT ''")
+        c.execute("UPDATE items SET sku = 'MS-' || printf('%05d', id) WHERE sku = ''")
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
             c.execute("""INSERT INTO products (video_id, kind, url, title)
                          SELECT video_id, kind, url, label FROM links""")
