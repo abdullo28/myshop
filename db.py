@@ -1,0 +1,190 @@
+"""SQLite ma'lumotlar bazasi: sxema, migratsiyalar va yordamchi funksiyalar."""
+
+import os
+import sqlite3
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "myshop.db"))
+
+ROLES = ("user", "seller", "admin")
+ORDER_STATUSES = {
+    "new": "Yangi",
+    "confirmed": "Tasdiqlandi",
+    "shipping": "Yetkazilmoqda",
+    "delivered": "Yetkazildi",
+    "cancelled": "Bekor qilindi",
+}
+# seller may move an order only forward along this chain (or cancel it)
+ORDER_FLOW = {
+    "new": ("confirmed", "cancelled"),
+    "confirmed": ("shipping", "cancelled"),
+    "shipping": ("delivered", "cancelled"),
+    "delivered": (),
+    "cancelled": (),
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE,
+    google_sub TEXT UNIQUE,
+    tg_id INTEGER UNIQUE,
+    tg_username TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'user',      -- user | seller | admin
+    blocked INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    last_login INTEGER
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shops (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    logo TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    telegram TEXT NOT NULL DEFAULT '',
+    instagram TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',  -- active | blocked
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, shop_id)
+);
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    price INTEGER NOT NULL,
+    old_price INTEGER,
+    images TEXT NOT NULL DEFAULT '[]',      -- JSON list of URLs
+    stock INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    video_id TEXT NOT NULL,
+    video_url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'boshqa',
+    likes INTEGER NOT NULL DEFAULT 0,
+    saves INTEGER NOT NULL DEFAULT 0,
+    views INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                     -- myshop | uzum | instagram | telegram | website
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    shop TEXT NOT NULL DEFAULT '',
+    price INTEGER,
+    old_price INTEGER,
+    image TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    status TEXT NOT NULL DEFAULT 'new',
+    customer_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    region TEXT NOT NULL,
+    address TEXT NOT NULL,
+    delivery_date TEXT NOT NULL,            -- YYYY-MM-DD
+    delivery_time TEXT NOT NULL,            -- e.g. 12:00-15:00
+    comment TEXT NOT NULL DEFAULT '',
+    total INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    item_id INTEGER,                        -- no FK: the item may be deleted later
+    title TEXT NOT NULL,
+    price INTEGER NOT NULL,
+    qty INTEGER NOT NULL,
+    image TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS order_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    actor TEXT NOT NULL,                    -- customer | seller | admin
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_video ON products(video_id);
+CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id);
+CREATE INDEX IF NOT EXISTS idx_items_shop ON items(shop_id);
+CREATE INDEX IF NOT EXISTS idx_orders_shop ON orders(shop_id, status);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+"""
+
+
+def connect():
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def _columns(c, table):
+    return {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_column(c, table, column, ddl):
+    if column not in _columns(c, table):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def init():
+    c = connect()
+    try:
+        c.execute("PRAGMA journal_mode = WAL")
+        c.executescript(SCHEMA)
+        # --- migrations from earlier versions
+        _add_column(c, "videos", "saves", "INTEGER NOT NULL DEFAULT 0")
+        _add_column(c, "videos", "user_id", "INTEGER REFERENCES users(id)")
+        _add_column(c, "videos", "shop_id", "INTEGER REFERENCES shops(id)")
+        _add_column(c, "products", "item_id", "INTEGER")
+        _add_column(c, "comments", "user_id", "INTEGER")
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
+            c.execute("""INSERT INTO products (video_id, kind, url, title)
+                         SELECT video_id, kind, url, label FROM links""")
+            if "price" in _columns(c, "videos"):  # first version kept one price per video
+                c.execute("""UPDATE products SET price = (SELECT price FROM videos v WHERE v.id = products.video_id)
+                             WHERE id IN (SELECT MIN(id) FROM products GROUP BY video_id)""")
+            c.execute("DROP TABLE links")
+        c.commit()
+    finally:
+        c.close()

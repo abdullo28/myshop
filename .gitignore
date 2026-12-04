@@ -1,0 +1,6 @@
+myshop.db
+myshop.db-*
+uploads/
+__pycache__/
+# local editor / Claude settings (contain machine-specific paths)
+.claude/

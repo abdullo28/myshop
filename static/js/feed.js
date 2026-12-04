@@ -1,0 +1,437 @@
+"use strict";
+/* feed (reels), catalog grids */
+
+function detectKind(url) {
+  if (/^\/p\/\d+/.test(url) || /myshop\.uz\/p\/\d+/i.test(url)) return "myshop";
+  let host = "";
+  try { host = new URL(/^https?:\/\//i.test(url) ? url : "https://" + url).hostname.toLowerCase(); } catch {}
+  if (host === "uzum.uz" || host.endsWith(".uzum.uz")) return "uzum";
+  if (host === "t.me" || host === "telegram.me" || host.endsWith(".t.me")) return "telegram";
+  if (host === "instagram.com" || host.endsWith(".instagram.com")) return "instagram";
+  return "website";
+}
+function shopFromUrl(url) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(url) ? url : "https://" + url);
+    const kind = detectKind(url);
+    const first = u.pathname.split("/").filter(Boolean)[0];
+    if ((kind === "telegram" || kind === "instagram") && first) return "@" + first;
+    if (kind === "uzum") return "Uzum Market";
+    return u.hostname.replace(/^www\./, "");
+  } catch { return ""; }
+}
+function parseVideo(url) {
+  url = url.trim();
+  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+  let m = url.match(/^https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/([\w-]{11})/i)
+       || url.match(/^https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?(?:.*&)?v=([\w-]{11})/i)
+       || url.match(/^https?:\/\/youtu\.be\/([\w-]{11})/i);
+  if (m) return { source: "youtube", id: m[1] };
+  m = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:reel|reels|p)\/([\w-]+)/i);
+  if (m) return { source: "instagram", id: m[1] };
+  return null;
+}
+const thumb = (v) => v.source === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg` : null;
+function embedUrl(v) {
+  const id = encodeURIComponent(v.videoId);
+  if (v.source === "youtube") {
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=${state.muted ? 1 : 0}&loop=1&playlist=${id}` +
+      `&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+  }
+  return `https://www.instagram.com/reel/${id}/embed/`;
+}
+
+/* ================================================================ reels feed */
+let observer;
+const viewed = new Set();
+
+page(/^\/$/, () => renderFeed(null));
+page(/^\/v\/(\d+)$/, (m) => renderFeed(Number(m[1])));
+
+async function renderFeed(startId) {
+  app.innerHTML = `<div class="lenta">
+    <div class="stage"><div class="track" id="track"></div></div>
+    <aside class="info" id="info"></aside>
+  </div>`;
+  let list = state.grid.some((v) => v.id === startId) ? state.grid : state.feed;
+  if (!list.length || (startId && !list.some((v) => v.id === startId))) {
+    list = await api("/api/videos?sort=new").catch(() => []);
+    if (startId && !list.some((v) => v.id === startId)) {
+      try { list = [await api("/api/videos/" + startId), ...list]; } catch (err) { toast(err.message); }
+    }
+  }
+  state.feed = list;
+  const track = $("#track");
+  if (!track) return;
+  if (!list.length) {
+    $(".lenta").innerHTML = `<div class="empty" style="flex:1"><div class="big">🎬</div>
+      <p>Hali videolar yo'q. Birinchi bo'ling!</p>
+      <a class="btn btn-primary" href="/add" data-link>${icon("plus")} Video qo'shish</a></div>`;
+    return;
+  }
+  track.innerHTML = list.map(slideHtml).join("");
+  observer = new IntersectionObserver(onSlideVisible, { root: track, threshold: 0.6 });
+  $$(".slide", track).forEach((s) => observer.observe(s));
+  const idx = Math.max(0, list.findIndex((v) => v.id === startId));
+  track.children[idx].scrollIntoView({ behavior: "instant", block: "start" });
+  showInfo(list[idx]);
+}
+
+function teardownFeed() {
+  observer?.disconnect();
+  observer = null;
+  closeSheet();
+}
+
+function slideHtml(v) {
+  const t = thumb(v);
+  const liked = state.liked.has(v.id);
+  const saved = state.saved.includes(v.id);
+  return `<section class="slide" data-id="${v.id}">
+    <div class="vbox">
+      ${t ? `<img class="poster" src="${esc(t)}" alt="">` : `<div class="ig-poster">${I.instagram}</div>`}
+      <div class="caption">
+        <div class="t">${esc(v.title)}</div>
+        <div class="v">${fmtNum(v.views)} ko'rish</div>
+        <button class="shop-pill" data-act="sheet">${I.bag} Mahsulotlar (${v.products.length})</button>
+      </div>
+    </div>
+    <div class="rail">
+      <button class="rbtn" data-act="sound" ${v.source !== "youtube" ? "disabled title=\"Instagram videosida ovoz video ichida boshqariladi\"" : ""} aria-label="Ovoz">${state.muted ? I.soundOff : I.soundOn}</button>
+      <div class="spacer"></div>
+      <button class="rbtn ${liked ? "on-like" : ""}" data-act="like" aria-label="Yoqdi">${I.heart}</button>
+      <div class="rcount" data-c="likes">${fmtNum(v.likes)}</div>
+      <button class="rbtn" data-act="comments" aria-label="Izohlar">${I.comment}</button>
+      <div class="rcount" data-c="comments">${fmtNum(v.comments)}</div>
+      <button class="rbtn ${saved ? "on-save" : ""}" data-act="save" aria-label="Saqlash">${I.bookmark}</button>
+      <div class="rcount" data-c="saves">${fmtNum(v.saves)}</div>
+      <button class="rbtn" data-act="share" aria-label="Ulashish">${I.share}</button>
+      <div class="rcount"></div>
+      <a class="rbtn" href="${esc(v.videoUrl)}" target="_blank" rel="noopener noreferrer" title="Asl videoni ochish" aria-label="Asl video">${I.more}</a>
+      <div class="spacer"></div>
+      <button class="rbtn nav-arrow" data-act="prev" aria-label="Oldingi">${I.up}</button>
+      <div class="spacer nav-arrow" style="height:8px"></div>
+      <button class="rbtn nav-arrow" data-act="next" aria-label="Keyingi">${I.down}</button>
+    </div>
+  </section>`;
+}
+
+function onSlideVisible(entries) {
+  for (const e of entries) {
+    const box = e.target.querySelector(".vbox");
+    if (e.isIntersecting) {
+      const id = Number(e.target.dataset.id);
+      const v = state.feed.find((x) => x.id === id);
+      if (location.pathname !== "/v/" + id) history.replaceState({}, "", "/v/" + id);
+      if (!box.querySelector("iframe")) {
+        box.querySelector(".caption").insertAdjacentHTML("beforebegin",
+          `<iframe src="${esc(embedUrl(v))}" allow="autoplay; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen title="Video"></iframe>`);
+      }
+      if (state.current?.id !== id) showInfo(v);
+      if (!viewed.has(id)) {
+        viewed.add(id);
+        post(`/api/videos/${id}/view`).then((r) => { v.views = r.views; }).catch(() => {});
+      }
+    } else {
+      box.querySelector("iframe")?.remove();
+    }
+  }
+}
+
+/* ---------- info panel: shop / author + products / comments */
+function showInfo(v) {
+  state.current = v;
+  state.tab = "products";
+  const info = $("#info");
+  if (!info || !v) return;
+  const sh = v.shop;
+  const head = sh
+    ? `<a href="/s/${esc(sh.slug)}" data-link class="who-link">${avatarHtml(sh.name, sh.logo)}
+        <div class="who"><div class="name"><span>${esc(sh.name)}</span>${I.check}</div>
+        <div class="handle">@${esc(sh.slug)} · <span data-subs="${sh.id}">${fmtNum(sh.subscribers)}</span> obunachi</div></div></a>
+       ${sh.subscribed !== undefined ? subscribeBtn(sh) : ""}`
+    : `<div class="who-link">${avatarHtml(v.author || "?")}
+        <div class="who"><div class="name"><span>${esc(v.author || "Mehmon")}</span></div>
+        <div class="handle">${esc(v.category)}</div></div></div>`;
+  info.innerHTML = `
+    <div class="author">${head}<button class="sheet-close" data-act="close-sheet" aria-label="Yopish">${I.close}</button></div>
+    <div class="box">
+      <div class="tabs">
+        <button data-tab="products" class="active">Mahsulotlar (${v.products.length})</button>
+        <button data-tab="comments">Izohlar (<span id="cmtCount">${v.comments}</span>)</button>
+      </div>
+      <div class="tab-body" id="tabBody"></div>
+      <div id="tabFoot"></div>
+    </div>`;
+  renderTab();
+}
+
+function subscribeBtn(sh) {
+  if (state.me?.shop?.id === sh.id) return `<a class="follow" href="/seller" data-link>Kabinet</a>`;
+  return `<button class="follow ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`;
+}
+
+async function toggleSubscribe(btn, shopId) {
+  if (!state.me) return loginRedirect();
+  const undo = btn.classList.contains("on");
+  try {
+    const r = await post(`/api/shops/${shopId}/subscribe`, { undo });
+    $$(`[data-act="subscribe"][data-shop="${shopId}"]`).forEach((b) => {
+      b.classList.toggle("on", r.subscribed);
+      b.textContent = r.subscribed ? "Obunadasiz" : "Obuna bo'lish";
+    });
+    $$(`[data-subs="${shopId}"]`).forEach((x) => { x.textContent = fmtNum(r.subscribers); });
+    for (const v of [...state.feed, ...state.grid]) if (v.shop?.id === shopId) Object.assign(v.shop, r);
+    toast(r.subscribed ? "Do'konga obuna bo'ldingiz" : "Obuna bekor qilindi");
+    return r;
+  } catch (err) { toast(err.message); }
+}
+
+function renderTab() {
+  const v = state.current;
+  const body = $("#tabBody"), foot = $("#tabFoot");
+  if (!body || !v) return;
+  $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+  if (state.tab === "products") {
+    foot.innerHTML = "";
+    body.innerHTML = (v.products.map(productHtml).join("") || '<div class="muted-note">Mahsulotlar yo\'q</div>') +
+      (v.description ? `<div class="desc">${esc(v.description)}</div>` : "");
+    return;
+  }
+  body.innerHTML = '<div class="muted-note">Yuklanmoqda…</div>';
+  foot.innerHTML = state.me
+    ? `<form class="cmt-form" id="cmtForm"><input name="text" maxlength="500" placeholder="Izoh yozing…" autocomplete="off" required><button>Yuborish</button></form>`
+    : `<div class="cmt-form"><a class="btn btn-primary" style="flex:1" href="/login" data-link>Izoh yozish uchun kiring</a></div>`;
+  const vid = v.id;
+  api(`/api/videos/${vid}/comments`).then((list) => {
+    if (state.current?.id !== vid || state.tab !== "comments") return;
+    body.innerHTML = list.length ? list.map(commentHtml).join("") : '<div class="muted-note">Hali izohlar yo\'q. Birinchi bo\'lib yozing!</div>';
+  }).catch((err) => { body.innerHTML = `<div class="muted-note">${esc(err.message)}</div>`; });
+}
+
+function productHtml(p) {
+  const shop = p.shop || shopFromUrl(p.url) || KIND_NAME[p.kind];
+  const internal = p.kind === "myshop";
+  const linkAttrs = internal ? `href="${esc(p.url)}" data-link` : `href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow"`;
+  const img = p.image
+    ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('kind-${p.kind}');this.outerHTML=I['${p.kind}']">`
+    : I[p.kind];
+  const soldOut = internal && p.stock <= 0;
+  return `<div class="prod">
+    <a class="pimg ${p.image ? "" : "kind-" + p.kind}" ${linkAttrs}>${img}</a>
+    <a class="pbody" ${linkAttrs}>
+      ${p.price != null ? `<div class="price">${fmtPrice(p.price)}${p.oldPrice ? `<s>${fmtMoney(p.oldPrice)} so'm</s>` : ""}</div>` : ""}
+      <div class="shop"><span class="dot kind-${p.kind}">${I[p.kind]}</span>${esc(shop)}</div>
+      <div class="ptitle">${esc(p.title || KIND_NAME[p.kind] + " sahifasida ko'rish")}</div>
+    </a>
+    ${internal
+      ? (soldOut ? `<span class="soldout">Tugagan</span>` : `<button class="cart" data-act="add-cart" data-item="${p.itemId}" title="Savatga qo'shish" aria-label="Savatga qo'shish">${I.cartPlus}</button>`)
+      : `<a class="cart ext" ${linkAttrs} title="${esc(KIND_NAME[p.kind])}da ochish" aria-label="Do'konda ochish">${I.ext}</a>`}
+  </div>`;
+}
+
+function commentHtml(c) {
+  return `<div class="cmt">${avatarHtml(c.name)}<div>
+    <b>${esc(c.name)}</b><time>${timeAgo(c.createdAt)}</time>
+    <p>${esc(c.text)}</p></div></div>`;
+}
+
+/* ---------- mobile bottom sheet */
+function openSheet(tab) {
+  if (tab) { state.tab = tab; renderTab(); }
+  const info = $("#info");
+  if (!info || matchMedia("(min-width: 901px)").matches) return;
+  info.classList.add("open");
+  if (!$(".scrim")) {
+    const s = document.createElement("div");
+    s.className = "scrim";
+    s.addEventListener("click", closeSheet);
+    document.body.appendChild(s);
+  }
+}
+function closeSheet() {
+  $("#info")?.classList.remove("open");
+  $(".scrim")?.remove();
+}
+
+/* ---------- interactions (delegated on #app; other pages reuse some actions) */
+app.addEventListener("click", async (e) => {
+  const tabBtn = e.target.closest(".info .tabs button");
+  if (tabBtn) { state.tab = tabBtn.dataset.tab; return renderTab(); }
+
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const act = el.dataset.act;
+
+  if (act === "add-cart") { cartAdd(Number(el.dataset.item)); return; }
+  if (act === "subscribe") {
+    e.preventDefault();
+    e.stopPropagation(); // the button may sit inside a data-link card
+    toggleSubscribe(el, Number(el.dataset.shop));
+    return;
+  }
+
+  const slide = el.closest(".slide");
+  const v = slide ? state.feed.find((x) => x.id === Number(slide.dataset.id)) : state.current;
+  const track = $("#track");
+  if (!v) return;
+
+  if (act === "prev" || act === "next") {
+    track.scrollBy({ top: (act === "next" ? 1 : -1) * track.clientHeight, behavior: "smooth" });
+  } else if (act === "sound") {
+    state.muted = !state.muted;
+    $$('[data-act="sound"]:not([disabled])').forEach((b) => { b.innerHTML = state.muted ? I.soundOff : I.soundOn; });
+    $$(".vbox iframe").forEach((f) => f.contentWindow?.postMessage(
+      JSON.stringify({ event: "command", func: state.muted ? "mute" : "unMute", args: [] }), "*"));
+  } else if (act === "like" || act === "save") {
+    const isLike = act === "like";
+    const undo = isLike ? state.liked.has(v.id) : state.saved.includes(v.id);
+    el.disabled = true;
+    try {
+      const r = await post(`/api/videos/${v.id}/${act}`, { undo });
+      Object.assign(v, { likes: r.likes, saves: r.saves });
+      if (isLike) {
+        undo ? state.liked.delete(v.id) : state.liked.add(v.id);
+        store.set("liked", [...state.liked]);
+      } else {
+        state.saved = undo ? state.saved.filter((x) => x !== v.id) : [v.id, ...state.saved];
+        store.set("saved", state.saved);
+        toast(undo ? "Saqlanganlardan olib tashlandi" : "Saqlanganlarga qo'shildi");
+      }
+      el.classList.toggle(isLike ? "on-like" : "on-save", !undo);
+      slide.querySelector(`[data-c="${isLike ? "likes" : "saves"}"]`).textContent = fmtNum(isLike ? r.likes : r.saves);
+    } catch (err) { toast(err.message); }
+    el.disabled = false;
+  } else if (act === "comments") {
+    if (state.current?.id !== v.id) showInfo(v);
+    state.tab = "comments";
+    renderTab();
+    openSheet();
+  } else if (act === "sheet") {
+    if (state.current?.id !== v.id) showInfo(v);
+    openSheet("products");
+  } else if (act === "close-sheet") {
+    closeSheet();
+  } else if (act === "share") {
+    const url = `${location.origin}/v/${v.id}`;
+    if (navigator.share) navigator.share({ title: v.title, url }).catch(() => {});
+    else copyText(url);
+  }
+});
+
+app.addEventListener("submit", async (e) => {
+  if (e.target.id !== "cmtForm") return;
+  e.preventDefault();
+  const v = state.current;
+  const input = e.target.text;
+  const text = input.value.trim();
+  if (!text) return;
+  try {
+    const c = await post(`/api/videos/${v.id}/comments`, { text });
+    input.value = "";
+    v.comments += 1;
+    $("#cmtCount").textContent = v.comments;
+    const counter = $(`.slide[data-id="${v.id}"] [data-c="comments"]`);
+    if (counter) counter.textContent = fmtNum(v.comments);
+    const body = $("#tabBody");
+    if (body.querySelector(".muted-note")) body.innerHTML = "";
+    body.insertAdjacentHTML("afterbegin", commentHtml(c));
+  } catch (err) { toast(err.message); }
+});
+
+document.addEventListener("keydown", (e) => {
+  const track = $("#track");
+  if (!track || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    track.scrollBy({ top: (e.key === "ArrowDown" ? 1 : -1) * track.clientHeight, behavior: "smooth" });
+  }
+  if (e.key === "Escape") closeSheet();
+});
+
+/* ================================================================ grid pages */
+page(/^\/explore$/, (m, params) => {
+  state.category = params.get("c") || "";
+  state.q = params.get("q") || "";
+  $("#searchInput").value = state.q;
+  renderChrome();
+  renderGrid({ title: state.q ? `"${state.q}" bo'yicha natijalar` : "Katalog",
+    sub: "Videolardagi mahsulotlarni kategoriya bo'yicha ko'ring", chips: true, sort: "new" });
+});
+page(/^\/popular$/, () => {
+  state.category = ""; state.q = "";
+  renderGrid({ title: "Mashhur", sub: "Eng ko'p yoqtirilgan va saqlangan videolar", sort: "popular" });
+});
+page(/^\/saved$/, () => {
+  state.category = ""; state.q = "";
+  renderGrid({ title: "Saqlanganlar", sub: "Siz saqlagan videolar shu qurilmada turadi", saved: true });
+});
+page(/^\/subscriptions$/, async () => {
+  state.category = ""; state.q = "";
+  await renderGrid({ title: "Obunalar", sub: "Siz obuna bo'lgan do'konlarning videolari", subscribed: true });
+  const shops = await api("/api/subscriptions").catch(() => []);
+  const box = $("#shopStrip");
+  if (box) box.innerHTML = shops.length
+    ? shops.map((sh) => `<a class="shop-chip" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo, "avatar sm")}<span>${esc(sh.name)}</span></a>`).join("")
+    : "";
+}, { auth: true });
+
+async function renderGrid(opts) {
+  app.innerHTML = `<div class="page">
+    <h1>${esc(opts.title)}</h1>
+    <p class="sub">${esc(opts.sub)}</p>
+    ${opts.subscribed ? '<div class="shop-strip" id="shopStrip"></div>' : ""}
+    ${opts.chips ? '<div class="chips" id="chips"></div>' : '<div style="height:14px"></div>'}
+    <div class="grid" id="grid">${Array.from({ length: 10 }, () => '<div class="card skeleton"></div>').join("")}</div>
+    <div class="more" id="more"></div>
+  </div>`;
+  if (opts.chips) {
+    $("#chips").innerHTML = [["", "Hammasi"], ...state.categories.map((c) => [c, c])]
+      .map(([v, l]) => `<a class="chip${v === state.category ? " active" : ""}" data-link href="/explore${v ? "?c=" + encodeURIComponent(v) : ""}${state.q ? (v ? "&" : "?") + "q=" + encodeURIComponent(state.q) : ""}">${esc(l)}</a>`)
+      .join("");
+  }
+  state.grid = [];
+  await loadGrid(opts, true);
+}
+
+async function loadGrid(opts, reset) {
+  const params = new URLSearchParams({ offset: reset ? 0 : state.grid.length, sort: opts.sort || "new" });
+  if (state.category) params.set("category", state.category);
+  if (state.q) params.set("q", state.q);
+  if (opts.saved) params.set("ids", state.saved.join(","));
+  if (opts.subscribed) params.set("subscribed", "1");
+  let items = [];
+  try { items = await api("/api/videos?" + params); } catch (err) { toast(err.message); }
+  const grid = $("#grid");
+  if (!grid) return;
+  if (opts.saved) items.sort((a, b) => state.saved.indexOf(a.id) - state.saved.indexOf(b.id));
+  if (reset) grid.innerHTML = "";
+  state.grid.push(...items);
+  grid.insertAdjacentHTML("beforeend", items.map(cardHtml).join(""));
+  if (!state.grid.length) {
+    const msg = opts.saved ? ["🔖", "Hali hech narsa saqlamagansiz.", "/", "Lentaga o'tish"]
+      : opts.subscribed ? ["🏪", "Hali hech bir do'konga obuna bo'lmagansiz. Videoni ko'rayotganda «Obuna bo'lish» tugmasini bosing.", "/", "Lentaga o'tish"]
+      : ["🎬", state.q || state.category ? "Hech narsa topilmadi." : "Hali videolar yo'q.", "/add", "Video qo'shish"];
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="big">${msg[0]}</div><p>${esc(msg[1])}</p>
+      <a class="btn btn-primary" href="${msg[2]}" data-link>${msg[3]}</a></div>`;
+  }
+  const more = $("#more");
+  more.innerHTML = items.length < 60 || opts.saved ? "" : '<button class="btn" id="moreBtn">Yana ko\'rsatish</button>';
+  $("#moreBtn")?.addEventListener("click", () => loadGrid(opts, false));
+}
+
+function cardHtml(v) {
+  const t = thumb(v);
+  const minPrice = Math.min(...v.products.map((p) => p.price ?? Infinity));
+  return `<a class="card" href="/v/${v.id}" data-link>
+    ${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : `<div class="ph">${I.instagram}</div>`}
+    <span class="from">${v.source === "youtube" ? "Shorts" : "Reels"}</span>
+    <span class="tag">🛍 ${v.products.length}</span>
+    <div class="shade">
+      ${v.shop ? `<div class="card-shop">${esc(v.shop.name)}</div>` : ""}
+      <div class="title">${esc(v.title)}</div>
+      ${isFinite(minPrice) ? `<div style="font-weight:700;margin-top:4px">${v.products.length > 1 ? "dan " : ""}${fmtPrice(minPrice)}</div>` : ""}
+      <div class="meta"><span>♥ ${fmtNum(v.likes)}</span><span>👁 ${fmtNum(v.views)}</span></div>
+    </div>
+  </a>`;
+}

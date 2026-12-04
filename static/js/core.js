@@ -1,0 +1,309 @@
+"use strict";
+/* core: helpers, icons, state, auth, cart, router, page chrome */
+
+/* ================================================================ helpers */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const app = $("#app");
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]));
+const fmtMoney = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const fmtPrice = (n) => n == null ? "" : fmtMoney(n) + " so'm";
+const fmtNum = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "K" : String(n);
+const fmtDate = (t) => new Date(t * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDay = (iso) => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
+const timeAgo = (t) => {
+  const d = Math.max(0, Date.now() / 1000 - t);
+  if (d < 60) return "hozirgina";
+  if (d < 3600) return Math.floor(d / 60) + " daq oldin";
+  if (d < 86400) return Math.floor(d / 3600) + " soat oldin";
+  return Math.floor(d / 86400) + " kun oldin";
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: opts.body instanceof Blob ? opts.headers : { "Content-Type": "application/json", ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.me) { state.me = null; renderChrome(); }
+  if (!res.ok) throw new Error(data.error || "Xatolik yuz berdi");
+  return data;
+}
+const post = (path, body, method = "POST") => api(path, { method, body: JSON.stringify(body || {}) });
+
+async function uploadImage(file) {
+  if (!file) return null;
+  if (file.size > 5 * 1024 * 1024) throw new Error("Rasm 5 MB dan oshmasin");
+  const r = await api("/api/upload", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
+  return r.url;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2400);
+}
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+function avatarHtml(name, img = "", cls = "avatar") {
+  if (img) return `<img class="${cls}" src="${esc(img)}" alt="" referrerpolicy="no-referrer">`;
+  const n = (name || "?").replace(/^@/, "");
+  let h = 0;
+  for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="${cls}" style="background:hsl(${h} 55% 45%)">${esc(n[0]?.toUpperCase() || "?")}</span>`;
+}
+
+function formError(form, msg) {
+  let box = form.querySelector(".form-error");
+  if (!box) { box = document.createElement("div"); box.className = "form-error"; form.appendChild(box); }
+  box.textContent = msg;
+  box.classList.toggle("show", !!msg);
+  if (msg) box.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function withBusy(btn, fn) {
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "Kuting…";
+  try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = label; }
+}
+
+function copyText(text) {
+  navigator.clipboard?.writeText(text).then(() => toast("Nusxalandi"), () => toast(text));
+}
+
+/* simple modal on <dialog> */
+function modal(html, { wide = false } = {}) {
+  const d = document.createElement("dialog");
+  d.className = "modal" + (wide ? " wide" : "");
+  d.innerHTML = `<button class="modal-x" aria-label="Yopish" value="close">${I.close}</button>${html}`;
+  document.body.appendChild(d);
+  d.querySelector(".modal-x").addEventListener("click", () => d.close());
+  d.addEventListener("close", () => d.remove());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.showModal();
+  return d;
+}
+
+/* ================================================================ icons */
+const I = {
+  feed: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 0 2H6a1 1 0 0 1 0-2zM5 7h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zm5 4.3v6.4c0 .4.4.6.7.4l5-3.2a.5.5 0 0 0 0-.8l-5-3.2a.5.5 0 0 0-.7.4z"/></svg>',
+  explore: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 3h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm10 0h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 13h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zm10 0h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.8 2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></svg>',
+  bookmark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h12a2 2 0 0 1 2 2v17.2a.8.8 0 0 1-1.3.6L12 17l-6.7 4.8a.8.8 0 0 1-1.3-.6V4a2 2 0 0 1 2-2z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 5a1 1 0 0 0-1 1v3H8a1 1 0 0 0 0 2h3v3a1 1 0 0 0 2 0v-3h3a1 1 0 0 0 0-2h-3V8a1 1 0 0 0-1-1z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+  comment: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3c5 0 9 3.6 9 8s-4 8-9 8c-1 0-2-.1-2.9-.4L4.5 20.5c-.5.2-1-.2-.9-.7l.9-3.4A7.6 7.6 0 0 1 3 11c0-4.4 4-8 9-8z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 4.6V8C6.5 8.5 3.5 13 3 19.4c0 .5.6.7.9.3C6.2 16.6 9 15.3 13 15.2v3.2c0 .6.7.9 1.2.5l7.2-6.5c.3-.3.3-.8 0-1.1l-7.2-7.2c-.5-.4-1.2-.1-1.2.5z"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>',
+  soundOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h3.5L12 5v14l-4.5-4H4z" fill="currentColor" fill-opacity=".15"/><path d="m16 9.5 5 5m0-5-5 5"/></svg>',
+  soundOn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h3.5L12 5v14l-4.5-4H4z" fill="currentColor" fill-opacity=".15"/><path d="M16 8.5a5 5 0 0 1 0 7M18.8 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 3h2.1c.7 0 1.3.5 1.5 1.2L6.4 6H20a1 1 0 0 1 1 1.2l-1.4 7A2 2 0 0 1 17.6 16H8.5a2 2 0 0 1-2-1.6L4.4 5H2.5a1 1 0 0 1 0-2zM9 18a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm8 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>',
+  cartPlus: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 3h2.1c.7 0 1.3.5 1.5 1.2L6.4 6H20a1 1 0 0 1 1 1.2l-1.4 7A2 2 0 0 1 17.6 16H8.5a2 2 0 0 1-2-1.6L4.4 5H2.5a1 1 0 0 1 0-2zM9 18a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm8 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm-4.5-9.5a.8.8 0 0 0-.8.8v1.4h-1.4a.8.8 0 0 0 0 1.6h1.4v1.4a.8.8 0 0 0 1.6 0v-1.4h1.4a.8.8 0 0 0 0-1.6h-1.4V9.3a.8.8 0 0 0-.8-.8z"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 7V6a4 4 0 1 1 8 0v1h3a1 1 0 0 1 1 1l-1 12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 8a1 1 0 0 1 1-1zm2 0h4V6a2 2 0 1 0-4 0z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5 14.6 3l3-.2 1.3 2.7 2.7 1.3-.2 3L23 12l-1.5 2.6.2 3-2.7 1.3-1.3 2.7-3-.2L12 22.5 9.4 21l-3 .2-1.3-2.7-2.7-1.3.2-3L1 12l1.5-2.6-.2-3 2.7-1.3L6.4 2.8l3 .2zm4.3 7.3a1 1 0 0 0-1.4 0L11 12.7 9.1 10.8a1 1 0 1 0-1.4 1.4l2.6 2.6a1 1 0 0 0 1.4 0l4.6-4.6a1 1 0 0 0 0-1.4z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c.6-4.4 4.1-7 8.5-7s7.9 2.6 8.5 7a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="4"/><path d="M1.5 20c.5-3.8 3.6-6 7.5-6s7 2.2 7.5 6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/><circle cx="17" cy="7" r="3" opacity=".6"/><path d="M17.5 12c2.8.3 4.6 2.2 5 5a1 1 0 0 1-1 1h-3a8 8 0 0 0-2.8-5.6c.6-.3 1.2-.4 1.8-.4z" opacity=".6"/></svg>',
+  store: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 3h15.6l2 5.5a3 3 0 0 1-5.4 2.3 3 3 0 0 1-4.4 0 3 3 0 0 1-4.4 0 3 3 0 0 1-5.4-2.3zM4 13a5 5 0 0 0 1 .2V20a1 1 0 0 0 1 1h4v-5h4v5h4a1 1 0 0 0 1-1v-6.8a5 5 0 0 0 1-.2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.8 21 6.3v11.4l-9 4.5-9-4.5V6.3zM5.2 7.4 12 10.8l6.8-3.4L12 4zM5 9v7.4l6 3V12.6zm8 3.6v6.8l6-3V9z"/></svg>',
+  orders: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h10a3 3 0 0 1 3 3v15a2 2 0 0 1-3 1.7l-1.5-1-1.5 1a2 2 0 0 1-2 0l-1.5-1-1.5 1a2 2 0 0 1-2 0l-1.5-1-1.5 1A2 2 0 0 1 4 20V5a3 3 0 0 1 3-3zm1 5a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h5a1 1 0 0 0 0-2z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5 20.5 5v6.2c0 5.3-3.6 9.9-8.5 11.3-4.9-1.4-8.5-6-8.5-11.3V5zm3.8 7.3a1 1 0 0 0-1.4 0L11 12.2 9.6 10.8a1 1 0 0 0-1.4 1.4l2.1 2.1a1 1 0 0 0 1.4 0l4.1-4.1a1 1 0 0 0 0-1.4z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 3a1 1 0 0 1 1 1v15h15a1 1 0 0 1 0 2H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm4 9a1 1 0 0 1 1 1v3a1 1 0 0 1-2 0v-3a1 1 0 0 1 1-1zm4-4a1 1 0 0 1 1 1v7a1 1 0 0 1-2 0V9a1 1 0 0 1 1-1zm4-3a1 1 0 0 1 1 1v10a1 1 0 0 1-2 0V6a1 1 0 0 1 1-1zm4 5a1 1 0 0 1 1 1v5a1 1 0 0 1-2 0v-5a1 1 0 0 1 1-1z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.8a7 7 0 0 1 0 1.9l2 1.7-1.7 3-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-3 2-1.7a7 7 0 0 1 0-1.9l-2-1.8 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg>',
+  logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 2.5 9 2l2 4.6-2.2 1.8a11 11 0 0 0 6.8 6.8l1.8-2.2L22 15l-.5 2.4a3 3 0 0 1-3 2.6C10.5 20 4 13.5 4 5.5a3 3 0 0 1 2.6-3z"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7.5 7.5 0 0 1 7.5 7.5c0 5.2-6 11.4-6.8 12.1a1 1 0 0 1-1.4 0C10.5 20.9 4.5 14.7 4.5 9.5A7.5 7.5 0 0 1 12 2zm0 4.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 4a1 1 0 0 0-1 1v5c0 .3.1.5.3.7l3 3a1 1 0 0 0 1.4-1.4L13 11.6V7a1 1 0 0 0-1-1z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 2h6a1 1 0 0 1 1 1v1h4a1 1 0 0 1 0 2h-1l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6H4a1 1 0 0 1 0-2h4V3a1 1 0 0 1 1-1zm1 7a1 1 0 0 0-1 1v7a1 1 0 0 0 2 0v-7a1 1 0 0 0-1-1zm4 0a1 1 0 0 0-1 1v7a1 1 0 0 0 2 0v-7a1 1 0 0 0-1-1z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.6 3.4a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L9 20H4v-5zM3 22h18a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2z"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3.5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 15.6l-4.3-4.3a1 1 0 0 0-1.4 0L7 17.6V19h12z"/></svg>',
+  // platforms
+  myshop: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  uzum: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M5 4h3.5v9.2a3.5 3.5 0 0 0 7 0V4H19v9.2A7 7 0 0 1 5 13.2z"/></svg>',
+  instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff"/></svg>',
+  telegram: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M21.5 4.2 2.9 11.4c-1 .4-1 1.6 0 1.9l4.6 1.5 1.8 5.6c.2.7 1.1.9 1.6.4l2.6-2.4 4.7 3.5c.7.5 1.6.1 1.8-.7l3-15.6c.2-1-.8-1.8-1.7-1.4zM9.6 14.3l8.2-7.2-6.4 8.3-.3 3-1.5-4.1z"/></svg>',
+  website: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  google: '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2-1.9 3.2-4.7 3.2-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>',
+};
+const KIND_NAME = { myshop: "myshop.uz", uzum: "Uzum Market", instagram: "Instagram", telegram: "Telegram", website: "Sayt" };
+const ROLE_NAME = { user: "Foydalanuvchi", seller: "Sotuvchi", admin: "Administrator" };
+const icon = (name, size = 20) => I[name].replace("<svg", `<svg width="${size}" height="${size}"`);
+
+/* ================================================================ state */
+const state = {
+  config: null,
+  me: null,
+  categories: [],
+  feed: [], grid: [],
+  category: "", q: "",
+  current: null, tab: "products",
+  muted: true,
+  liked: new Set(store.get("liked", [])),
+  saved: store.get("saved", []),
+  cart: store.get("cart", []),   // [{itemId, qty}]
+};
+
+/* ================================================================ cart */
+function saveCart() {
+  store.set("cart", state.cart);
+  const n = state.cart.reduce((a, l) => a + l.qty, 0);
+  $$(".cart-badge").forEach((b) => { b.textContent = n; b.hidden = !n; });
+}
+function cartAdd(itemId, qty = 1, silent = false) {
+  const line = state.cart.find((l) => l.itemId === itemId);
+  if (line) line.qty = Math.min(999, line.qty + qty);
+  else state.cart.push({ itemId, qty });
+  saveCart();
+  if (!silent) toast("Savatga qo'shildi");
+}
+
+/* ================================================================ router */
+const PAGES = [];
+/** page(/^\/x$/, fn, { auth: true, role: "seller" | "admin" }) */
+function page(re, fn, opts = {}) { PAGES.push({ re, fn, ...opts }); }
+
+function navigate(path, replace = false) {
+  history[replace ? "replaceState" : "pushState"]({}, "", path);
+  route();
+}
+function loginRedirect() {
+  navigate("/login?next=" + encodeURIComponent(location.pathname + location.search));
+}
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-link]");
+  if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && a.origin === location.origin) {
+    e.preventDefault();
+    closeMenus();
+    navigate(a.getAttribute("href"));
+  }
+});
+window.addEventListener("popstate", () => route());
+
+async function boot() {
+  if (state.config) return;
+  const [config, me] = await Promise.all([api("/api/config"), api("/api/me").catch(() => ({ user: null }))]);
+  state.config = config;
+  state.categories = config.categories;
+  state.me = me.user;
+}
+
+async function route() {
+  try { await boot(); } catch { app.innerHTML = '<div class="empty"><div class="big">⚠️</div><p>Server bilan aloqa yo\'q</p></div>'; return; }
+  const path = location.pathname;
+  const params = new URLSearchParams(location.search);
+  if (typeof teardownFeed === "function") teardownFeed();
+  renderChrome();
+  app.scrollTop = 0;
+  for (const p of PAGES) {
+    const m = path.match(p.re);
+    if (!m) continue;
+    if (p.auth && !state.me) return loginRedirect();
+    if (p.role === "admin" && state.me?.role !== "admin") return renderMessage("🔒", "Bu sahifa faqat administratorlar uchun.");
+    if (p.role === "seller" && !state.me?.shop) return navigate("/open-shop", true);
+    return p.fn(m, params);
+  }
+  renderMessage("🤷", "Sahifa topilmadi.", '<a class="btn btn-primary" href="/" data-link>Bosh sahifaga</a>');
+}
+
+function renderMessage(emoji, text, extra = "") {
+  app.innerHTML = `<div class="empty"><div class="big">${emoji}</div><p>${esc(text)}</p>${extra}</div>`;
+}
+
+/* ================================================================ chrome */
+const NAV = [
+  { path: "/", label: "Lenta", icon: "feed" },
+  { path: "/explore", label: "Katalog", icon: "explore" },
+  { path: "/popular", label: "Mashhur", icon: "star" },
+  { path: "/subscriptions", label: "Obunalar", icon: "users" },
+  { path: "/saved", label: "Saqlanganlar", icon: "bookmark" },
+];
+
+function cabinetLinks() {
+  const me = state.me;
+  if (!me) return [];
+  const out = [{ path: "/orders", label: "Buyurtmalarim", icon: "orders" }];
+  out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
+                   : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
+  if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield" });
+  return out;
+}
+
+function renderChrome() {
+  const path = location.pathname;
+  const active = (p) => p === "/" ? (path === "/" || path.startsWith("/v/")) : path === p || path.startsWith(p + "/");
+  const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span></a>`;
+  const cab = cabinetLinks();
+  $("#nav").innerHTML = NAV.map(link).join("") + (cab.length ? `<div class="nav-sep"></div>` + cab.map(link).join("") : "");
+  $("#sideCats").innerHTML = "<h4>Kategoriyalar</h4>" + state.categories.map((c) =>
+    `<a href="/explore?c=${encodeURIComponent(c)}" data-link class="${path === "/explore" && state.category === c ? "active" : ""}">${esc(c)}</a>`).join("");
+
+  const cartN = state.cart.reduce((a, l) => a + l.qty, 0);
+  const me = state.me;
+  $("#topRight").innerHTML = `
+    <a class="top-btn create" href="/add" data-link>${I.plus}<span>Yaratish</span></a>
+    <a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>
+    <button class="top-btn icon" id="themeBtn" aria-label="Mavzuni almashtirish">${document.documentElement.dataset.theme === "light" ? I.moon : I.sun}</button>
+    ${me ? `<button class="me-btn" id="meBtn" aria-label="Profil">${avatarHtml(me.name, me.avatar, "avatar sm")}</button>`
+         : `<a class="btn btn-light login-btn" href="/login" data-link>Kirish</a>`}`;
+
+  const bottom = [NAV[0], NAV[1], { path: "/add", label: "Yaratish", icon: "plus" },
+    { path: "/cart", label: "Savat", icon: "cart" }, { path: me ? "/profile" : "/login", label: me ? "Profil" : "Kirish", icon: "user" }];
+  $("#bottomNav").innerHTML = bottom.map((n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}">${I[n.icon]}<span>${n.label}</span>${n.path === "/cart" ? `<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b>` : ""}</a>`).join("");
+}
+
+function closeMenus() { $$(".menu").forEach((m) => m.remove()); }
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#themeBtn")) {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    store.set("theme", next);
+    return renderChrome();
+  }
+  if (e.target.closest("#meBtn")) {
+    if ($(".menu")) return closeMenus();
+    const me = state.me;
+    const m = document.createElement("div");
+    m.className = "menu";
+    m.innerHTML = `
+      <div class="menu-head">${avatarHtml(me.name, me.avatar)}<div><b>${esc(me.name)}</b><small>${esc(ROLE_NAME[me.role])}</small></div></div>
+      <a href="/profile" data-link>${I.user} Profil</a>
+      ${cabinetLinks().map((n) => `<a href="${n.path}" data-link>${I[n.icon]} ${n.label}</a>`).join("")}
+      <button data-act="logout">${I.logout} Chiqish</button>`;
+    document.body.appendChild(m);
+    return;
+  }
+  if (e.target.closest('.menu [data-act="logout"]')) { closeMenus(); return logout(); }
+  if (!e.target.closest(".menu")) closeMenus();
+});
+
+async function logout() {
+  await post("/api/auth/logout").catch(() => {});
+  state.me = null;
+  toast("Tizimdan chiqdingiz");
+  navigate("/");
+}
+
+$("#searchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#searchInput").value.trim();
+  navigate("/explore" + (q ? "?q=" + encodeURIComponent(q) : ""));
+});

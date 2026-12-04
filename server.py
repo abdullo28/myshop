@@ -1,0 +1,195 @@
+"""myshop.uz — qisqa videolar orqali xarid platformasi.
+
+Faqat Python standart kutubxonasi ishlatiladi (o'rnatish shart emas):
+    py server.py                      # http://localhost:8000
+    py server.py --dev                # lokal sinov: pochta bilan parolsiz kirish yoqiladi
+    py server.py make-admin EMAIL     # foydalanuvchini admin qilish (yoki Telegram ID)
+Sozlamalar: README.md
+"""
+
+import json
+import os
+import re
+import sys
+from http.cookies import SimpleCookie
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import api  # noqa: F401  (registers routes)
+import auth
+import db
+from web import ROUTES, HttpError, Request
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+PORT = int(os.environ.get("PORT", "8000"))
+MAX_JSON = 64 * 1024
+MAX_RAW = 5 * 1024 * 1024 + 1024
+
+
+class Handler(SimpleHTTPRequestHandler):
+    server_version = "myshop"
+    sys_version = ""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=STATIC_DIR, **kw)
+
+    def log_message(self, fmt, *args):
+        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        super().end_headers()
+
+    # ------------------------------------------------------------ responses
+    def send_json(self, data, status=200, cookies=()):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
+        self.end_headers()
+        self.wfile.write(body)
+
+    # ------------------------------------------------------------ static
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path.startswith("/api/"):
+            return self.handle_api("GET")
+        m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif))", u.path)
+        if m:
+            return self.send_upload(m.group(1))
+        last = u.path.rsplit("/", 1)[-1]
+        if "." not in last:  # client-side routes: /, /v/1, /s/shop, /seller, /admin ...
+            self.path = "/index.html"
+        return super().do_GET()
+
+    def send_upload(self, name):
+        path = os.path.join(api.UPLOAD_DIR, name)
+        if not os.path.isfile(path):
+            return self.send_json({"error": "Topilmadi"}, 404)
+        ctype = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}[name.rsplit(".", 1)[1]]
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        self.handle_api("POST")
+
+    def do_PUT(self):
+        self.handle_api("PUT")
+
+    def do_DELETE(self):
+        self.handle_api("DELETE")
+
+    # ------------------------------------------------------------ api
+    def handle_api(self, method):
+        u = urlparse(self.path)
+        for m, rx, fn, role, raw in ROUTES:
+            if m != method:
+                continue
+            match = rx.fullmatch(u.path)
+            if match:
+                return self.dispatch(method, u, match, fn, role, raw)
+        if not u.path.startswith("/api/"):
+            return self.send_json({"error": "Topilmadi"}, 404)
+        return self.send_json({"error": "Topilmadi"}, 404)
+
+    def dispatch(self, method, u, match, fn, role, raw):
+        # CSRF: state-changing requests must come from our own pages
+        if method != "GET":
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                return self.send_json({"error": "Ruxsat yo'q"}, 403)
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            length = int(self.headers.get("Content-Length") or 0)
+            if length and not raw and ctype != "application/json":
+                return self.send_json({"error": "JSON kutilgan"}, 415)
+
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > (MAX_RAW if raw else MAX_JSON):
+            return self.send_json({"error": "So'rov juda katta"}, 413)
+        data = self.rfile.read(length) if length else b""
+        body = {}
+        if data and not raw:
+            try:
+                body = json.loads(data.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return self.send_json({"error": "Noto'g'ri JSON"}, 400)
+            if not isinstance(body, dict):
+                return self.send_json({"error": "Noto'g'ri so'rov"}, 400)
+
+        cookies = {k: v.value for k, v in SimpleCookie(self.headers.get("Cookie") or "").items()}
+        query = {k: v[0] for k, v in parse_qs(u.query).items()}
+        c = db.connect()
+        try:
+            user = auth.user_from_token(c, cookies.get(auth.SESSION_COOKIE))
+            req = Request(method, u.path, query, body, data if raw else None, c, user, cookies, self.headers)
+            if role:
+                if not user:
+                    raise HttpError(401, "Avval tizimga kiring")
+                if role == "admin" and user["role"] != "admin":
+                    raise HttpError(403, "Faqat administrator uchun")
+                if role == "seller":
+                    req.shop = c.execute("SELECT * FROM shops WHERE owner_id=?", (user["id"],)).fetchone()
+                    if not req.shop:
+                        raise HttpError(403, "Avval do'kon oching")
+            result = fn(req, *match.groups())
+            status = 200
+            if isinstance(result, tuple):
+                status, result = result
+            c.commit()
+            self.send_json(result, status, req.set_cookies)
+        except HttpError as e:
+            c.rollback()
+            self.send_json({"error": e.message}, e.status)
+        except Exception as e:  # never leak internals to the client
+            c.rollback()
+            import traceback
+            traceback.print_exc()
+            self.send_json({"error": "Serverda xatolik yuz berdi"}, 500)
+        finally:
+            c.close()
+
+
+def make_admin(who):
+    db.init()
+    c = db.connect()
+    col = "tg_id" if who.isdigit() else "email"
+    cur = c.execute(f"UPDATE users SET role='admin' WHERE {col}=?", (int(who) if who.isdigit() else who.lower(),))
+    c.commit()
+    print("Tayyor: admin qilindi." if cur.rowcount else "Topilmadi: avval saytga shu hisob bilan kiring.")
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["make-admin"] and len(args) == 2:
+        return make_admin(args[1])
+    auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
+    db.init()
+    # On Windows SO_REUSEADDR lets a second server bind the same port silently,
+    # so an old copy keeps answering requests. Refuse to start instead.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    except OSError:
+        raise SystemExit(f"{PORT}-port band: avval eski serverni to'xtating (Ctrl+C) yoki PORT ni o'zgartiring.")
+    print(f"myshop.uz ishga tushdi: http://localhost:{PORT}")
+    if auth.DEV_LOGIN:
+        print("DIQQAT: --dev rejimi. Pochta bilan parolsiz kirish yoqilgan. Internetda ishlatmang!")
+    if not (auth.GOOGLE_CLIENT_ID or auth.TELEGRAM_BOT_TOKEN):
+        print("Eslatma: GOOGLE_CLIENT_ID yoki TELEGRAM_BOT_TOKEN sozlanmagan (README.md ga qarang).")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

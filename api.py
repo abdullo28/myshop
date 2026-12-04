@@ -1,0 +1,946 @@
+"""myshop.uz API: videolar, do'konlar, mahsulotlar, buyurtmalar, admin."""
+
+import datetime as dt
+import html
+import json
+import os
+import re
+import secrets
+import time
+from urllib.parse import urlparse
+
+import auth
+import db
+from web import fail, money, route, s, to_int
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
+
+CATEGORIES = [
+    "kiyim", "poyabzal", "go'zallik", "elektronika", "uy-ro'zg'or",
+    "bolalar", "sport", "aksessuar", "oziq-ovqat", "boshqa",
+]
+REGIONS = [
+    "Toshkent shahri", "Toshkent viloyati", "Andijon", "Buxoro", "Farg'ona", "Jizzax",
+    "Xorazm", "Namangan", "Navoiy", "Qashqadaryo", "Qoraqalpog'iston", "Samarqand",
+    "Sirdaryo", "Surxondaryo",
+]
+DELIVERY_SLOTS = ["09:00–12:00", "12:00–15:00", "15:00–18:00", "18:00–21:00"]
+RESERVED_SLUGS = {"admin", "api", "seller", "shop", "uploads", "login", "orders", "cart", "myshop", "support"}
+MAX_PRODUCTS = 12
+TZ = dt.timezone(dt.timedelta(hours=5))  # Asia/Tashkent
+
+
+def now():
+    return int(time.time())
+
+
+# ================================================================ validation helpers
+YT_PATTERNS = [
+    r"(?:www\.|m\.)?youtube\.com/shorts/([A-Za-z0-9_-]{11})",
+    r"(?:www\.|m\.)?youtube\.com/watch\?(?:.*&)?v=([A-Za-z0-9_-]{11})",
+    r"youtu\.be/([A-Za-z0-9_-]{11})",
+]
+IG_PATTERN = r"(?:www\.)?instagram\.com/(?:[A-Za-z0-9_.]+/)?(?:reel|reels|p)/([A-Za-z0-9_-]+)"
+
+
+def parse_video_url(url):
+    url = url.strip()
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    for p in YT_PATTERNS:
+        m = re.search(r"^https?://" + p, url, re.I)
+        if m:
+            return "youtube", m.group(1), f"https://www.youtube.com/shorts/{m.group(1)}"
+    m = re.search(r"^https?://" + IG_PATTERN, url, re.I)
+    if m:
+        return "instagram", m.group(1), f"https://www.instagram.com/reel/{m.group(1)}/"
+    return None
+
+
+def detect_link_kind(url):
+    host = (urlparse(url).hostname or "").lower()
+    if host == "uzum.uz" or host.endswith(".uzum.uz"):
+        return "uzum"
+    if host in ("t.me", "telegram.me") or host.endswith(".t.me"):
+        return "telegram"
+    if host == "instagram.com" or host.endswith(".instagram.com"):
+        return "instagram"
+    return "website"
+
+
+def clean_url(url):
+    url = (url or "").strip()
+    if not url:
+        return None
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    p = urlparse(url)
+    if p.scheme.lower() not in ("http", "https") or not p.hostname or "." not in p.hostname or len(url) > 1000:
+        return None
+    return url
+
+
+def clean_image(url):
+    """Uploaded file (/uploads/x.jpg) or an external http(s) image URL."""
+    url = (url or "").strip()
+    if re.fullmatch(r"/uploads/[A-Za-z0-9_-]+\.(jpg|png|webp|gif)", url):
+        return url
+    return clean_url(url)
+
+
+def myshop_item_id(url):
+    """https://myshop.uz/p/12 or /p/12 -> 12"""
+    m = re.search(r"(?:^|myshop\.uz|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?)/p/(\d+)/?$", (url or "").strip(), re.I)
+    return int(m.group(1)) if m else None
+
+
+def norm_phone(v):
+    d = re.sub(r"\D", "", str(v or ""))
+    if len(d) == 9:
+        d = "998" + d
+    if len(d) != 12 or not d.startswith("998"):
+        return None
+    return f"+998 {d[3:5]} {d[5:8]} {d[8:10]} {d[10:12]}"
+
+
+def money_field(v, label):
+    try:
+        return money(v)
+    except ValueError:
+        fail(f"{label} faqat raqam bo'lishi kerak")
+
+
+# ================================================================ serializers
+def user_json(c, u):
+    if u is None:
+        return None
+    shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE owner_id=?", (u["id"],)).fetchone()
+    return {
+        "id": u["id"], "name": u["name"], "email": u["email"], "tgUsername": u["tg_username"],
+        "hasTelegram": u["tg_id"] is not None, "avatar": u["avatar"], "phone": u["phone"],
+        "role": u["role"], "blocked": bool(u["blocked"]), "createdAt": u["created_at"],
+        "shop": dict(shop) if shop else None,
+    }
+
+
+def shop_json(c, row, viewer=None):
+    subs = c.execute("SELECT COUNT(*) FROM subscriptions WHERE shop_id=?", (row["id"],)).fetchone()[0]
+    subscribed = bool(viewer and c.execute(
+        "SELECT 1 FROM subscriptions WHERE shop_id=? AND user_id=?", (row["id"], viewer["id"])).fetchone())
+    return {
+        "id": row["id"], "slug": row["slug"], "name": row["name"], "description": row["description"],
+        "logo": row["logo"], "phone": row["phone"], "telegram": row["telegram"],
+        "instagram": row["instagram"], "address": row["address"], "status": row["status"],
+        "createdAt": row["created_at"], "subscribers": subs, "subscribed": subscribed,
+        "isOwner": bool(viewer and viewer["id"] == row["owner_id"]),
+    }
+
+
+def item_json(row, shop=None):
+    out = {
+        "id": row["id"], "shopId": row["shop_id"], "title": row["title"], "description": row["description"],
+        "price": row["price"], "oldPrice": row["old_price"], "images": json.loads(row["images"] or "[]"),
+        "stock": row["stock"], "active": bool(row["active"]), "createdAt": row["created_at"],
+    }
+    if shop is not None:
+        out["shop"] = {"id": shop["id"], "slug": shop["slug"], "name": shop["name"], "logo": shop["logo"]}
+    return out
+
+
+def order_json(c, o, with_user=False):
+    items = c.execute("SELECT * FROM order_items WHERE order_id=? ORDER BY id", (o["id"],)).fetchall()
+    events = c.execute("SELECT * FROM order_events WHERE order_id=? ORDER BY id", (o["id"],)).fetchall()
+    shop = c.execute("SELECT id, slug, name, phone, telegram FROM shops WHERE id=?", (o["shop_id"],)).fetchone()
+    out = {
+        "id": o["id"], "status": o["status"], "statusLabel": db.ORDER_STATUSES.get(o["status"], o["status"]),
+        "next": list(db.ORDER_FLOW.get(o["status"], ())),
+        "shop": dict(shop) if shop else None,
+        "customer": {"name": o["customer_name"], "phone": o["phone"], "region": o["region"], "address": o["address"]},
+        "deliveryDate": o["delivery_date"], "deliveryTime": o["delivery_time"], "comment": o["comment"],
+        "total": o["total"], "createdAt": o["created_at"], "updatedAt": o["updated_at"],
+        "items": [{"itemId": i["item_id"], "title": i["title"], "price": i["price"], "qty": i["qty"],
+                   "image": i["image"]} for i in items],
+        "events": [{"status": e["status"], "label": db.ORDER_STATUSES.get(e["status"], e["status"]),
+                    "actor": e["actor"], "note": e["note"], "createdAt": e["created_at"]} for e in events],
+    }
+    if with_user:
+        u = c.execute("SELECT id, name, email, tg_username FROM users WHERE id=?", (o["user_id"],)).fetchone()
+        out["user"] = dict(u) if u else None
+    return out
+
+
+# ================================================================ videos
+def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, viewer=None, public=True):
+    where = list(where)
+    if public:
+        where.append("(v.shop_id IS NULL OR s.status = 'active')")
+    w = ("WHERE " + " AND ".join(where)) if where else ""
+    rows = c.execute(
+        f"""SELECT v.*, s.slug AS s_slug, s.name AS s_name, s.logo AS s_logo,
+                   (SELECT COUNT(*) FROM comments m WHERE m.video_id = v.id) AS comment_count,
+                   (SELECT COUNT(*) FROM subscriptions x WHERE x.shop_id = v.shop_id) AS s_subs
+            FROM videos v LEFT JOIN shops s ON s.id = v.shop_id {w}
+            ORDER BY {order} LIMIT ? OFFSET ?""",
+        (*params, limit, offset),
+    ).fetchall()
+    if not rows:
+        return []
+    ids = [r["id"] for r in rows]
+    qs = ",".join("?" * len(ids))
+    prods = {}
+    for p in c.execute(
+        f"""SELECT p.*, i.title AS i_title, i.price AS i_price, i.old_price AS i_old, i.images AS i_images,
+                   i.stock AS i_stock, i.active AS i_active, sh.name AS i_shop, sh.status AS i_shop_status
+            FROM products p LEFT JOIN items i ON i.id = p.item_id LEFT JOIN shops sh ON sh.id = i.shop_id
+            WHERE p.video_id IN ({qs}) ORDER BY p.id""", ids):
+        if p["kind"] == "myshop":
+            if p["i_title"] is None or not p["i_active"] or p["i_shop_status"] != "active":
+                continue
+            imgs = json.loads(p["i_images"] or "[]")
+            entry = {"kind": "myshop", "itemId": p["item_id"], "url": f"/p/{p['item_id']}", "title": p["i_title"],
+                     "shop": p["i_shop"], "price": p["i_price"], "oldPrice": p["i_old"],
+                     "image": imgs[0] if imgs else "", "stock": p["i_stock"]}
+        else:
+            entry = {"kind": p["kind"], "url": p["url"], "title": p["title"], "shop": p["shop"],
+                     "price": p["price"], "oldPrice": p["old_price"], "image": p["image"]}
+        prods.setdefault(p["video_id"], []).append(entry)
+    subscribed = set()
+    if viewer:
+        subscribed = {r[0] for r in c.execute("SELECT shop_id FROM subscriptions WHERE user_id=?", (viewer["id"],))}
+    out = []
+    for r in rows:
+        out.append({
+            "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"],
+            "title": r["title"], "description": r["description"], "author": r["author"],
+            "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
+            "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"],
+            "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"],
+                     "subscribers": r["s_subs"], "subscribed": r["shop_id"] in subscribed} if r["shop_id"] else None,
+            "products": prods.get(r["id"], []),
+        })
+    return out
+
+
+@route("GET", r"/api/config")
+def config(req):
+    return {
+        "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
+        "devLogin": auth.DEV_LOGIN, "categories": CATEGORIES, "regions": REGIONS,
+        "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES,
+    }
+
+
+@route("GET", r"/api/categories")
+def categories(req):
+    return CATEGORIES
+
+
+@route("GET", r"/api/videos")
+def list_videos(req):
+    where, params = [], []
+    cat = req.q("category")
+    if cat in CATEGORIES:
+        where.append("v.category = ?")
+        params.append(cat)
+    text = req.q("q").strip()[:100]
+    if text:
+        where.append("""(v.title LIKE ? OR v.description LIKE ? OR v.author LIKE ? OR s.name LIKE ?
+            OR EXISTS (SELECT 1 FROM products p LEFT JOIN items i ON i.id = p.item_id WHERE p.video_id = v.id
+                       AND (p.title LIKE ? OR p.shop LIKE ? OR i.title LIKE ?)))""")
+        params += [f"%{text}%"] * 7
+    if "ids" in req.query:
+        ids = [int(x) for x in req.q("ids").split(",") if x.isdigit()][:200]
+        if not ids:
+            return []
+        where.append(f"v.id IN ({','.join('?' * len(ids))})")
+        params += ids
+    if req.q("shop").isdigit():
+        where.append("v.shop_id = ?")
+        params.append(int(req.q("shop")))
+    if req.q("subscribed") == "1":
+        if not req.user:
+            return []
+        where.append("v.shop_id IN (SELECT shop_id FROM subscriptions WHERE user_id = ?)")
+        params.append(req.user["id"])
+    order = {"popular": "(v.likes * 3 + v.saves * 4 + v.views) DESC, v.id DESC"}.get(req.q("sort"), "v.id DESC")
+    return fetch_videos(req.c, where, params, order, 60, to_int(req.q("offset"), 0, 0), viewer=req.user)
+
+
+@route("GET", r"/api/videos/(\d+)")
+def get_video(req, vid):
+    items = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user)
+    if not items:
+        fail("Video topilmadi", 404)
+    return items[0]
+
+
+@route("POST", r"/api/videos", role="user")
+def create_video(req):
+    d = req.body
+    parsed = parse_video_url(s(d.get("videoUrl"), 500))
+    if not parsed:
+        fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak")
+    source, video_id, video_url = parsed
+    title = s(d.get("title"), 120)
+    if len(title) < 3:
+        fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
+    category = s(d.get("category"), 40)
+    if category not in CATEGORIES:
+        category = "boshqa"
+    shop = req.c.execute("SELECT * FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone()
+    if shop and shop["status"] != "active":
+        fail("Do'koningiz bloklangan", 403)
+
+    items_in = d.get("products") or []
+    if not isinstance(items_in, list):
+        fail("Mahsulotlar ro'yxati noto'g'ri")
+    products = []
+    for i, p in enumerate(items_in[:MAX_PRODUCTS], 1):
+        if not isinstance(p, dict):
+            continue
+        item_id = to_int(p.get("itemId"), 0) or myshop_item_id(p.get("url"))
+        if item_id:
+            row = req.c.execute(
+                """SELECT i.id FROM items i JOIN shops sh ON sh.id = i.shop_id
+                   WHERE i.id=? AND i.active=1 AND sh.status='active'""", (item_id,)).fetchone()
+            if not row:
+                fail(f"{i}-mahsulot: myshop.uz da bunday faol mahsulot yo'q")
+            products.append(("myshop", f"/p/{item_id}", "", "", None, None, "", item_id))
+            continue
+        url = clean_url(p.get("url"))
+        if not url:
+            if s(p.get("url"), 10):
+                fail(f"{i}-mahsulot havolasi noto'g'ri")
+            continue
+        image = s(p.get("image"), 1000)
+        if image and not (image := clean_image(image)):
+            fail(f"{i}-mahsulot rasmi havolasi noto'g'ri")
+        price, old = money_field(p.get("price"), f"{i}-mahsulot narxi"), money_field(p.get("oldPrice"), "Eski narx")
+        if price is None or (old is not None and old <= price):
+            old = None
+        products.append((detect_link_kind(url), url, s(p.get("title"), 120), s(p.get("shop"), 60),
+                         price, old, image or "", None))
+    if not products:
+        fail("Kamida bitta mahsulot qo'shing")
+
+    author = s(d.get("author"), 60) or (shop["name"] if shop else req.user["name"])
+    cur = req.c.execute(
+        """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
+           created_at, user_id, shop_id) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
+         req.user["id"], shop["id"] if shop else None),
+    )
+    vid = cur.lastrowid
+    req.c.executemany(
+        """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
+           VALUES (?,?,?,?,?,?,?,?,?)""", [(vid, *p) for p in products])
+    return 201, fetch_videos(req.c, ["v.id = ?"], (vid,), limit=1, public=False)[0]
+
+
+@route("DELETE", r"/api/videos/(\d+)", role="user")
+def delete_video(req, vid):
+    v = req.c.execute("SELECT user_id FROM videos WHERE id=?", (int(vid),)).fetchone()
+    if not v:
+        fail("Video topilmadi", 404)
+    if v["user_id"] != req.user["id"] and req.user["role"] != "admin":
+        fail("Ruxsat yo'q", 403)
+    req.c.execute("DELETE FROM videos WHERE id=?", (int(vid),))
+    return {"ok": True}
+
+
+@route("POST", r"/api/videos/(\d+)/(like|save|view)")
+def bump(req, vid, what):
+    col = {"like": "likes", "save": "saves", "view": "views"}[what]
+    undo = what != "view" and bool(req.body.get("undo"))
+    req.c.execute(f"UPDATE videos SET {col} = MAX(0, {col} + ?) WHERE id = ?", (-1 if undo else 1, int(vid)))
+    row = req.c.execute("SELECT likes, saves, views FROM videos WHERE id=?", (int(vid),)).fetchone()
+    if not row:
+        fail("Video topilmadi", 404)
+    return dict(row)
+
+
+@route("GET", r"/api/videos/(\d+)/comments")
+def list_comments(req, vid):
+    rows = req.c.execute(
+        "SELECT id, name, text, created_at FROM comments WHERE video_id=? ORDER BY id DESC LIMIT 200",
+        (int(vid),)).fetchall()
+    return [{"id": r["id"], "name": r["name"], "text": r["text"], "createdAt": r["created_at"]} for r in rows]
+
+
+@route("POST", r"/api/videos/(\d+)/comments", role="user")
+def create_comment(req, vid):
+    text = s(req.body.get("text"), 500)
+    if not text:
+        fail("Izoh bo'sh bo'lmasin")
+    if not req.c.execute("SELECT 1 FROM videos WHERE id=?", (int(vid),)).fetchone():
+        fail("Video topilmadi", 404)
+    name = req.user["name"] or "Foydalanuvchi"
+    cur = req.c.execute("INSERT INTO comments (video_id, user_id, name, text, created_at) VALUES (?,?,?,?,?)",
+                        (int(vid), req.user["id"], name, text, now()))
+    return 201, {"id": cur.lastrowid, "name": name, "text": text, "createdAt": now()}
+
+
+# ================================================================ auth / profile
+def login_response(req, user):
+    token = auth.create_session(req.c, user["id"])
+    req.set_cookies.append(auth.session_cookie(token))
+    return {"user": user_json(req.c, user)}
+
+
+def _login(req, **kw):
+    try:
+        return login_response(req, auth.upsert_user(req.c, **kw))
+    except auth.AuthError as e:
+        fail(str(e), 403)
+
+
+@route("GET", r"/api/me")
+def me(req):
+    return {"user": user_json(req.c, req.user)}
+
+
+@route("POST", r"/api/me", role="user")
+def update_me(req):
+    name = s(req.body.get("name"), 60)
+    if len(name) < 2:
+        fail("Ismingizni kiriting")
+    phone = s(req.body.get("phone"), 30)
+    if phone and not (phone := norm_phone(phone)):
+        fail("Telefon raqami noto'g'ri. Namuna: +998 90 123 45 67")
+    req.c.execute("UPDATE users SET name=?, phone=? WHERE id=?", (name, phone or "", req.user["id"]))
+    return {"user": user_json(req.c, req.c.execute("SELECT * FROM users WHERE id=?", (req.user["id"],)).fetchone())}
+
+
+@route("POST", r"/api/auth/google")
+def login_google(req):
+    try:
+        info = auth.verify_google(s(req.body.get("credential"), 4096))
+    except auth.AuthError as e:
+        fail(str(e), 403)
+    return _login(req, key="google_sub", value=info["sub"], email=info["email"], name=info["name"],
+                  avatar=info["avatar"])
+
+
+@route("POST", r"/api/auth/telegram")
+def login_telegram(req):
+    try:
+        info = auth.verify_telegram(req.body)
+    except auth.AuthError as e:
+        fail(str(e), 403)
+    return _login(req, key="tg_id", value=info["tg_id"], name=info["name"], avatar=info["avatar"],
+                  tg_username=info["username"])
+
+
+@route("POST", r"/api/auth/dev")
+def login_dev(req):
+    if not auth.DEV_LOGIN:
+        fail("Topilmadi", 404)
+    email = s(req.body.get("email"), 120).lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", email):
+        fail("Pochta manzili noto'g'ri")
+    return _login(req, key="email", value=email, email=email, name=s(req.body.get("name"), 60) or email.split("@")[0])
+
+
+@route("POST", r"/api/auth/logout")
+def logout(req):
+    token = req.cookies.get(auth.SESSION_COOKIE)
+    if token:
+        auth.destroy_session(req.c, token)
+    req.set_cookies.append(auth.session_cookie("", 0))
+    return {"ok": True}
+
+
+# ================================================================ uploads
+MAGIC = {b"\xff\xd8\xff": "jpg", b"\x89PNG\r\n\x1a\n": "png", b"GIF87a": "gif", b"GIF89a": "gif"}
+
+
+@route("POST", r"/api/upload", role="user", raw=True)
+def upload(req):
+    data = req.raw or b""
+    if not data:
+        fail("Fayl bo'sh")
+    if len(data) > 5 * 1024 * 1024:
+        fail("Rasm 5 MB dan oshmasin")
+    ext = next((e for sig, e in MAGIC.items() if data.startswith(sig)), None)
+    if not ext and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        ext = "webp"
+    if not ext:
+        fail("Faqat JPG, PNG, WEBP yoki GIF rasm yuklash mumkin")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    name = f"{secrets.token_urlsafe(12)}.{ext}"
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
+        f.write(data)
+    return 201, {"url": f"/uploads/{name}"}
+
+
+# ================================================================ shops
+def validate_shop(d, creating):
+    out = {
+        "name": s(d.get("name"), 60),
+        "description": s(d.get("description"), 1000),
+        "phone": s(d.get("phone"), 30),
+        "telegram": s(d.get("telegram"), 60).lstrip("@").replace("https://t.me/", ""),
+        "instagram": s(d.get("instagram"), 60).lstrip("@").replace("https://instagram.com/", "").strip("/"),
+        "address": s(d.get("address"), 200),
+        "logo": s(d.get("logo"), 500),
+    }
+    if len(out["name"]) < 2:
+        fail("Do'kon nomini kiriting")
+    if out["phone"]:
+        out["phone"] = norm_phone(out["phone"])
+        if not out["phone"]:
+            fail("Telefon raqami noto'g'ri. Namuna: +998 90 123 45 67")
+    if out["logo"]:
+        out["logo"] = clean_image(out["logo"])
+        if not out["logo"]:
+            fail("Logotip havolasi noto'g'ri")
+    for k in ("telegram", "instagram"):
+        if out[k] and not re.fullmatch(r"[A-Za-z0-9_.]{3,40}", out[k]):
+            fail(f"{k.capitalize()} foydalanuvchi nomi noto'g'ri")
+    if creating:
+        slug = s(d.get("slug"), 30).lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,29}", slug) or slug in RESERVED_SLUGS:
+            fail("Do'kon manzili 3–30 ta lotin harfi, raqam, '-' yoki '_' dan iborat bo'lsin")
+        out["slug"] = slug
+    return out
+
+
+@route("POST", r"/api/shops", role="user")
+def create_shop(req):
+    if req.c.execute("SELECT 1 FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone():
+        fail("Sizda allaqachon do'kon bor")
+    d = validate_shop(req.body, creating=True)
+    if req.c.execute("SELECT 1 FROM shops WHERE slug=?", (d["slug"],)).fetchone():
+        fail("Bu manzil band, boshqasini tanlang")
+    req.c.execute(
+        """INSERT INTO shops (owner_id, slug, name, description, logo, phone, telegram, instagram, address, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (req.user["id"], d["slug"], d["name"], d["description"], d["logo"], d["phone"], d["telegram"],
+         d["instagram"], d["address"], now()))
+    if req.user["role"] == "user":
+        req.c.execute("UPDATE users SET role='seller' WHERE id=?", (req.user["id"],))
+    user = req.c.execute("SELECT * FROM users WHERE id=?", (req.user["id"],)).fetchone()
+    return 201, {"user": user_json(req.c, user)}
+
+
+@route("PUT", r"/api/seller/shop", role="seller")
+def update_shop(req):
+    d = validate_shop(req.body, creating=False)
+    req.c.execute(
+        """UPDATE shops SET name=?, description=?, logo=?, phone=?, telegram=?, instagram=?, address=?
+           WHERE id=?""",
+        (d["name"], d["description"], d["logo"], d["phone"], d["telegram"], d["instagram"], d["address"],
+         req.shop["id"]))
+    return shop_json(req.c, req.c.execute("SELECT * FROM shops WHERE id=?", (req.shop["id"],)).fetchone(), req.user)
+
+
+@route("GET", r"/api/shops/([a-z0-9_-]+)")
+def get_shop(req, slug):
+    row = req.c.execute("SELECT * FROM shops WHERE slug=?", (slug,)).fetchone()
+    viewer_is_staff = req.user and (req.user["role"] == "admin" or (row and row["owner_id"] == req.user["id"]))
+    if not row or (row["status"] != "active" and not viewer_is_staff):
+        fail("Do'kon topilmadi", 404)
+    items = req.c.execute(
+        "SELECT * FROM items WHERE shop_id=? AND active=1 ORDER BY id DESC", (row["id"],)).fetchall()
+    return {
+        "shop": shop_json(req.c, row, req.user),
+        "items": [item_json(i) for i in items],
+        "videos": fetch_videos(req.c, ["v.shop_id = ?"], (row["id"],), viewer=req.user, public=False),
+    }
+
+
+@route("POST", r"/api/shops/(\d+)/subscribe", role="user")
+def subscribe(req, shop_id):
+    shop_id = int(shop_id)
+    if not req.c.execute("SELECT 1 FROM shops WHERE id=? AND status='active'", (shop_id,)).fetchone():
+        fail("Do'kon topilmadi", 404)
+    if req.body.get("undo"):
+        req.c.execute("DELETE FROM subscriptions WHERE user_id=? AND shop_id=?", (req.user["id"], shop_id))
+    else:
+        req.c.execute("INSERT OR IGNORE INTO subscriptions (user_id, shop_id, created_at) VALUES (?,?,?)",
+                      (req.user["id"], shop_id, now()))
+    subs = req.c.execute("SELECT COUNT(*) FROM subscriptions WHERE shop_id=?", (shop_id,)).fetchone()[0]
+    return {"subscribed": not req.body.get("undo"), "subscribers": subs}
+
+
+@route("GET", r"/api/subscriptions", role="user")
+def my_subscriptions(req):
+    rows = req.c.execute(
+        """SELECT sh.* FROM subscriptions x JOIN shops sh ON sh.id = x.shop_id
+           WHERE x.user_id=? AND sh.status='active' ORDER BY x.created_at DESC""", (req.user["id"],)).fetchall()
+    return [shop_json(req.c, r, req.user) for r in rows]
+
+
+# ================================================================ items (myshop products)
+def validate_item(d):
+    title = s(d.get("title"), 120)
+    if len(title) < 2:
+        fail("Mahsulot nomini kiriting")
+    price = money_field(d.get("price"), "Narx")
+    if not price:
+        fail("Narxni kiriting")
+    old = money_field(d.get("oldPrice"), "Eski narx")
+    if old is not None and old <= price:
+        fail("Eski narx hozirgi narxdan katta bo'lishi kerak")
+    images = d.get("images") or []
+    if not isinstance(images, list):
+        fail("Rasmlar ro'yxati noto'g'ri")
+    clean = []
+    for url in images[:8]:
+        u = clean_image(s(url, 1000))
+        if not u:
+            fail("Rasm havolasi noto'g'ri")
+        clean.append(u)
+    stock = to_int(d.get("stock"), -1)
+    if not 0 <= stock <= 1_000_000:
+        fail("Ombordagi sonini kiriting (0 yoki ko'proq)")
+    return {"title": title, "description": s(d.get("description"), 3000), "price": price, "old_price": old,
+            "images": json.dumps(clean), "stock": stock, "active": 1 if d.get("active", True) else 0}
+
+
+@route("GET", r"/api/items/(\d+)")
+def get_item(req, item_id):
+    row = req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone()
+    shop = row and req.c.execute("SELECT * FROM shops WHERE id=?", (row["shop_id"],)).fetchone()
+    owner = req.user and shop and shop["owner_id"] == req.user["id"]
+    if not row or ((not row["active"] or shop["status"] != "active") and not owner):
+        fail("Mahsulot topilmadi", 404)
+    out = item_json(row, shop)
+    out["shop"] = shop_json(req.c, shop, req.user)
+    out["videos"] = fetch_videos(
+        req.c, ["v.id IN (SELECT video_id FROM products WHERE item_id = ?)"], (row["id"],), limit=12, viewer=req.user)
+    return out
+
+
+@route("POST", r"/api/items/batch")
+def items_batch(req):
+    """Live data for cart items: {ids:[...]}"""
+    ids = [to_int(x) for x in (req.body.get("ids") or [])][:100]
+    if not ids:
+        return []
+    rows = req.c.execute(
+        f"""SELECT i.*, sh.id AS sid, sh.slug, sh.name, sh.logo, sh.status AS sstatus FROM items i
+            JOIN shops sh ON sh.id = i.shop_id WHERE i.id IN ({','.join('?' * len(ids))})""", ids).fetchall()
+    out = []
+    for r in rows:
+        j = item_json(r, {"id": r["sid"], "slug": r["slug"], "name": r["name"], "logo": r["logo"]})
+        j["available"] = bool(r["active"]) and r["sstatus"] == "active"
+        out.append(j)
+    return out
+
+
+@route("GET", r"/api/seller/items", role="seller")
+def seller_items(req):
+    rows = req.c.execute(
+        """SELECT i.*, (SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                        WHERE oi.item_id = i.id AND o.status != 'cancelled') AS sold
+           FROM items i WHERE shop_id=? ORDER BY id DESC""", (req.shop["id"],)).fetchall()
+    return [dict(item_json(r), sold=r["sold"]) for r in rows]
+
+
+@route("POST", r"/api/seller/items", role="seller")
+def create_item(req):
+    d = validate_item(req.body)
+    cur = req.c.execute(
+        """INSERT INTO items (shop_id, title, description, price, old_price, images, stock, active, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (req.shop["id"], d["title"], d["description"], d["price"], d["old_price"], d["images"], d["stock"],
+         d["active"], now(), now()))
+    return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+def own_item(req, item_id):
+    row = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=?", (int(item_id), req.shop["id"])).fetchone()
+    if not row:
+        fail("Mahsulot topilmadi", 404)
+    return row
+
+
+@route("PUT", r"/api/seller/items/(\d+)", role="seller")
+def update_item(req, item_id):
+    own_item(req, item_id)
+    d = validate_item(req.body)
+    req.c.execute(
+        """UPDATE items SET title=?, description=?, price=?, old_price=?, images=?, stock=?, active=?, updated_at=?
+           WHERE id=?""",
+        (d["title"], d["description"], d["price"], d["old_price"], d["images"], d["stock"], d["active"], now(),
+         int(item_id)))
+    return item_json(req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone())
+
+
+@route("DELETE", r"/api/seller/items/(\d+)", role="seller")
+def delete_item(req, item_id):
+    own_item(req, item_id)
+    req.c.execute("DELETE FROM products WHERE item_id=?", (int(item_id),))
+    req.c.execute("DELETE FROM items WHERE id=?", (int(item_id),))
+    return {"ok": True}
+
+
+# ================================================================ orders
+def restore_stock(c, order_id):
+    for it in c.execute("SELECT item_id, qty FROM order_items WHERE order_id=?", (order_id,)).fetchall():
+        if it["item_id"]:
+            c.execute("UPDATE items SET stock = stock + ? WHERE id=?", (it["qty"], it["item_id"]))
+
+
+def add_event(c, order_id, status, actor, note=""):
+    c.execute("INSERT INTO order_events (order_id, status, actor, note, created_at) VALUES (?,?,?,?,?)",
+              (order_id, status, actor, note, now()))
+
+
+@route("POST", r"/api/orders", role="user")
+def create_order(req):
+    d = req.body
+    name = s(d.get("name"), 60)
+    if len(name) < 2:
+        fail("Ism-familiyangizni kiriting")
+    phone = norm_phone(d.get("phone"))
+    if not phone:
+        fail("Telefon raqami noto'g'ri. Namuna: +998 90 123 45 67")
+    region = s(d.get("region"), 40)
+    if region not in REGIONS:
+        fail("Viloyatni tanlang")
+    address = s(d.get("address"), 300)
+    if len(address) < 5:
+        fail("Yetkazib berish manzilini to'liq yozing (tuman, ko'cha, uy)")
+    today = dt.datetime.now(TZ).date()
+    try:
+        ddate = dt.date.fromisoformat(s(d.get("deliveryDate"), 10))
+    except ValueError:
+        fail("Yetkazib berish sanasini tanlang")
+    if not today <= ddate <= today + dt.timedelta(days=30):
+        fail("Yetkazib berish sanasi bugundan 30 kungacha bo'lishi kerak")
+    slot = s(d.get("deliveryTime"), 20)
+    if slot not in DELIVERY_SLOTS:
+        fail("Yetkazib berish vaqtini tanlang")
+    comment = s(d.get("comment"), 500)
+
+    lines = d.get("items") or []
+    if not isinstance(lines, list) or not lines:
+        fail("Savat bo'sh")
+    wanted = {}
+    for ln in lines[:50]:
+        iid, qty = to_int(ln.get("itemId")), to_int(ln.get("qty"), 0)
+        if iid <= 0 or not 1 <= qty <= 999:
+            fail("Mahsulot soni noto'g'ri")
+        wanted[iid] = wanted.get(iid, 0) + qty
+
+    by_shop = {}
+    for iid, qty in wanted.items():
+        it = req.c.execute(
+            """SELECT i.*, sh.owner_id, sh.status AS sstatus FROM items i JOIN shops sh ON sh.id = i.shop_id
+               WHERE i.id=?""", (iid,)).fetchone()
+        if not it or not it["active"] or it["sstatus"] != "active":
+            fail("Savatdagi mahsulotlardan biri endi sotuvda yo'q. Savatni yangilang.")
+        if it["owner_id"] == req.user["id"]:
+            fail("O'z do'koningizdan buyurtma bera olmaysiz")
+        cur = req.c.execute("UPDATE items SET stock = stock - ? WHERE id=? AND stock >= ?", (qty, iid, qty))
+        if cur.rowcount == 0:
+            fail(f"«{it['title']}» omborda faqat {it['stock']} dona qolgan")
+        by_shop.setdefault(it["shop_id"], []).append((it, qty))
+
+    created = []
+    for shop_id, its in by_shop.items():
+        total = sum(it["price"] * q for it, q in its)
+        cur = req.c.execute(
+            """INSERT INTO orders (user_id, shop_id, customer_name, phone, region, address, delivery_date,
+               delivery_time, comment, total, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (req.user["id"], shop_id, name, phone, region, address, ddate.isoformat(), slot, comment, total,
+             now(), now()))
+        oid = cur.lastrowid
+        for it, q in its:
+            imgs = json.loads(it["images"] or "[]")
+            req.c.execute(
+                "INSERT INTO order_items (order_id, item_id, title, price, qty, image) VALUES (?,?,?,?,?,?)",
+                (oid, it["id"], it["title"], it["price"], q, imgs[0] if imgs else ""))
+        add_event(req.c, oid, "new", "customer", comment)
+        created.append(oid)
+        owner = req.c.execute(
+            "SELECT u.tg_id FROM shops sh JOIN users u ON u.id = sh.owner_id WHERE sh.id=?", (shop_id,)).fetchone()
+        e = html.escape
+        lines_txt = "\n".join(f"• {e(it['title'])} × {q}" for it, q in its)
+        auth.notify_telegram(owner["tg_id"] if owner else None,
+                             f"🛍 <b>Yangi buyurtma #{oid}</b>\n{lines_txt}\n"
+                             f"Jami: {total:,} so'm\n".replace(",", " ") +
+                             f"{e(name)}, {phone}\n{region}, {e(address)}\n{ddate.isoformat()} {slot}")
+    if not req.user["phone"]:
+        req.c.execute("UPDATE users SET phone=? WHERE id=?", (phone, req.user["id"]))
+    return 201, {"orders": created}
+
+
+@route("GET", r"/api/orders", role="user")
+def my_orders(req):
+    rows = req.c.execute("SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 200",
+                         (req.user["id"],)).fetchall()
+    return [order_json(req.c, o) for o in rows]
+
+
+@route("POST", r"/api/orders/(\d+)/cancel", role="user")
+def cancel_my_order(req, oid):
+    o = req.c.execute("SELECT * FROM orders WHERE id=? AND user_id=?", (int(oid), req.user["id"])).fetchone()
+    if not o:
+        fail("Buyurtma topilmadi", 404)
+    if o["status"] != "new":
+        fail("Faqat yangi (tasdiqlanmagan) buyurtmani bekor qilish mumkin. Sotuvchi bilan bog'laning.")
+    req.c.execute("UPDATE orders SET status='cancelled', updated_at=? WHERE id=?", (now(), o["id"]))
+    restore_stock(req.c, o["id"])
+    add_event(req.c, o["id"], "cancelled", "customer", s(req.body.get("reason"), 200))
+    return order_json(req.c, req.c.execute("SELECT * FROM orders WHERE id=?", (o["id"],)).fetchone())
+
+
+@route("GET", r"/api/seller/orders", role="seller")
+def seller_orders(req):
+    status = req.q("status")
+    where, params = "shop_id=?", [req.shop["id"]]
+    if status in db.ORDER_STATUSES:
+        where += " AND status=?"
+        params.append(status)
+    rows = req.c.execute(f"SELECT * FROM orders WHERE {where} ORDER BY id DESC LIMIT 300", params).fetchall()
+    counts = {r["status"]: r["n"] for r in req.c.execute(
+        "SELECT status, COUNT(*) AS n FROM orders WHERE shop_id=? GROUP BY status", (req.shop["id"],))}
+    return {"orders": [order_json(req.c, o) for o in rows], "counts": counts}
+
+
+def set_order_status(req, o, status, actor):
+    if status not in db.ORDER_FLOW.get(o["status"], ()):
+        fail(f"«{db.ORDER_STATUSES[o['status']]}» holatidan bu holatga o'tkazib bo'lmaydi")
+    req.c.execute("UPDATE orders SET status=?, updated_at=? WHERE id=?", (status, now(), o["id"]))
+    if status == "cancelled":
+        restore_stock(req.c, o["id"])
+    add_event(req.c, o["id"], status, actor, s(req.body.get("note"), 300))
+    cust = req.c.execute("SELECT tg_id FROM users WHERE id=?", (o["user_id"],)).fetchone()
+    auth.notify_telegram(cust["tg_id"] if cust else None,
+                         f"📦 Buyurtma #{o['id']}: <b>{db.ORDER_STATUSES[status]}</b>")
+    return order_json(req.c, req.c.execute("SELECT * FROM orders WHERE id=?", (o["id"],)).fetchone())
+
+
+@route("POST", r"/api/seller/orders/(\d+)/status", role="seller")
+def seller_order_status(req, oid):
+    o = req.c.execute("SELECT * FROM orders WHERE id=? AND shop_id=?", (int(oid), req.shop["id"])).fetchone()
+    if not o:
+        fail("Buyurtma topilmadi", 404)
+    return set_order_status(req, o, s(req.body.get("status"), 20), "seller")
+
+
+@route("GET", r"/api/seller/stats", role="seller")
+def seller_stats(req):
+    sid = req.shop["id"]
+    one = lambda sql, *p: req.c.execute(sql, p).fetchone()[0]
+    return {
+        "shop": shop_json(req.c, req.c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone(), req.user),
+        "items": one("SELECT COUNT(*) FROM items WHERE shop_id=?", sid),
+        "videos": one("SELECT COUNT(*) FROM videos WHERE shop_id=?", sid),
+        "views": one("SELECT COALESCE(SUM(views), 0) FROM videos WHERE shop_id=?", sid),
+        "ordersNew": one("SELECT COUNT(*) FROM orders WHERE shop_id=? AND status='new'", sid),
+        "ordersActive": one("SELECT COUNT(*) FROM orders WHERE shop_id=? AND status IN ('confirmed','shipping')", sid),
+        "ordersDone": one("SELECT COUNT(*) FROM orders WHERE shop_id=? AND status='delivered'", sid),
+        "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE shop_id=? AND status='delivered'", sid),
+        "lowStock": one("SELECT COUNT(*) FROM items WHERE shop_id=? AND active=1 AND stock <= 3", sid),
+    }
+
+
+@route("GET", r"/api/seller/videos", role="seller")
+def seller_videos(req):
+    return fetch_videos(req.c, ["v.user_id = ?"], (req.user["id"],), limit=200, public=False)
+
+
+# ================================================================ admin
+@route("GET", r"/api/admin/stats", role="admin")
+def admin_stats(req):
+    one = lambda sql, *p: req.c.execute(sql, p).fetchone()[0]
+    return {
+        "users": one("SELECT COUNT(*) FROM users"),
+        "sellers": one("SELECT COUNT(*) FROM users WHERE role='seller'"),
+        "admins": one("SELECT COUNT(*) FROM users WHERE role='admin'"),
+        "blocked": one("SELECT COUNT(*) FROM users WHERE blocked=1"),
+        "shops": one("SELECT COUNT(*) FROM shops"),
+        "items": one("SELECT COUNT(*) FROM items"),
+        "videos": one("SELECT COUNT(*) FROM videos"),
+        "orders": one("SELECT COUNT(*) FROM orders"),
+        "ordersNew": one("SELECT COUNT(*) FROM orders WHERE status='new'"),
+        "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE status='delivered'"),
+        "newUsers7d": one("SELECT COUNT(*) FROM users WHERE created_at > ?", now() - 7 * 86400),
+    }
+
+
+@route("GET", r"/api/admin/users", role="admin")
+def admin_users(req):
+    q = req.q("q").strip()[:60]
+    where, params = "", []
+    if q:
+        where = "WHERE u.name LIKE ? OR u.email LIKE ? OR u.tg_username LIKE ? OR u.phone LIKE ?"
+        params = [f"%{q}%"] * 4
+    if req.q("role") in db.ROLES:
+        where += (" AND " if where else "WHERE ") + "u.role = ?"
+        params.append(req.q("role"))
+    rows = req.c.execute(f"SELECT u.* FROM users u {where} ORDER BY u.id DESC LIMIT 300", params).fetchall()
+    return [user_json(req.c, u) for u in rows]
+
+
+@route("POST", r"/api/admin/users/(\d+)", role="admin")
+def admin_update_user(req, uid):
+    uid = int(uid)
+    u = req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        fail("Foydalanuvchi topilmadi", 404)
+    if uid == req.user["id"]:
+        fail("O'z rolingizni yoki holatingizni o'zgartira olmaysiz")
+    role = req.body.get("role", u["role"])
+    if role not in db.ROLES:
+        fail("Noto'g'ri rol")
+    blocked = 1 if req.body.get("blocked", bool(u["blocked"])) else 0
+    req.c.execute("UPDATE users SET role=?, blocked=? WHERE id=?", (role, blocked, uid))
+    if blocked:
+        req.c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    return user_json(req.c, req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+
+
+@route("GET", r"/api/admin/shops", role="admin")
+def admin_shops(req):
+    rows = req.c.execute(
+        """SELECT sh.*, u.name AS owner_name, u.email AS owner_email, u.tg_username AS owner_tg,
+                  (SELECT COUNT(*) FROM items i WHERE i.shop_id = sh.id) AS items,
+                  (SELECT COUNT(*) FROM orders o WHERE o.shop_id = sh.id) AS orders,
+                  (SELECT COALESCE(SUM(total), 0) FROM orders o WHERE o.shop_id = sh.id AND o.status='delivered') AS revenue
+           FROM shops sh JOIN users u ON u.id = sh.owner_id ORDER BY sh.id DESC""").fetchall()
+    out = []
+    for r in rows:
+        j = shop_json(req.c, r)
+        j.update(owner={"id": r["owner_id"], "name": r["owner_name"], "email": r["owner_email"], "tg": r["owner_tg"]},
+                 items=r["items"], orders=r["orders"], revenue=r["revenue"])
+        out.append(j)
+    return out
+
+
+@route("POST", r"/api/admin/shops/(\d+)", role="admin")
+def admin_update_shop(req, sid):
+    status = req.body.get("status")
+    if status not in ("active", "blocked"):
+        fail("Noto'g'ri holat")
+    if not req.c.execute("UPDATE shops SET status=? WHERE id=?", (status, int(sid))).rowcount:
+        fail("Do'kon topilmadi", 404)
+    return {"ok": True, "status": status}
+
+
+@route("GET", r"/api/admin/videos", role="admin")
+def admin_videos(req):
+    return fetch_videos(req.c, limit=300, public=False)
+
+
+@route("GET", r"/api/admin/orders", role="admin")
+def admin_orders(req):
+    status = req.q("status")
+    where, params = "", []
+    if status in db.ORDER_STATUSES:
+        where, params = "WHERE status=?", [status]
+    rows = req.c.execute(f"SELECT * FROM orders {where} ORDER BY id DESC LIMIT 300", params).fetchall()
+    return [order_json(req.c, o, with_user=True) for o in rows]
+
+
+@route("POST", r"/api/admin/orders/(\d+)/status", role="admin")
+def admin_order_status(req, oid):
+    o = req.c.execute("SELECT * FROM orders WHERE id=?", (int(oid),)).fetchone()
+    if not o:
+        fail("Buyurtma topilmadi", 404)
+    return set_order_status(req, o, s(req.body.get("status"), 20), "admin")

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="uz" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>myshop.uz — videolar orqali xarid</title>
+  <meta name="description" content="myshop.uz — Instagram Reels va YouTube Shorts videolaridagi mahsulotlarni toping va to'g'ridan-to'g'ri buyurtma bering.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238b5cf6'/%3E%3Cpath d='M12 9l11 7-11 7z' fill='white'/%3E%3C/svg%3E">
+  <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=JSON.parse(t)}catch{}</script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside class="side" id="side">
+    <a class="logo" href="/" data-link aria-label="myshop.uz bosh sahifa">
+      <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span>
+      <span class="logo-text">myshop<b>.uz</b></span>
+    </a>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-cats" id="sideCats"></div>
+    <div class="side-foot">
+      <a href="/open-shop" data-link>Sotuvchi bo'lish</a>
+      <span>Yordam va savollar</span>
+      <p>© 2026 myshop.uz<br>Videolar orqali xarid platformasi.</p>
+    </div>
+  </aside>
+
+  <div class="shell">
+    <header class="top">
+      <a class="logo logo-mobile" href="/" data-link aria-label="myshop.uz">
+        <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span>
+      </a>
+      <form class="search" id="searchForm" role="search">
+        <svg viewBox="0 0 24 24" class="search-ic"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="searchInput" type="search" placeholder="Qidiruv" autocomplete="off" aria-label="Qidiruv">
+      </form>
+      <div class="top-right" id="topRight"></div>
+    </header>
+    <main id="app"></main>
+  </div>
+
+  <nav class="bottom-nav" id="bottomNav"></nav>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/js/core.js"></script>
+  <script src="/js/feed.js"></script>
+  <script src="/js/shop.js"></script>
+  <script src="/js/seller.js"></script>
+  <script src="/js/admin.js"></script>
+  <script>route();</script>
+</body>
+</html>
