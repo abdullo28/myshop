@@ -334,3 +334,28 @@ def delete_client(req, cid):
     row = own_client(req, cid)
     req.c.execute("DELETE FROM crm_clients WHERE id=?", (row["id"],))   # deals go with it (cascade)
     return {"ok": True}
+
+
+def offer(c, shop_id, user_id, o):
+    """buyer sent a deal offer from the chat -> put the product into the open deal, move it to "talking",
+    fill the client's phone / address if they are empty. Returns the deal id."""
+    lead(c, shop_id, user_id, "chat")
+    cl = c.execute("SELECT * FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
+    deal = c.execute(f"SELECT * FROM crm_deals WHERE client_id=? AND stage NOT IN {CLOSED} ORDER BY id DESC LIMIT 1",
+                     (cl["id"],)).fetchone()
+    title = o["title"] + (f" ({o['variant']})" if o["variant"] else "")
+    items = [i for i in json.loads(deal["items"]) if not (i.get("itemId") == o["itemId"] and i["title"] in (o["title"], title))]
+    items.append({"itemId": o["itemId"], "title": title, "qty": o["qty"], "price": o["price"], "image": o["image"]})
+    items = items[-MAX_ITEMS:]
+    note = deal["note"]
+    extra = "; ".join(x for x in (o["address"] and f"Manzil: {o['address']}", o["note"] and f"Izoh: {o['note']}") if x)
+    if extra:
+        note = (note + "\n" if note else "") + extra
+    t = api.now()
+    c.execute("UPDATE crm_deals SET items=?, total=?, stage=?, note=?, updated_at=? WHERE id=?",
+              (json.dumps(items, ensure_ascii=False), total_of(items), "talking" if deal["stage"] == "new" else deal["stage"],
+               note[:2000], t, deal["id"]))
+    c.execute("UPDATE crm_clients SET phone=CASE WHEN phone='' THEN ? ELSE phone END, "
+              "address=CASE WHEN address='' THEN ? ELSE address END, updated_at=? WHERE id=?",
+              (o["phone"], o["address"], t, cl["id"]))
+    return deal["id"]

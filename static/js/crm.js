@@ -85,6 +85,13 @@ async function sellerCrm(box, params) {
   };
   const reload = () => load().catch((err) => toast(err.message));
   await load();
+  /* /seller/crm?deal=ID — opened from a deal offer in the chat */
+  const openDeal = Number(params.get("deal"));
+  if (openDeal) {
+    setQuery("deal", "");
+    const dd = deals.find((x) => x.id === openDeal);
+    if (dd) dealDrawer(dd, reload); else toast("Kelishuv topilmadi");
+  }
 
   $("#crmView", box).addEventListener("click", (e) => {
     const b = e.target.closest("[data-view]");

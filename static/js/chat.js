@@ -113,6 +113,8 @@ document.addEventListener("click", async (e) => {
       if (it.shop.isOwner) return toast("Bu sizning mahsulotingiz");
       b.dataset.chatShop = it.shop.id;
     }
+    const onFeed = location.pathname === "/" || location.pathname.startsWith("/v/");
+    if (onFeed && !b.dataset.chatOrder) return chatSheet(Number(b.dataset.chatShop), Number(b.dataset.chatItem) || 0);
     if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
       const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
       document.querySelector("dialog[open]")?.close();
@@ -123,6 +125,17 @@ document.addEventListener("click", async (e) => {
     navigate(`/chats?c=${r.id}${extra}`);
   } catch (err) { toast(err.message); }
 });
+
+/* ---------- chat over the feed: the video stays where it is */
+async function chatSheet(shopId, itemId) {
+  let r;
+  try { r = await post("/api/chats/open", { shopId }); } catch (err) { return toast(err.message); }
+  const d = modal(`<div class="chat-main chat-sheet" id="csBox"></div>`, { drawer: true });
+  d.classList.add("chat-dlg");
+  d.addEventListener("close", () => { teardownChat(); refreshUnread(); });
+  conversation($("#csBox", d), r.id, new URLSearchParams(itemId ? { item: itemId } : {}),
+    { onBack: () => d.close(), onActivity: () => {}, inline: true });
+}
 
 /* ---------- pages */
 page(/^\/chats$/, (m, params) => {
@@ -212,7 +225,7 @@ const dayLabel = (t) => {
 };
 
 /* ---------- one conversation */
-async function conversation(el, cid, params, { onBack, onActivity }) {
+async function conversation(el, cid, params, { onBack, onActivity, inline = false }) {
   el.innerHTML = `<div class="chat-empty"><div class="skeleton" style="width:60%;height:40px;border-radius:12px"></div></div>`;
   let r;
   try { r = await api(`/api/chats/${cid}`); } catch (err) { el.innerHTML = `<div class="chat-empty"><p>${esc(err.message)}</p></div>`; return; }
@@ -225,14 +238,17 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   state.openChat = cid;
   el.innerHTML = `
     <header class="chat-head">
-      <button class="icon-btn chat-back" data-back aria-label="Orqaga">‹</button>
+      ${inline ? `<button class="icon-btn chat-back" data-back aria-label="Yopish" title="Yopish">${icon("close", 20)}</button>`
+        : `<button class="icon-btn chat-back" data-back aria-label="Orqaga">‹</button>`}
       ${avatarHtml(peer.name, peer.avatar, "avatar sm")}
       <div class="ch-t"><b translate="no">${esc(peer.name)}</b>
         <small>${side === "user" ? `<a href="/s/${esc(peer.slug)}" data-link>@${esc(peer.slug)}</a>` : esc(peer.phone || "Xaridor")}</small></div>
       <button type="button" class="icon-btn ch-sound" id="chSound"></button>
+      ${side === "user" && classifieds() ? `<button type="button" class="btn sm btn-primary ch-deal" id="chDeal" title="Kelishuv taklifini yuborish">🤝 <span>Kelishish</span></button>` : ""}
       ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
     </header>
     <div class="chat-msgs" id="msgs"></div>
+    ${side === "user" ? `<div class="cc-quick" id="ccQuick" hidden>${QUICK_ASK.map((q) => `<button type="button" data-quick="${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}
     <div class="cc-edit" id="ccEdit" hidden>
       <span class="cce-ic" id="ccBarIc">${icon("edit", 18)}</span>
       <div class="cce-t"><b id="ccBarT">Tahrirlash</b><small id="ccEditTxt" translate="no"></small></div>
@@ -309,7 +325,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   const fromItem = Number(params.get("item")), fromOrder = Number(params.get("order"));
   if (fromItem && !recent.some((m) => m.kind === "item" && m.data.itemId === fromItem)) send({ kind: "item", itemId: fromItem }).catch(() => {});
   if (fromOrder && !recent.some((m) => m.kind === "order" && m.data.orderId === fromOrder)) send({ kind: "order", orderId: fromOrder }).catch(() => {});
-  history.replaceState({}, "", location.pathname + `?c=${cid}`);
+  if (!inline) history.replaceState({}, "", location.pathname + `?c=${cid}`);
   onActivity();
 
   /* polling: new messages + fresh state of order cards / receipts */
@@ -340,6 +356,21 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     if (x.messages.length) onActivity();
   };
   chatTimers.push(setInterval(poll, CHAT_POLL_MS));
+
+  /* buyer: ready-made questions until the first message of their own; "Kelishish" -> deal offer form */
+  const quick = $("#ccQuick", el);
+  const syncQuick = () => { if (quick) quick.hidden = msgs.some((m) => m.mine && (m.kind === "text" || m.kind === "voice" || m.kind === "deal")); };
+  syncQuick();
+  quick?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-quick]");
+    if (!b) return;
+    quick.hidden = true;
+    send({ kind: "text", text: b.dataset.quick }).catch((err) => { toast(err.message); syncQuick(); });
+  });
+  $("#chDeal", el)?.addEventListener("click", () => {
+    const last = [...msgs].reverse().find((m) => (m.kind === "item" || m.kind === "deal") && m.data.itemId);
+    dealOffer(cid, fromItem || last?.data.itemId || 0, (body) => send(body).then(() => { syncQuick(); }));
+  });
 
   /* composer */
   const ta = $("#ccText", el);
@@ -720,13 +751,13 @@ function orderMini(o, mid, side, title) {
 function msgSnippet(m) {
   const d = m.data || {};
   return { text: m.text, voice: "🎤 Ovozli xabar", image: "📷 Rasm", item: "🛍 " + L(d.title, d.titleRu),
-           order: `📦 Buyurtma #${d.orderId}`, receipt: "🧾 To'lov cheki" }[m.kind] || m.text || "";
+           order: `📦 Buyurtma #${d.orderId}`, receipt: "🧾 To'lov cheki", deal: "🤝 Kelishuv taklifi" }[m.kind] || m.text || "";
 }
 
 function quoteHtml(r, peerName) {
   if (!r) return "";
   const who = r.mine ? "Siz" : peerName;
-  return `<div class="cm-quote" data-goto="${r.id}">${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}
+  return `<div class="cm-quote" data-goto="${r.id}">${r.image ? `<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer">` : ""}
     <div><b translate="no">${esc(who)}</b><small ${r.kind === "text" ? 'translate="no"' : ""}>${r.deleted ? "Xabar o'chirilgan" : esc(r.text)}</small></div></div>`;
 }
 
@@ -744,9 +775,20 @@ function msgHtml(m, side, peerName = "") {
   else if (m.kind === "image") body = `<img class="cm-img" src="${esc(d.image)}" data-full="${esc(d.image)}" alt="" loading="lazy">`;
   else if (m.kind === "item") {
     body = `<div class="cm-card cm-item">
-      <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
+      <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="noimg"></span>`}
         <div><b>${esc(L(d.title, d.titleRu))}</b><span class="cmi-p">${fmtPrice(d.price)}${d.oldPrice ? ` <s>${fmtPrice(d.oldPrice)}</s>` : ""}</span>${d.sku ? `<small>SKU: ${esc(d.sku)}</small>` : ""}</div></a>
       ${side === "user" && !classifieds() ? `<button class="btn btn-primary sm" data-pick="${d.itemId}">${icon("cartPlus", 16)} Savatga</button>` : ""}
+    </div>`;
+  } else if (m.kind === "deal") {
+    body = `<div class="cm-card cm-item cm-deal">
+      <div class="cmo-h"><b>🤝 Kelishuv taklifi</b></div>
+      <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="noimg"></span>`}
+        <div><b>${esc(L(d.title, d.titleRu))}</b>${d.variant ? `<small translate="no">${esc(d.variant)}</small>` : ""}
+          <small>${d.qty} × ${fmtPrice(d.price)}</small><span class="cmi-p">${fmtPrice(d.qty * d.price)}</span></div></a>
+      <div class="cmd-info">${d.phone ? `<div>📞 <a href="tel:${esc(d.phone.replace(/\s/g, ""))}">${esc(d.phone)}</a></div>` : ""}
+        ${d.address ? `<div>📍 <span translate="no">${esc(d.address)}</span></div>` : ""}
+        ${d.note ? `<div>💬 <span translate="no">${esc(d.note)}</span></div>` : ""}</div>
+      ${side === "shop" && d.dealId ? `<a class="btn btn-primary sm" href="/seller/crm?deal=${d.dealId}" data-link>${icon("users", 16)} CRM'da ochish</a>` : ""}
     </div>`;
   } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
   else if (m.kind === "receipt") {
@@ -764,6 +806,64 @@ function msgHtml(m, side, peerName = "") {
   const menu = `<button type="button" class="cm-more" data-mmenu aria-label="Amallar" title="Amallar">⌄</button>`;
   return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}" data-mid="${m.id}">${menu}${quoteHtml(m.reply, peerName)}${body}${cap}<small class="cm-time">${m.edited ? "tahrirlangan · " : ""}${hhmm(m.createdAt)}</small></div>`;
 }
+
+const QUICK_ASK = ["Assalomu alaykum! Bu mahsulot bormi?", "Oxirgi narxi qancha?", "Yetkazib berish bormi?", "Qanday o'lcham va ranglari bor?"];
+
+/* buyer -> seller: what exactly they want to take (product, variant, quantity) and how to reach them */
+async function dealOffer(cid, itemId, done) {
+  const { items } = await api(`/api/chats/${cid}/attach`).catch(() => ({ items: [] }));
+  if (!items.length) return toast("Bu do'konda hozircha mahsulot yo'q");
+  let it = items.find((x) => x.id === itemId) || items[0];
+  const d = modal(`<h2>🤝 Kelishuv taklifi</h2>
+    <p class="sub">Sotuvchiga nimani olmoqchi ekaningizni yuboring. Narx, to'lov va yetkazishni u bilan chatda kelishasiz.</p>
+    <form class="form" id="dof" novalidate>
+      <div class="field"><label>Mahsulot</label><select name="item">${items.map((x) => `<option value="${x.id}" ${x.id === it.id ? "selected" : ""}>${esc(itemTitle(x))}</option>`).join("")}</select></div>
+      <div id="dofItem"></div>
+      <div class="field"><label>Telefon *</label><input name="phone" inputmode="tel" value="${esc(state.me?.phone || "")}" placeholder="+998 90 123 45 67"></div>
+      <div class="field"><label>Manzil</label><input name="address" maxlength="200" placeholder="Shahar, tuman, ko'cha"></div>
+      <div class="field"><label>Izoh</label><input name="note" maxlength="500" placeholder="Masalan: ertaga kechqurun olib ketaman"></div>
+      <div class="form-error"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Yuborish</button></div>
+    </form>`);
+  const f = $("#dof", d);
+  let sel = [], qty = 1;
+  const variant = () => (it.options.length && sel.every(Boolean)
+    ? (it.variants || []).find((v) => v.active && v.values.every((x, i) => x === sel[i])) : null);
+  const price = () => variant()?.price ?? it.price;
+  const paint = () => {
+    const v = variant();
+    const miss = it.options.length && sel.every(Boolean) && !v;
+    $("#dofItem", d).innerHTML = `<div class="dof-item">
+        ${sthumbImg(it.images[0])}
+        <div class="dof-t"><b>${esc(itemTitle(it))}</b>
+          <span class="cmi-p">${fmtPrice(price())}</span>${miss ? '<small class="warn">Bunday variant yo\'q</small>' : ""}</div>
+      </div>
+      ${it.options.map((o, i) => `<div class="field"><label>${esc(L(o.name.uz, o.name.ru))}</label>
+        <select data-opt="${i}"><option value="">Tanlang</option>${o.values.map((x) => `<option value="${esc(x.uz)}" ${sel[i] === x.uz ? "selected" : ""}>${esc(L(x.uz, x.ru))}</option>`).join("")}</select></div>`).join("")}
+      <div class="dof-qty"><span>Soni</span>
+        <div class="qty sm"><button type="button" data-dq="-1">−</button><span>${qty}</span><button type="button" data-dq="1">+</button></div>
+        <b>${fmtPrice(price() * qty)}</b></div>`;
+  };
+  const pickItem = () => { sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : "")); qty = 1; paint(); };
+  pickItem();
+  f.item.addEventListener("change", () => { it = items.find((x) => x.id === Number(f.item.value)); pickItem(); });
+  $("#dofItem", d).addEventListener("change", (e) => { const s = e.target.closest("[data-opt]"); if (s) { sel[Number(s.dataset.opt)] = s.value; paint(); } });
+  $("#dofItem", d).addEventListener("click", (e) => { const b = e.target.closest("[data-dq]"); if (b) { qty = Math.max(1, Math.min(999, qty + Number(b.dataset.dq))); paint(); } });
+  $("[data-x]", d).addEventListener("click", () => d.close());
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (it.options.length && !variant()) return formError(f, "Variantni tanlang (rang, o'lcham…)");
+    withBusy(e.submitter, async () => {
+      try {
+        await done({ kind: "deal", itemId: it.id, variantId: variant()?.id || null, qty,
+                     phone: f.phone.value.trim(), address: f.address.value.trim(), note: f.note.value.trim() });
+        d.close();
+        toast("Taklif yuborildi. Sotuvchi javobini shu chatda kutib turing.");
+      } catch (err) { formError(f, err.message); }
+    });
+  });
+}
+const sthumbImg = (src) => `<span class="dof-img">${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : I.image}</span>`;
 
 /* ---------- attach pickers */
 async function pickItem(cid, done) {

@@ -112,6 +112,8 @@ def preview(kind, text, data):
         return f"📦 Buyurtma #{data.get('orderId')}"
     if kind == "item":
         return "🛍 " + data.get("title", "Mahsulot")
+    if kind == "deal":
+        return "🤝 Kelishuv taklifi: " + data.get("title", "")
     if kind in PREVIEW and not text:
         return PREVIEW[kind]
     return (PREVIEW.get(kind, "") + " " + text).strip() if kind in PREVIEW else text
@@ -128,7 +130,7 @@ def add_message(c, conv, sender, kind, text="", data=None, notify=True):
     sets = ", ".join(f"{side}_unread = {side}_unread + 1" for side in targets)
     c.execute(f"UPDATE conversations SET {sets}, last_text=?, updated_at=? WHERE id=?",
               (preview(kind, text, data)[:200], t, conv["id"]))
-    if sender == "user" and kind not in ("order", "receipt", "status"):
+    if sender == "user" and kind not in ("order", "receipt", "status", "deal"):
         # the buyer wrote -> lead in the seller's CRM
         crm.lead(c, conv["shop_id"], conv["user_id"], "chat", data.get("itemId") if kind == "item" else None)
     if notify and sender in SIDES:
@@ -318,7 +320,7 @@ def attach_options(req, cid):
                           (conv["shop_id"],)).fetchall()
     orders = req.c.execute("SELECT id FROM orders WHERE user_id=? AND shop_id=? ORDER BY id DESC LIMIT 50",
                            (conv["user_id"], conv["shop_id"])).fetchall()
-    return {"items": [api.item_json(i) for i in items], "orders": [order_card(req.c, o["id"]) for o in orders]}
+    return {"items": [api.item_json(i, None, req.c) for i in items], "orders": [order_card(req.c, o["id"]) for o in orders]}
 
 
 def own_order(req, conv, oid):
@@ -356,6 +358,31 @@ def send(req, cid):
         imgs = json.loads(it["images"] or "[]")
         data = {"itemId": it["id"], "title": it["title"], "titleRu": it["title_ru"], "price": it["price"],
                 "oldPrice": it["old_price"], "image": imgs[0] if imgs else "", "sku": it["sku"]}
+    elif kind == "deal":
+        # buyer's offer: product, variant, quantity, contacts -> a card in the chat + the deal in the seller's CRM
+        if side != "user":
+            fail("Kelishuv taklifini xaridor yuboradi")
+        it = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=? AND active=1",
+                           (to_int(d.get("itemId")), conv["shop_id"])).fetchone()
+        if not it:
+            fail("Mahsulot topilmadi")
+        price, variant = it["price"], ""
+        if json.loads(it["options"] or "[]"):
+            v = req.c.execute("SELECT * FROM item_variants WHERE id=? AND item_id=? AND active=1",
+                              (to_int(d.get("variantId")), it["id"])).fetchone()
+            if not v:
+                fail("Variantni tanlang (rang, o'lcham…)")
+            price, variant = v["price"], v["vkey"].replace("|", ", ")
+        qty = to_int(d.get("qty"), 1, 1, 999)
+        phone = api.norm_phone(d.get("phone"))
+        if not phone:
+            fail("Telefon raqamingizni kiriting. Masalan: +998 90 123 45 67")
+        imgs = json.loads(it["images"] or "[]")
+        data = {"itemId": it["id"], "title": it["title"], "titleRu": it["title_ru"], "image": imgs[0] if imgs else "",
+                "price": price, "qty": qty, "variant": variant, "phone": phone,
+                "address": s(d.get("address"), 200), "note": s(d.get("note"), 500)}
+        data["dealId"] = crm.offer(req.c, conv["shop_id"], conv["user_id"], data)
+        text = ""
     elif kind in ("order", "receipt") and not api.CHECKOUT:
         fail("Saytda buyurtma va to'lov o'chirilgan")
     elif kind == "order":
