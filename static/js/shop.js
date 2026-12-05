@@ -125,10 +125,11 @@ function itemCardHtml(it) {
       ${off > 0 ? `<span class="off">−${off}%</span>` : ""}
     </a>
     <div class="icard-body">
-      <div class="price">${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtMoney(it.oldPrice)}</s>` : ""}</div>
-      <a class="ititle" href="/p/${it.id}" data-link>${esc(it.title)}</a>
-      ${it.stock > 0 ? `<button class="btn btn-primary sm" data-act="add-cart" data-item="${it.id}">${icon("cartPlus", 18)} Savatga</button>`
-                     : `<button class="btn sm" disabled>Tugagan</button>`}
+      <div class="price">${it.options?.length ? "dan " : ""}${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtMoney(it.oldPrice)}</s>` : ""}</div>
+      <a class="ititle" href="/p/${it.id}" data-link>${esc(itemTitle(it))}</a>
+      ${it.stock <= 0 ? `<button class="btn sm" disabled>Tugagan</button>`
+        : it.options?.length ? `<a class="btn btn-primary sm" href="/p/${it.id}" data-link>${icon("cartPlus", 18)} Tanlash</a>`
+        : `<button class="btn btn-primary sm" data-act="add-cart" data-item="${it.id}">${icon("cartPlus", 18)} Savatga</button>`}
     </div>
   </div>`;
 }
@@ -185,6 +186,10 @@ page(/^\/p\/(\d+)$/, async (m) => {
   const sh = it.shop;
   const off = it.oldPrice ? Math.round((1 - it.price / it.oldPrice) * 100) : 0;
   const imgs = it.images.length ? it.images : [""];
+  const hasV = it.options.length > 0;
+  const vars = it.variants || [];
+  const sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : null));
+  const desc = L(it.description, it.descriptionRu);
   state.grid = it.videos;
   app.innerHTML = `<div class="page item-page">
     ${!it.active ? '<div class="form-error show">Bu mahsulot yashirilgan — xaridorlarga ko\'rinmaydi.</div>' : ""}
@@ -195,9 +200,13 @@ page(/^\/p\/(\d+)$/, async (m) => {
         ${imgs.length > 1 ? `<div class="gthumbs">${imgs.map((u, i) => `<button class="${i ? "" : "active"}" data-src="${esc(u)}"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}
       </div>
       <div class="item-info">
-        <h1>${esc(it.title)}</h1>
-        <div class="big-price">${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtPrice(it.oldPrice)}</s>` : ""}</div>
-        <div class="stock ${it.stock > 0 ? "in" : "out"}">${it.stock > 0 ? `Sotuvda: ${it.stock} dona` : "Hozircha tugagan"}</div>
+        <h1>${esc(itemTitle(it))}</h1>
+        <div class="big-price" id="bigPrice"></div>
+        <div class="stock" id="stockLine"></div>
+        ${hasV ? `<div class="vopts" id="vopts">${it.options.map((o, i) => `<div class="vopt" data-i="${i}">
+            <div class="vopt-h">${esc(L(o.name.uz, o.name.ru))}: <b data-selname></b></div>
+            <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
+          </div>`).join("")}</div>` : ""}
         ${it.stock > 0 ? `
         <div class="buy-row">
           <div class="qty"><button data-q="-1">−</button><input id="qty" value="1" inputmode="numeric"><button data-q="1">+</button></div>
@@ -210,7 +219,7 @@ page(/^\/p\/(\d+)$/, async (m) => {
           <div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${fmtNum(sh.subscribers)} obunachi</small></div>
           ${sh.isOwner ? "" : `<button class="follow ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`}
         </a>
-        ${it.description ? `<h3>Tavsif</h3><p class="item-desc">${esc(it.description)}</p>` : ""}
+        ${desc ? `<h3>Tavsif</h3><p class="item-desc">${esc(desc)}</p>` : ""}
       </div>
     </div>
     ${it.videos.length ? `<h2 class="sec-title">Ushbu mahsulot videolarda</h2><div class="grid">${it.videos.map(cardHtml).join("")}</div>` : ""}
@@ -222,9 +231,60 @@ page(/^\/p\/(\d+)$/, async (m) => {
     $("#gMain").src = b.dataset.src;
     $$(".gthumbs button").forEach((x) => x.classList.toggle("active", x === b));
   });
+  /* variants: pick a value per characteristic -> price / stock / SKU of that variant */
+  const current = () => (hasV && sel.every(Boolean) ? vars.find((v) => v.values.every((x, i) => x === sel[i])) : null);
+  const canBuy = (v) => v && v.active && v.stock > 0;
+  const update = () => {
+    const v = current();
+    const live = vars.filter((x) => x.active);
+    let priceHtml;
+    if (v) priceHtml = `${fmtPrice(v.price)}${v.oldPrice ? `<s>${fmtPrice(v.oldPrice)}</s>` : ""}`;
+    else if (hasV && live.length) {
+      const lo = Math.min(...live.map((x) => x.price)), hi = Math.max(...live.map((x) => x.price));
+      priceHtml = lo === hi ? fmtPrice(lo) : `dan ${fmtPrice(lo)}`;
+    } else priceHtml = `${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtPrice(it.oldPrice)}</s>` : ""}`;
+    $("#bigPrice").innerHTML = priceHtml;
+    const stock = v ? (v.active ? v.stock : 0) : it.stock;
+    const line = $("#stockLine");
+    line.className = "stock " + (stock > 0 ? "in" : "out");
+    line.textContent = hasV && !v ? (it.stock > 0 ? "Variantni tanlang" : "Hozircha tugagan")
+      : stock > 0 ? `Sotuvda: ${stock} dona` : (hasV ? "Bu variant tugagan" : "Hozircha tugagan");
+    if (v) line.insertAdjacentHTML("beforeend", ` <small class="muted">· SKU ${esc(v.sku)}</small>`);
+    $$(".vopt").forEach((box) => {
+      const i = Number(box.dataset.i);
+      const o = it.options[i];
+      box.querySelector("[data-selname]").textContent = sel[i] ? L(sel[i], o.values.find((x) => x.uz === sel[i])?.ru) : "";
+      box.querySelectorAll(".vval").forEach((b) => {
+        const val = b.dataset.v;
+        const ok = vars.some((x) => canBuy(x) && x.values[i] === val && x.values.every((y, j) => j === i || !sel[j] || sel[j] === y));
+        b.classList.toggle("on", sel[i] === val);
+        b.classList.toggle("na", !ok);
+      });
+    });
+    const q = $("#qty");
+    if (q) q.value = Math.max(1, Math.min(v ? v.stock : it.stock, parseInt(q.value) || 1));
+  };
+  $("#vopts")?.addEventListener("click", (e) => {
+    const b = e.target.closest(".vval");
+    if (!b) return;
+    const i = Number(b.closest(".vopt").dataset.i);
+    sel[i] = sel[i] === b.dataset.v ? null : b.dataset.v;
+    update();
+  });
+  update();
+
   const qty = $("#qty");
   if (!qty) return;
-  const clamp = () => { qty.value = Math.max(1, Math.min(it.stock, parseInt(qty.value.replace(/\D/g, "")) || 1)); };
+  const maxQty = () => (current()?.stock ?? it.stock);
+  const clamp = () => { qty.value = Math.max(1, Math.min(maxQty(), parseInt(qty.value.replace(/\D/g, "")) || 1)); };
+  const pick = () => {
+    if (!hasV) return { id: null };
+    const missing = it.options.filter((o, i) => !sel[i]).map((o) => L(o.name.uz, o.name.ru));
+    if (missing.length) { toast(`Tanlang: ${missing.join(", ")}`); return null; }
+    const v = current();
+    if (!canBuy(v)) { toast("Bu variant tugagan"); return null; }
+    return v;
+  };
   $(".qty").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -232,8 +292,8 @@ page(/^\/p\/(\d+)$/, async (m) => {
     clamp();
   });
   qty.addEventListener("change", clamp);
-  $("#addBtn").addEventListener("click", () => { clamp(); cartAdd(it.id, Number(qty.value)); });
-  $("#buyBtn").addEventListener("click", () => { clamp(); cartAdd(it.id, Number(qty.value), true); navigate("/cart"); });
+  $("#addBtn").addEventListener("click", () => { const v = pick(); if (!v) return; clamp(); cartAdd(it.id, Number(qty.value), false, v.id); });
+  $("#buyBtn").addEventListener("click", () => { const v = pick(); if (!v) return; clamp(); cartAdd(it.id, Number(qty.value), true, v.id); navigate("/cart"); });
 });
 
 /* ================================================================ cart */
@@ -249,8 +309,24 @@ async function loadCartItems() {
   // drop lines whose item was deleted entirely
   state.cart = state.cart.filter((l) => byId[l.itemId]);
   saveCart();
-  return state.cart.map((l) => ({ ...l, item: byId[l.itemId] }));
+  return state.cart.map((l) => cartLine({ ...l, item: byId[l.itemId] }));
 }
+
+/** price / stock / availability of a cart line (respecting the chosen variant) */
+function cartLine(l) {
+  const it = l.item;
+  const needsV = it.options?.length > 0;
+  const v = l.variantId ? (it.variants || []).find((x) => x.id === l.variantId) : null;
+  return {
+    ...l, v, key: `${l.itemId}:${l.variantId || 0}`,
+    price: v ? v.price : it.price,
+    stock: v ? v.stock : it.stock,
+    available: it.available && (!needsV || (v && v.active)),
+    label: v ? variantLabel(it, v) : "",
+    needsChoice: needsV && !v,
+  };
+}
+const sameLine = (a, b) => a.itemId === b.itemId && (a.variantId || 0) === (b.variantId || 0);
 
 async function renderCart() {
   const body = $("#cartBody");
@@ -263,8 +339,8 @@ async function renderCart() {
   }
   const groups = {};
   for (const l of lines) (groups[l.item.shop.id] ||= { shop: l.item.shop, lines: [] }).lines.push(l);
-  const ok = (l) => l.item.available && l.item.stock >= l.qty;
-  const total = lines.filter(ok).reduce((a, l) => a + l.item.price * l.qty, 0);
+  const ok = (l) => l.available && l.stock >= l.qty;
+  const total = lines.filter(ok).reduce((a, l) => a + l.price * l.qty, 0);
   const count = lines.filter(ok).reduce((a, l) => a + l.qty, 0);
   body.innerHTML = `<div class="cart-grid">
     <div class="cart-list">${Object.values(groups).map((g) => `
@@ -272,11 +348,13 @@ async function renderCart() {
         <a class="cart-shop-head" href="/s/${esc(g.shop.slug)}" data-link>${avatarHtml(g.shop.name, g.shop.logo, "avatar sm")}<b>${esc(g.shop.name)}</b></a>
         ${g.lines.map((l) => {
           const it = l.item;
-          const problem = !it.available ? "Sotuvda yo'q" : it.stock < l.qty ? (it.stock ? `Faqat ${it.stock} dona qolgan` : "Tugagan") : "";
-          return `<div class="cline ${problem ? "bad" : ""}" data-item="${it.id}">
+          const problem = l.needsChoice ? "Variantni tanlang" : !l.available ? "Sotuvda yo'q"
+            : l.stock < l.qty ? (l.stock ? `Faqat ${l.stock} dona qolgan` : "Tugagan") : "";
+          return `<div class="cline ${problem ? "bad" : ""}" data-key="${l.key}">
             <a class="cimg" href="/p/${it.id}" data-link>${it.images[0] ? `<img src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : I.image}</a>
-            <div class="cinfo"><a href="/p/${it.id}" data-link>${esc(it.title)}</a>
-              <div class="price">${fmtPrice(it.price)}</div>
+            <div class="cinfo"><a href="/p/${it.id}" data-link>${esc(itemTitle(it))}</a>
+              ${l.label ? `<div class="vlabel">${esc(l.label)}</div>` : ""}
+              <div class="price">${fmtPrice(l.price)}</div>
               ${problem ? `<div class="warn">${problem}</div>` : ""}</div>
             <div class="qty sm"><button data-cq="-1">−</button><span>${l.qty}</span><button data-cq="1">+</button></div>
             <button class="icon-btn" data-crm aria-label="O'chirish">${I.trash}</button>
@@ -296,12 +374,13 @@ async function renderCart() {
   body.onclick = (e) => {
     const line = e.target.closest(".cline");
     if (!line) return;
-    const id = Number(line.dataset.item);
-    const l = state.cart.find((x) => x.itemId === id);
-    if (e.target.closest("[data-crm]")) state.cart = state.cart.filter((x) => x.itemId !== id);
+    const [itemId, variantId] = line.dataset.key.split(":").map(Number);
+    const key = { itemId, variantId };
+    const l = state.cart.find((x) => sameLine(x, key));
+    if (e.target.closest("[data-crm]")) state.cart = state.cart.filter((x) => !sameLine(x, key));
     else if (e.target.closest("[data-cq]")) {
       l.qty += Number(e.target.closest("[data-cq]").dataset.cq);
-      if (l.qty < 1) state.cart = state.cart.filter((x) => x.itemId !== id);
+      if (l.qty < 1) state.cart = state.cart.filter((x) => !sameLine(x, key));
     } else return;
     saveCart();
     renderCart();
@@ -311,10 +390,10 @@ async function renderCart() {
 
 /* ================================================================ checkout */
 page(/^\/checkout$/, async () => {
-  const lines = (await loadCartItems().catch(() => [])).filter((l) => l.item.available && l.item.stock >= l.qty);
+  const lines = (await loadCartItems().catch(() => [])).filter((l) => l.available && l.stock >= l.qty);
   if (!lines.length) return navigate("/cart", true);
   const cfg = state.config, me = state.me;
-  const total = lines.reduce((a, l) => a + l.item.price * l.qty, 0);
+  const total = lines.reduce((a, l) => a + l.price * l.qty, 0);
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10); // Tashkent date
   const max = new Date(Date.now() + 5 * 3600e3 + 30 * 86400e3).toISOString().slice(0, 10);
   const tomorrow = new Date(Date.now() + 5 * 3600e3 + 86400e3).toISOString().slice(0, 10);
@@ -345,7 +424,7 @@ page(/^\/checkout$/, async () => {
       </form>
       <aside class="fsec summary">
         <h2>Mahsulotlar</h2>
-        ${lines.map((l) => `<div class="sum-item"><span>${esc(l.item.title)} × ${l.qty}</span><b>${fmtPrice(l.item.price * l.qty)}</b></div>`).join("")}
+        ${lines.map((l) => `<div class="sum-item"><span>${esc(itemTitle(l.item))}${l.label ? ` (${esc(l.label)})` : ""} × ${l.qty}</span><b>${fmtPrice(l.price * l.qty)}</b></div>`).join("")}
         <div class="sum-row total"><span>Jami</span><b>${fmtPrice(total)}</b></div>
         <button class="btn btn-primary wide" id="placeBtn">Buyurtma berish</button>
         <div class="form-error" id="coErr"></div>
@@ -358,7 +437,7 @@ page(/^\/checkout$/, async () => {
       name: f.name.value.trim(), phone: f.phone.value.trim(), region: f.region.value,
       address: f.address.value.trim(), deliveryDate: f.deliveryDate.value,
       deliveryTime: f.deliveryTime.value, comment: f.comment.value.trim(),
-      items: lines.map((l) => ({ itemId: l.item.id, qty: l.qty })),
+      items: lines.map((l) => ({ itemId: l.item.id, variantId: l.variantId || null, qty: l.qty })),
     };
     const err = $("#coErr");
     const show = (m) => { err.textContent = m; err.classList.add("show"); };
@@ -370,8 +449,7 @@ page(/^\/checkout$/, async () => {
       try {
         const r = await post("/api/orders", payload);
         store.set("lastAddress", { name: payload.name, phone: payload.phone, region: payload.region, address: payload.address });
-        const ordered = new Set(payload.items.map((i) => i.itemId));
-        state.cart = state.cart.filter((l) => !ordered.has(l.itemId));
+        state.cart = state.cart.filter((l) => !payload.items.some((i) => sameLine(i, l)));
         saveCart();
         toast(r.orders.length > 1 ? `${r.orders.length} ta buyurtma qabul qilindi!` : "Buyurtma qabul qilindi!");
         navigate("/orders?new=" + r.orders.join(","));
@@ -392,7 +470,8 @@ function timelineHtml(o) {
 function orderItemsHtml(o) {
   return o.items.map((i) => `<div class="oitem">
     <span class="oimg">${i.image ? `<img src="${esc(i.image)}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
-    <span class="otitle">${i.itemId ? `<a href="/p/${i.itemId}" data-link>${esc(i.title)}</a>` : esc(i.title)}</span>
+    <span class="otitle">${i.itemId ? `<a href="/p/${i.itemId}" data-link>${esc(L(i.title, i.titleRu))}</a>` : esc(L(i.title, i.titleRu))}
+      ${i.variant ? `<small class="vlabel">${esc(L(i.variant, i.variantRu))}</small>` : ""}</span>
     <span class="oqty">${i.qty} × ${fmtMoney(i.price)}</span><b>${fmtPrice(i.price * i.qty)}</b></div>`).join("");
 }
 

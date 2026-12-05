@@ -168,7 +168,7 @@ async function sellerOrders(box, params) {
   const match = (o) => {
     if (!q) return true;
     const hay = [o.id, o.customer.name, o.customer.phone, o.customer.phone.replace(/\D/g, ""),
-      ...o.items.flatMap((i) => [i.title, i.sku])].join(" ").toLowerCase();
+      ...o.items.flatMap((i) => [i.title, i.titleRu, i.sku, i.variant])].join(" ").toLowerCase();
     return q.split(/\s+/).every((w) => hay.includes(w));
   };
   const draw = () => {
@@ -212,7 +212,7 @@ function orderRowHtml(o) {
   return `<tr data-id="${o.id}" class="${o.status === "new" ? "fresh" : ""}">
     <td><b class="onum">№ ${o.id}</b><small>${fmtDate(o.createdAt)}</small></td>
     <td class="oprods">${shown.map((i) => `<div class="oprod">${sthumb(i.image)}
-        <div><span class="tname">${esc(i.title)}</span><small>SKU: ${esc(i.sku || "—")}</small></div></div>`).join("")}
+        <div><span class="tname">${esc(L(i.title, i.titleRu))}</span>${i.variant ? `<small class="vlabel">${esc(L(i.variant, i.variantRu))}</small>` : ""}<small>SKU: ${esc(i.sku || "—")}</small></div></div>`).join("")}
       ${more > 0 ? `<small class="more">+ yana ${more} ta mahsulot</small>` : ""}</td>
     <td>${o.items.reduce((a, i) => a + i.qty, 0)} dona</td>
     <td><b>${fmtPrice(o.total)}</b></td>
@@ -239,7 +239,8 @@ function orderDrawer(order, onChange) {
       <section class="dr-sec">
         <h3>Mahsulotlar <span>${qty} dona</span></h3>
         ${o.items.map((i) => `<div class="dr-item">${sthumb(i.image)}
-          <div class="dr-item-t">${i.itemId ? `<a href="/p/${i.itemId}" target="_blank" class="tname">${esc(i.title)}</a>` : `<span class="tname">${esc(i.title)}</span>`}
+          <div class="dr-item-t">${i.itemId ? `<a href="/p/${i.itemId}" target="_blank" class="tname">${esc(L(i.title, i.titleRu))}</a>` : `<span class="tname">${esc(L(i.title, i.titleRu))}</span>`}
+            ${i.variant ? `<small class="vlabel">${esc(L(i.variant, i.variantRu))}</small>` : ""}
             <small>SKU: ${esc(i.sku || "—")}${i.itemId ? ` · ID ${i.itemId}` : ""}</small>
             <small>${i.qty} × ${fmtPrice(i.price)}</small></div>
           <b>${fmtPrice(i.price * i.qty)}</b></div>`).join("")}
@@ -321,14 +322,14 @@ async function sellerItems(box, params) {
   const draw = () => {
     $("#itTabs").innerHTML = utabsHtml(ITEM_TABS.map(([k, l, f]) => [k, l, items.filter(f).length]), tab);
     const f = (ITEM_TABS.find((x) => x[0] === tab) || ITEM_TABS[0])[2];
-    const list = items.filter(f).filter((it) => !q || `${it.id} ${it.title} ${it.sku}`.toLowerCase().includes(q));
+    const list = items.filter(f).filter((it) => !q || `${it.id} ${it.title} ${it.titleRu} ${it.sku}`.toLowerCase().includes(q));
     $("#itemList").innerHTML = list.length ? `<div class="tbl-wrap flat"><table class="tbl">
       <thead><tr><th>Mahsulot</th><th>Narx</th><th>Status</th><th>Omborda, dona</th><th>Sotilgan</th><th></th></tr></thead>
       <tbody>${list.map((it) => `<tr data-id="${it.id}">
         <td><div class="oprod">${sthumb(it.images[0])}<div>
-          <a href="/p/${it.id}" data-link class="tname">${esc(it.title)}</a>
-          <small>ID ${it.id} · SKU ${esc(it.sku || "—")}</small></div></div></td>
-        <td class="nowrap"><b>${fmtPrice(it.price)}</b>${it.oldPrice ? `<s class="sub-s">${fmtMoney(it.oldPrice)}</s>` : ""}</td>
+          <a href="/seller/items/${it.id}" data-link class="tname">${esc(itemTitle(it))}</a>
+          <small>ID ${it.id} · SKU ${esc(it.sku || "—")}${it.options.length ? ` · ${it.options.reduce((a, o) => a * o.values.length, 1)} variant` : ""}</small></div></div></td>
+        <td class="nowrap"><b>${it.options.length ? "dan " : ""}${fmtPrice(it.price)}</b>${it.oldPrice ? `<s class="sub-s">${fmtMoney(it.oldPrice)}</s>` : ""}</td>
         <td>${itemStatus(it)}</td>
         <td class="${it.stock <= 3 ? "low" : ""}">${it.stock}</td>
         <td>${it.sold}</td>
@@ -342,7 +343,7 @@ async function sellerItems(box, params) {
   };
   const load = async () => { items = await api("/api/seller/items"); draw(); };
   await load();
-  $("#newItem").addEventListener("click", () => itemEditor(null, load));
+  $("#newItem").addEventListener("click", () => navigate("/seller/items/new"));
   $("#itTabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
     if (!b) return;
@@ -357,7 +358,7 @@ async function sellerItems(box, params) {
     const id = Number(b.closest("tr").dataset.id);
     const it = items.find((x) => x.id === id);
     if (b.dataset.do === "link") copyText(`${location.origin}/p/${id}`);
-    if (b.dataset.do === "edit") itemEditor(it, load);
+    if (b.dataset.do === "edit") navigate(`/seller/items/${id}`);
     if (b.dataset.do === "del") {
       if (!confirm(`«${it.title}» o'chirilsinmi? Videolardagi havolalari ham olib tashlanadi.`)) return;
       try { await api(`/api/seller/items/${id}`, { method: "DELETE" }); toast("O'chirildi"); load(); }
@@ -366,71 +367,369 @@ async function sellerItems(box, params) {
   });
 }
 
-function itemEditor(it, onSaved) {
+/* ---------- product editor page (Uzum-style: uz/ru names, SKU, characteristics -> variants) */
+const COLOR_VALUES = [["Qora", "Чёрный"], ["Oq", "Белый"], ["Kulrang", "Серый"], ["Qizil", "Красный"], ["Ko'k", "Синий"],
+  ["Havorang", "Голубой"], ["Yashil", "Зелёный"], ["Sariq", "Жёлтый"], ["To'q sariq", "Оранжевый"], ["Pushti", "Розовый"],
+  ["Binafsha", "Фиолетовый"], ["Jigarrang", "Коричневый"], ["Bej", "Бежевый"], ["Bordo", "Бордовый"],
+  ["Kumush", "Серебристый"], ["Oltin", "Золотой"], ["Ko'p rangli", "Разноцветный"]];
+const same = (list) => list.map((v) => ({ uz: String(v), ru: String(v) }));
+const OPTION_PRESETS = {
+  color: { name: { uz: "Rang", ru: "Цвет" }, values: COLOR_VALUES.map(([uz, ru]) => ({ uz, ru })) },
+  size: { name: { uz: "Kiyim o'lchami", ru: "Размер одежды" },
+    values: same(["XXXS", "XXS", "XXS-XS", "XS", "XS-S", "S", "S-M", "M", "M-L", "L", "L-XL", "XL", "XL-XXL", "XXL", "3XL", "4XL", "5XL", "6XL"]) },
+  sizeRu: { name: { uz: "Kiyim o'lchami (RUS)", ru: "Размер одежды RUS" }, values: same(Array.from({ length: 13 }, (_, i) => 38 + i * 2)) },
+  shoe: { name: { uz: "Poyabzal o'lchami", ru: "Размер обуви" }, values: same(Array.from({ length: 29 }, (_, i) => 19 + i)) },
+};
+const MAX_OPTIONS = 3, MAX_VARIANTS = 200;
+const skuPart = (v) => v.toUpperCase().replace(/['ʻ’]/g, "").replace(/[^A-Z0-9]+/g, "").slice(0, 12) || "X";
+const digits = (v) => String(v ?? "").replace(/\D/g, "").slice(0, 11);
+const valLabel = (v) => v.ru && v.ru !== v.uz ? `${esc(v.uz)} / ${esc(v.ru)}` : esc(v.uz);
+
+page(/^\/seller\/items\/(new|\d+)$/, async (m) => {
+  const isNew = m[1] === "new";
+  let it = null;
+  if (!isNew) {
+    try { it = await api("/api/items/" + m[1]); } catch (err) { return renderMessage("📦", err.message); }
+    if (it.shopId !== state.me.shop.id) return renderMessage("🔒", "Ruxsat yo'q");
+  }
   const images = [...(it?.images || [])];
-  const d = modal(`<h2>${it ? "Mahsulotni tahrirlash" : "Yangi mahsulot"}</h2>
-    <form class="form" id="itemForm" novalidate>
-      <div class="field"><label>Nomi *</label><input name="title" maxlength="120" value="${esc(it?.title || "")}" required placeholder="Ayollar uchun palasso shim"></div>
-      <div class="row2">
-        <div class="field"><label>SKU (artikul)</label><input name="sku" maxlength="40" value="${esc(it?.sku || "")}" placeholder="Masalan: SHIM-QORA-M" style="text-transform:uppercase">
-          <div class="hint">Bo'sh qolsa avtomatik beriladi</div></div>
-        <div class="field"><label>Omborda (dona) *</label><input name="stock" inputmode="numeric" value="${it?.stock ?? 10}"></div>
-      </div>
-      <div class="row2">
-        <div class="field"><label>Narx (so'm) *</label><input name="price" class="money" inputmode="numeric" value="${it ? fmtMoney(it.price) : ""}" placeholder="289 000"></div>
-        <div class="field"><label>Eski narx</label><input name="oldPrice" class="money" inputmode="numeric" value="${it?.oldPrice ? fmtMoney(it.oldPrice) : ""}" placeholder="450 000"></div>
-      </div>
-      <div class="field"><label>Rasmlar (8 tagacha)</label>
+  const options = JSON.parse(JSON.stringify(it?.options || []));
+  const vmap = {};
+  for (const v of it?.variants || []) {
+    vmap[v.values.join("|")] = { sku: v.sku, price: String(v.price), oldPrice: v.oldPrice ? String(v.oldPrice) : "", stock: String(v.stock), active: v.active };
+  }
+  const simple = { price: it && !it.options.length ? String(it.price) : "", oldPrice: it?.oldPrice && !it.options.length ? String(it.oldPrice) : "", stock: it && !it.options.length ? String(it.stock) : "10" };
+
+  app.innerHTML = `<div class="page cabinet seller ed-page">
+    <div class="sp-head"><h1>${isNew ? "Yangi mahsulot" : "Mahsulotni tahrirlash"}</h1>
+      <div class="sp-acts"><a class="btn" href="/seller/items" data-link>Bekor qilish</a></div></div>
+    <form class="form" id="edForm" novalidate>
+      <section class="fsec">
+        <h2>Asosiy ma'lumotlar</h2>
+        <div class="row2">
+          <div class="field"><label>Nomi (o'zbekcha) *</label>
+            <div class="cnt-in"><input name="title" maxlength="120" value="${esc(it?.title || "")}" placeholder="Ayollar uchun palasso shim"><span></span></div></div>
+          <div class="field"><label>Nomi (ruscha) *</label>
+            <div class="cnt-in"><input name="titleRu" maxlength="120" value="${esc(it?.titleRu || "")}" placeholder="Женские брюки палаццо"><span></span></div></div>
+        </div>
+        <div class="field sku-field"><label>SKU (mahsulot uchun)</label>
+          <div class="cnt-in"><input name="sku" maxlength="40" value="${esc(it?.sku || "")}" placeholder="Masalan: SHIM-QORA" style="text-transform:uppercase"><span></span></div>
+          <div class="hint">Lotin harflari va raqamlar. Bo'sh qolsa avtomatik beriladi. Variantlar SKU si shu asosda yasaladi.</div></div>
+        <div class="row2">
+          <div class="field"><label>Tavsif (o'zbekcha)</label><textarea name="description" maxlength="3000" placeholder="O'lchamlar, material, rang…">${esc(it?.description || "")}</textarea></div>
+          <div class="field"><label>Tavsif (ruscha)</label><textarea name="descriptionRu" maxlength="3000" placeholder="Размеры, материал, цвет…">${esc(it?.descriptionRu || "")}</textarea></div>
+        </div>
+      </section>
+
+      <section class="fsec">
+        <h2>Rasmlar <span class="hint">8 tagacha · birinchisi asosiy</span></h2>
         <div class="imgs" id="imgs"></div>
         <div class="img-add">
           <label class="btn sm">${icon("image", 16)} Yuklash<input type="file" accept="image/*" multiple hidden id="imgFiles"></label>
-          <input id="imgUrl" placeholder="yoki rasm havolasi https://…" style="flex:1">
+          <input id="imgUrl" class="plain-in" placeholder="yoki rasm havolasi https://…" style="flex:1">
           <button type="button" class="btn sm" id="imgUrlAdd">Qo'shish</button>
         </div>
-      </div>
-      <div class="field"><label>Tavsif</label><textarea name="description" maxlength="3000" placeholder="O'lchamlar, material, rang…">${esc(it?.description || "")}</textarea></div>
+      </section>
+
+      <section class="fsec">
+        <h2>Xususiyatlar <span class="hint">rang, o'lcham… · ko'pi bilan 3 ta</span></h2>
+        <p class="sub ed-sub">Har bir qiymatlar kombinatsiyasi alohida variant bo'ladi — o'z SKU si, narxi va ombor qoldig'i bilan.</p>
+        <div id="optList"></div>
+        <div id="optAdd"></div>
+      </section>
+
+      <section class="fsec">
+        <h2>Narx va ombor</h2>
+        <div id="priceBox"></div>
+      </section>
+
       <label class="switch"><input type="checkbox" name="active" ${it?.active === false ? "" : "checked"}><span></span> Sotuvda (xaridorlarga ko'rinadi)</label>
-      <button type="submit" class="btn btn-primary big">Saqlash</button>
-    </form>`, { wide: true });
-  const f = $("#itemForm", d);
+      <div class="form-error" id="edErr"></div>
+      <div class="ed-foot"><a class="btn big" href="/seller/items" data-link>Bekor qilish</a><button type="submit" class="btn btn-primary big">Saqlash</button></div>
+    </form>
+  </div>`;
+
+  const f = $("#edForm");
+
+  /* character counters */
+  const count = (inp) => { inp.nextElementSibling.textContent = `${inp.value.length}/${inp.maxLength}`; };
+  $$(".cnt-in input", f).forEach(count);
+  f.addEventListener("input", (e) => {
+    if (e.target.closest(".cnt-in")) count(e.target);
+    if (e.target.name === "sku") drawPrices();
+  });
+
+  /* images */
   const drawImgs = () => {
-    $("#imgs", d).innerHTML = images.map((u, i) => `<span class="imgbox"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"><button type="button" data-rm="${i}">✕</button>${i === 0 ? "<em>Asosiy</em>" : ""}</span>`).join("")
+    $("#imgs").innerHTML = images.map((u, i) => `<span class="imgbox"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"><button type="button" data-rm="${i}">✕</button>${i === 0 ? "<em>Asosiy</em>" : ""}</span>`).join("")
       || '<span class="hint">Rasm qo\'shilmagan</span>';
   };
   drawImgs();
-  $("#imgs", d).addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { images.splice(Number(b.dataset.rm), 1); drawImgs(); } });
-  $("#imgFiles", d).addEventListener("change", async (e) => {
+  $("#imgs").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { images.splice(Number(b.dataset.rm), 1); drawImgs(); } });
+  $("#imgFiles").addEventListener("change", async (e) => {
     for (const file of [...e.target.files].slice(0, 8 - images.length)) {
       try { images.push(await uploadImage(file)); drawImgs(); } catch (err) { toast(err.message); }
     }
     e.target.value = "";
   });
-  $("#imgUrlAdd", d).addEventListener("click", () => {
-    const u = $("#imgUrl", d).value.trim();
+  $("#imgUrlAdd").addEventListener("click", () => {
+    const u = $("#imgUrl").value.trim();
     if (!/^https?:\/\/\S+$/i.test(u)) return toast("Havola https:// bilan boshlansin");
     if (images.length >= 8) return toast("Ko'pi bilan 8 ta rasm");
-    images.push(u); $("#imgUrl", d).value = ""; drawImgs();
+    images.push(u); $("#imgUrl").value = ""; drawImgs();
   });
-  f.addEventListener("input", (e) => {
-    if (e.target.classList.contains("money")) {
-      const dg = e.target.value.replace(/\D/g, "").slice(0, 11);
-      e.target.value = dg ? fmtMoney(Number(dg)) : "";
+  $("#imgUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#imgUrlAdd").click(); } });
+
+  /* characteristics */
+  const drawOptions = () => {
+    $("#optList").innerHTML = options.map((o, i) => `<div class="opt-row" data-i="${i}">
+        <div class="opt-name"><b>${esc(o.name.uz)} / ${esc(o.name.ru)}</b></div>
+        <div class="opt-vals">${o.values.map((v, j) => `<span class="vchip">${valLabel(v)}<button type="button" data-rmv="${j}" aria-label="O'chirish">×</button></span>`).join("")}
+          <button type="button" class="btn sm soft" data-addv>${icon("plus", 16)} Qo'shish</button></div>
+        <button type="button" class="btn sm danger" data-rmo>O'chirish</button>
+      </div>`).join("");
+    const left = Object.entries(OPTION_PRESETS).filter(([k]) => !options.some((o) => o.preset === k));
+    $("#optAdd").innerHTML = options.length >= MAX_OPTIONS ? '<div class="hint">Ko\'pi bilan 3 ta xususiyat qo\'shish mumkin</div>'
+      : `<div class="dd"><button type="button" class="dd-btn" data-dd>Xususiyat qo'shish <span>▾</span></button>
+          <div class="dd-menu" hidden>${left.map(([k, p]) => `<button type="button" data-preset="${k}">${esc(L(p.name.uz, p.name.ru))}</button>`).join("")}
+            <button type="button" data-preset="" class="dd-new">${icon("plus", 16)} Yangi xususiyat qo'shish</button></div></div>`;
+    drawPrices();
+  };
+  const editValues = (o) => (o.preset ? presetPicker : valuesModal)(o, drawOptions);
+
+  $("#optList").addEventListener("click", (e) => {
+    const row = e.target.closest(".opt-row");
+    if (!row) return;
+    const o = options[Number(row.dataset.i)];
+    if (e.target.closest("[data-rmv]")) { o.values.splice(Number(e.target.closest("[data-rmv]").dataset.rmv), 1); drawOptions(); }
+    else if (e.target.closest("[data-rmo]")) { options.splice(Number(row.dataset.i), 1); drawOptions(); }
+    else if (e.target.closest("[data-addv]")) editValues(o);
+  });
+  $("#optAdd").addEventListener("click", (e) => {
+    const menu = $(".dd-menu", e.currentTarget);
+    if (e.target.closest("[data-dd]")) { menu.hidden = !menu.hidden; return; }
+    const b = e.target.closest("[data-preset]");
+    if (!b) return;
+    menu.hidden = true;
+    if (b.dataset.preset) {
+      const p = OPTION_PRESETS[b.dataset.preset];
+      const o = { name: { ...p.name }, preset: b.dataset.preset, values: [] };
+      options.push(o); drawOptions(); presetPicker(o, drawOptions);
+    } else {
+      newOptionModal(options, (o) => { options.push(o); drawOptions(); valuesModal(o, drawOptions); });
     }
   });
+  document.addEventListener("click", function closeDd(e) {
+    if (!document.body.contains(f)) return document.removeEventListener("click", closeDd);
+    if (!e.target.closest(".dd")) $$(".dd-menu", f).forEach((mm) => { mm.hidden = true; });
+  });
+
+  /* prices / variants */
+  const combos = () => {
+    const filled = options.filter((o) => o.values.length);
+    if (!filled.length) return [];
+    return filled.reduce((acc, o) => acc.flatMap((a) => o.values.map((v) => [...a, v])), [[]]);
+  };
+  const autoSku = (c) => {
+    const base = f.sku.value.trim().toUpperCase().replace(/\s+/g, "-");
+    return base ? `${base}-${c.map((v) => skuPart(v.uz)).join("-")}` : "avtomatik";
+  };
+  const money = (v) => (v ? fmtMoney(Number(v)) : "");
+  const drawPrices = () => {
+    const list = combos();
+    if (!list.length) {
+      $("#priceBox").innerHTML = `<div class="row3">
+        <div class="field"><label>Narx (so'm) *</label><input data-s="price" class="money" inputmode="numeric" value="${money(simple.price)}" placeholder="289 000"></div>
+        <div class="field"><label>Eski narx</label><input data-s="oldPrice" class="money" inputmode="numeric" value="${money(simple.oldPrice)}" placeholder="450 000"></div>
+        <div class="field"><label>Omborda (dona) *</label><input data-s="stock" inputmode="numeric" value="${esc(simple.stock)}"></div>
+      </div>`;
+      return;
+    }
+    if (list.length > MAX_VARIANTS) {
+      $("#priceBox").innerHTML = `<div class="form-error show">Variantlar juda ko'p (${list.length}). Ko'pi bilan ${MAX_VARIANTS} ta bo'lishi mumkin — qiymatlarni kamaytiring.</div>`;
+      return;
+    }
+    $("#priceBox").innerHTML = `<div class="bulk">
+        <span>Hammasiga:</span>
+        <input class="money plain-in" id="bPrice" inputmode="numeric" placeholder="Narx">
+        <input class="money plain-in" id="bOld" inputmode="numeric" placeholder="Eski narx">
+        <input class="plain-in" id="bStock" inputmode="numeric" placeholder="Omborda">
+        <button type="button" class="btn sm" id="bApply">Qo'llash</button>
+      </div>
+      <div class="tbl-wrap vwrap"><table class="tbl vtbl">
+        <thead><tr><th>Variant</th><th>SKU</th><th>Narx, so'm *</th><th>Eski narx, so'm</th><th>Omborda</th><th>Sotuvda</th></tr></thead>
+        <tbody>${list.map((c) => {
+          const key = c.map((v) => v.uz).join("|");
+          const v = (vmap[key] ||= { sku: "", price: "", oldPrice: "", stock: "0", active: true });
+          const ru = c.some((x) => x.ru && x.ru !== x.uz) ? c.map((x) => x.ru || x.uz).join(", ") : "";
+          return `<tr data-key="${esc(key)}">
+            <td class="vname"><b>${esc(c.map((x) => x.uz).join(", "))}</b>${ru ? `<small>${esc(ru)}</small>` : ""}</td>
+            <td><input data-f="sku" value="${esc(v.sku)}" placeholder="${esc(autoSku(c))}" maxlength="60" style="text-transform:uppercase"></td>
+            <td><input data-f="price" class="money" inputmode="numeric" value="${money(v.price)}" placeholder="0"></td>
+            <td><input data-f="oldPrice" class="money" inputmode="numeric" value="${money(v.oldPrice)}"></td>
+            <td><input data-f="stock" inputmode="numeric" value="${esc(v.stock)}" class="num"></td>
+            <td><label class="switch"><input type="checkbox" data-f="active" ${v.active ? "checked" : ""}><span></span></label></td>
+          </tr>`;
+        }).join("")}</tbody></table></div>
+      <div class="hint">${list.length} ta variant · SKU bo'sh qolsa avtomatik beriladi</div>`;
+  };
+  $("#priceBox").addEventListener("input", (e) => {
+    const inp = e.target;
+    if (inp.classList.contains("money")) { const d = digits(inp.value); inp.value = d ? fmtMoney(Number(d)) : ""; }
+    if (inp.dataset.s) simple[inp.dataset.s] = inp.dataset.s === "stock" ? digits(inp.value) : digits(inp.value);
+    const tr = inp.closest("tr[data-key]");
+    if (tr && inp.dataset.f) {
+      const v = vmap[tr.dataset.key];
+      v[inp.dataset.f] = inp.dataset.f === "sku" ? inp.value.trim() : inp.type === "checkbox" ? inp.checked : digits(inp.value);
+    }
+  });
+  $("#priceBox").addEventListener("change", (e) => {
+    const tr = e.target.closest("tr[data-key]");
+    if (tr && e.target.type === "checkbox") vmap[tr.dataset.key].active = e.target.checked;
+  });
+  $("#priceBox").addEventListener("click", (e) => {
+    if (!e.target.closest("#bApply")) return;
+    const p = digits($("#bPrice").value), o = digits($("#bOld").value), s = digits($("#bStock").value);
+    if (!p && !o && !s) return toast("Narx, eski narx yoki ombor sonini kiriting");
+    for (const c of combos()) {
+      const v = vmap[c.map((x) => x.uz).join("|")];
+      if (p) v.price = p;
+      if (o) v.oldPrice = o;
+      if (s) v.stock = s;
+    }
+    drawPrices();
+  });
+
+  drawOptions();
+
+  /* save */
   f.addEventListener("submit", (e) => {
     e.preventDefault();
+    const err = $("#edErr");
+    const show = (msg) => { err.textContent = msg; err.classList.add("show"); err.scrollIntoView({ block: "center", behavior: "smooth" }); };
+    err.classList.remove("show");
+    const empty = options.find((o) => !o.values.length);
+    if (f.title.value.trim().length < 2) return show("Mahsulot nomini kiriting");
+    if (f.titleRu.value.trim().length < 2) return show("Mahsulot nomini rus tilida ham kiriting");
+    if (empty) return show(`«${empty.name.uz}» xususiyati uchun kamida bitta qiymat qo'shing`);
+    const list = combos();
     const body = {
-      title: f.title.value, sku: f.sku.value.trim(), price: f.price.value.replace(/\D/g, ""), oldPrice: f.oldPrice.value.replace(/\D/g, ""),
-      stock: f.stock.value.replace(/\D/g, ""), description: f.description.value, images, active: f.active.checked,
+      title: f.title.value.trim(), titleRu: f.titleRu.value.trim(), sku: f.sku.value.trim(),
+      description: f.description.value, descriptionRu: f.descriptionRu.value,
+      images, active: f.active.checked, options,
     };
+    if (list.length) {
+      body.variants = list.map((c) => {
+        const v = vmap[c.map((x) => x.uz).join("|")];
+        return { values: c.map((x) => x.uz), sku: v.sku, price: v.price, oldPrice: v.oldPrice, stock: v.stock, active: v.active };
+      });
+    } else {
+      Object.assign(body, simple);
+    }
     withBusy(f.querySelector("button[type=submit]"), async () => {
       try {
-        await post(it ? `/api/seller/items/${it.id}` : "/api/seller/items", body, it ? "PUT" : "POST");
-        toast(it ? "Saqlandi" : "Mahsulot qo'shildi");
-        d.close();
-        onSaved();
-      } catch (err) { formError(f, err.message); }
+        await post(isNew ? "/api/seller/items" : `/api/seller/items/${it.id}`, body, isNew ? "POST" : "PUT");
+        toast(isNew ? "Mahsulot qo'shildi" : "Saqlandi");
+        navigate("/seller/items");
+      } catch (ex) { show(ex.message); }
     });
+  });
+}, { auth: true, role: "seller" });
+
+/* new characteristic: names in both languages */
+function newOptionModal(options, done) {
+  const d = modal(`<h2>Yangi xususiyat</h2>
+    <div class="form">
+      <div class="field"><label>Nomi (o'zbekcha)</label><input id="onUz" maxlength="40" placeholder="Masalan: O'lcham"></div>
+      <div class="field"><label>Nomi (ruscha)</label><input id="onRu" maxlength="40" placeholder="Например: Размер"></div>
+      <div class="form-error" id="onErr"></div>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button type="button" class="btn btn-primary" data-ok>Saqlash</button></div>`);
+  $("#onUz", d).focus();
+  d.addEventListener("click", (e) => {
+    if (e.target.closest("[data-x]")) return d.close();
+    if (!e.target.closest("[data-ok]")) return;
+    const uz = $("#onUz", d).value.trim(), ru = $("#onRu", d).value.trim();
+    const errBox = $("#onErr", d);
+    const fail = (m) => { errBox.textContent = m; errBox.classList.add("show"); };
+    if (!uz || !ru) return fail("Xususiyat nomini o'zbek va rus tilida kiriting");
+    if (options.some((o) => o.name.uz.toLowerCase() === uz.toLowerCase())) return fail(`«${uz}» xususiyati ikki marta qo'shilgan`);
+    d.close();
+    done({ name: { uz, ru }, values: [] });
+  });
+}
+
+/* custom characteristic values: UZ / RU pairs, a fresh row appears as you type */
+function valuesModal(o, done) {
+  const rows = o.values.map((v) => ({ ...v }));
+  rows.push({ uz: "", ru: "" });
+  const rowHtml = (r, i) => `<div class="pair" data-i="${i}"><span class="pair-n">${i + 1}</span>
+    <div class="lang-in"><input data-k="uz" value="${esc(r.uz)}" maxlength="40" placeholder="Qiymat"><em>UZ</em></div>
+    <div class="lang-in"><input data-k="ru" value="${esc(r.ru)}" maxlength="40" placeholder="Значение"><em>RU</em></div></div>`;
+  const d = modal(`<h2>Xususiyat qiymatlari</h2>
+    <p class="sub">${esc(o.name.uz)} / ${esc(o.name.ru)}</p>
+    <div class="pairs" id="pairs">${rows.map(rowHtml).join("")}</div>
+    <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button type="button" class="btn btn-primary" data-ok>Saqlash</button></div>`);
+  const box = $("#pairs", d);
+  $("input", box)?.focus();
+  box.addEventListener("input", (e) => {
+    const i = Number(e.target.closest(".pair").dataset.i);
+    rows[i][e.target.dataset.k] = e.target.value;
+    if (i === rows.length - 1 && e.target.value.trim() && rows.length < 60) {
+      rows.push({ uz: "", ru: "" });
+      box.insertAdjacentHTML("beforeend", rowHtml(rows[rows.length - 1], rows.length - 1));
+    }
+  });
+  d.addEventListener("click", (e) => {
+    if (e.target.closest("[data-x]")) return d.close();
+    if (!e.target.closest("[data-ok]")) return;
+    const seen = new Set();
+    o.values = rows.map((r) => ({ uz: r.uz.trim(), ru: r.ru.trim() || r.uz.trim() }))
+      .filter((r) => r.uz && !seen.has(r.uz.toLowerCase()) && seen.add(r.uz.toLowerCase()));
+    d.close();
+    done();
+  });
+}
+
+/* preset characteristic: searchable checkbox list (+ own value if not in the list) */
+function presetPicker(o, done) {
+  const preset = OPTION_PRESETS[o.preset];
+  const all = [...preset.values, ...o.values.filter((v) => !preset.values.some((p) => p.uz === v.uz))];
+  const chosen = new Set(o.values.map((v) => v.uz));
+  let q = "";
+  const d = modal(`<h2>Qiymatlarni tanlang</h2>
+    <p class="sub">${esc(L(o.name.uz, o.name.ru))}</p>
+    <label class="psearch">${SEARCH_IC}<input id="pvq" type="search" placeholder="Qidiruv"></label>
+    <div class="pv-list" id="pvList"></div>
+    <div class="modal-foot"><span class="pick-count" id="pvCount"></span><button type="button" class="btn" data-x>Bekor qilish</button><button type="button" class="btn btn-primary" data-ok>Saqlash</button></div>`);
+  const draw = () => {
+    const ql = q.toLowerCase();
+    const found = all.filter((v) => !ql || v.uz.toLowerCase().includes(ql) || v.ru.toLowerCase().includes(ql));
+    const exact = all.some((v) => v.uz.toLowerCase() === ql);
+    $("#pvList", d).innerHTML = found.map((v) => `<label class="pv"><input type="checkbox" value="${esc(v.uz)}" ${chosen.has(v.uz) ? "checked" : ""}><span>${valLabel(v)}</span></label>`).join("")
+      + (q && !exact ? `<button type="button" class="btn sm soft pv-new" data-new>${icon("plus", 16)} «${esc(q)}» qo'shish</button>` : "")
+      + (!found.length && !q ? '<div class="hint">Hech narsa topilmadi</div>' : "");
+    $("#pvCount", d).textContent = chosen.size ? `Tanlandi: ${chosen.size}` : "";
+  };
+  draw();
+  $("#pvq", d).addEventListener("input", (e) => { q = e.target.value.trim().slice(0, 40); draw(); });
+  $("#pvq", d).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("[data-new]", d)?.click(); } });
+  $("#pvList", d).addEventListener("change", (e) => {
+    if (e.target.checked) chosen.add(e.target.value); else chosen.delete(e.target.value);
+    $("#pvCount", d).textContent = chosen.size ? `Tanlandi: ${chosen.size}` : "";
+  });
+  d.addEventListener("click", (e) => {
+    if (e.target.closest("[data-new]")) {
+      const v = q.replace(/\|/g, "/");
+      all.push({ uz: v, ru: v }); chosen.add(v);
+      q = ""; $("#pvq", d).value = ""; draw();
+      return;
+    }
+    if (e.target.closest("[data-x]")) return d.close();
+    if (!e.target.closest("[data-ok]")) return;
+    o.values = all.filter((v) => chosen.has(v.uz));
+    d.close();
+    done();
   });
 }
 
@@ -519,14 +818,14 @@ page(/^\/add$/, async () => {
   let pickQ = "", pickPage = 0;
   const drawPick = () => {
     if (!$("#pickList")) return;
-    const found = myItems.filter((it) => !pickQ || `${it.id} ${it.title} ${it.sku}`.toLowerCase().includes(pickQ));
+    const found = myItems.filter((it) => !pickQ || `${it.id} ${it.title} ${it.titleRu} ${it.sku}`.toLowerCase().includes(pickQ));
     const pages = Math.max(1, Math.ceil(found.length / PICK_PER));
     pickPage = Math.min(pickPage, pages - 1);
     const slice = found.slice(pickPage * PICK_PER, (pickPage + 1) * PICK_PER);
     $("#pickList").innerHTML = slice.length ? slice.map((it) => `<label class="pick ${it.active ? "" : "off"}">
         <input type="checkbox" value="${it.id}" ${picked.has(it.id) ? "checked" : ""} ${it.active ? "" : "disabled"}>
         <span class="timg">${it.images[0] ? `<img src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
-        <span class="pick-t"><b>${esc(it.title)}</b><small>${fmtPrice(it.price)} · ${it.active ? it.stock + " dona" : "yashirin"}</small><small>SKU ${esc(it.sku || "—")}</small></span>
+        <span class="pick-t"><b>${esc(itemTitle(it))}</b><small>${fmtPrice(it.price)} · ${it.active ? it.stock + " dona" : "yashirin"}</small><small>SKU ${esc(it.sku || "—")}</small></span>
       </label>`).join("") : '<div class="hint">Hech narsa topilmadi</div>';
     $("#pickCount").textContent = picked.size ? `Tanlandi: ${picked.size}` : "";
     $("#pickPager").innerHTML = pages > 1 ? `<button type="button" class="icon-btn" data-pg="-1" aria-label="Oldingi" ${pickPage ? "" : "disabled"}>‹</button>

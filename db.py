@@ -77,6 +77,17 @@ CREATE TABLE IF NOT EXISTS items (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS item_variants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    vkey TEXT NOT NULL,                     -- option values (uz) joined with "|"
+    sku TEXT NOT NULL DEFAULT '',
+    price INTEGER NOT NULL,
+    old_price INTEGER,
+    stock INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (item_id, vkey)
+);
 CREATE TABLE IF NOT EXISTS videos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT NOT NULL,
@@ -181,6 +192,13 @@ def init():
         _add_column(c, "items", "sku", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "order_items", "sku", "TEXT NOT NULL DEFAULT ''")
         c.execute("UPDATE items SET sku = 'MS-' || printf('%05d', id) WHERE sku = ''")
+        _add_column(c, "items", "title_ru", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "items", "description_ru", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "items", "options", "TEXT NOT NULL DEFAULT '[]'")   # JSON characteristics
+        _add_column(c, "order_items", "title_ru", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "order_items", "variant_id", "INTEGER")
+        _add_column(c, "order_items", "variant", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "order_items", "variant_ru", "TEXT NOT NULL DEFAULT ''")
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
             c.execute("""INSERT INTO products (video_id, kind, url, title)
                          SELECT video_id, kind, url, label FROM links""")

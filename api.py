@@ -2,6 +2,7 @@
 
 import datetime as dt
 import html
+import itertools
 import json
 import os
 import re
@@ -137,16 +138,27 @@ def shop_json(c, row, viewer=None):
     }
 
 
-def item_json(row, shop=None):
+def item_json(row, shop=None, c=None):
+    """c given -> variants are included"""
     out = {
-        "id": row["id"], "shopId": row["shop_id"], "title": row["title"], "description": row["description"],
+        "id": row["id"], "shopId": row["shop_id"], "title": row["title"], "titleRu": row["title_ru"],
+        "description": row["description"], "descriptionRu": row["description_ru"],
+        "options": json.loads(row["options"] or "[]"),
         "price": row["price"], "oldPrice": row["old_price"], "images": json.loads(row["images"] or "[]"),
         "stock": row["stock"], "active": bool(row["active"]), "createdAt": row["created_at"],
         "sku": row["sku"],
     }
+    if c is not None:
+        out["variants"] = [variant_json(v) for v in c.execute(
+            "SELECT * FROM item_variants WHERE item_id=? ORDER BY id", (row["id"],))]
     if shop is not None:
         out["shop"] = {"id": shop["id"], "slug": shop["slug"], "name": shop["name"], "logo": shop["logo"]}
     return out
+
+
+def variant_json(v):
+    return {"id": v["id"], "values": v["vkey"].split("|"), "sku": v["sku"], "price": v["price"],
+            "oldPrice": v["old_price"], "stock": v["stock"], "active": bool(v["active"])}
 
 
 def order_json(c, o, with_user=False):
@@ -163,7 +175,9 @@ def order_json(c, o, with_user=False):
         "deliveryDate": o["delivery_date"], "deliveryTime": o["delivery_time"], "comment": o["comment"],
         "total": o["total"], "createdAt": o["created_at"], "updatedAt": o["updated_at"],
         "items": [{"itemId": i["item_id"], "title": i["title"], "price": i["price"], "qty": i["qty"],
-                   "image": i["image"], "sku": i["sku"] or i["cur_sku"] or ""} for i in items],
+                   "image": i["image"], "sku": i["sku"] or i["cur_sku"] or "", "titleRu": i["title_ru"],
+                   "variantId": i["variant_id"], "variant": i["variant"], "variantRu": i["variant_ru"]}
+                  for i in items],
         "events": [{"status": e["status"], "label": db.ORDER_STATUSES.get(e["status"], e["status"]),
                     "actor": e["actor"], "note": e["note"], "createdAt": e["created_at"]} for e in events],
     }
@@ -193,7 +207,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     qs = ",".join("?" * len(ids))
     prods = {}
     for p in c.execute(
-        f"""SELECT p.*, i.title AS i_title, i.price AS i_price, i.old_price AS i_old, i.images AS i_images,
+        f"""SELECT p.*, i.title AS i_title, i.title_ru AS i_title_ru, i.options AS i_options, i.price AS i_price, i.old_price AS i_old, i.images AS i_images,
                    i.stock AS i_stock, i.active AS i_active, sh.name AS i_shop, sh.status AS i_shop_status
             FROM products p LEFT JOIN items i ON i.id = p.item_id LEFT JOIN shops sh ON sh.id = i.shop_id
             WHERE p.video_id IN ({qs}) ORDER BY p.id""", ids):
@@ -203,7 +217,8 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
             imgs = json.loads(p["i_images"] or "[]")
             entry = {"kind": "myshop", "itemId": p["item_id"], "url": f"/p/{p['item_id']}", "title": p["i_title"],
                      "shop": p["i_shop"], "price": p["i_price"], "oldPrice": p["i_old"],
-                     "image": imgs[0] if imgs else "", "stock": p["i_stock"]}
+                     "image": imgs[0] if imgs else "", "stock": p["i_stock"], "titleRu": p["i_title_ru"],
+                     "hasVariants": (p["i_options"] or "[]") != "[]"}
         else:
             entry = {"kind": p["kind"], "url": p["url"], "title": p["title"], "shop": p["shop"],
                      "price": p["price"], "oldPrice": p["old_price"], "image": p["image"]}
@@ -576,16 +591,106 @@ def my_subscriptions(req):
 
 
 # ================================================================ items (myshop products)
+MAX_OPTIONS, MAX_VALUES, MAX_VARIANTS = 3, 60, 200
+
+
+def clean_sku(v, n=40):
+    sku = s(v, n).upper().replace(" ", "-")
+    if sku and not re.fullmatch(r"[A-Z0-9][A-Z0-9_.\-/]*", sku):
+        fail("SKU faqat lotin harflari, raqamlar va - _ . / belgilaridan iborat bo'lsin")
+    return sku
+
+
+def sku_part(value):
+    return re.sub(r"[^A-Z0-9]+", "", value.upper().replace("'", "").replace("ʻ", ""))[:12] or "X"
+
+
+def validate_options(raw):
+    if not isinstance(raw, list) or len(raw) > MAX_OPTIONS:
+        fail("Ko'pi bilan 3 ta xususiyat qo'shish mumkin")
+    out, seen_names = [], set()
+    for o in raw:
+        o = o if isinstance(o, dict) else {}
+        name = o.get("name") if isinstance(o.get("name"), dict) else {}
+        uz, ru = s(name.get("uz"), 40), s(name.get("ru"), 40)
+        if not uz or not ru:
+            fail("Xususiyat nomini o'zbek va rus tilida kiriting")
+        if uz.lower() in seen_names:
+            fail(f"«{uz}» xususiyati ikki marta qo'shilgan")
+        seen_names.add(uz.lower())
+        vals, seen = [], set()
+        for v in (o.get("values") or [])[:MAX_VALUES]:
+            v = v if isinstance(v, dict) else {}
+            vuz = s(v.get("uz"), 40).replace("|", "/")
+            vru = s(v.get("ru"), 40).replace("|", "/") or vuz
+            if not vuz or vuz.lower() in seen:
+                continue
+            seen.add(vuz.lower())
+            vals.append({"uz": vuz, "ru": vru})
+        if not vals:
+            fail(f"«{uz}» xususiyati uchun kamida bitta qiymat qo'shing")
+        item = {"name": {"uz": uz, "ru": ru}, "values": vals}
+        preset = s(o.get("preset"), 20)
+        if preset:
+            item["preset"] = preset
+        out.append(item)
+    return out
+
+
+def validate_variants(options, raw):
+    combos = list(itertools.product(*[[v["uz"] for v in o["values"]] for o in options]))
+    if len(combos) > MAX_VARIANTS:
+        fail(f"Variantlar juda ko'p ({len(combos)}). Ko'pi bilan {MAX_VARIANTS} ta bo'lishi mumkin")
+    given = {}
+    for v in raw if isinstance(raw, list) else []:
+        if isinstance(v, dict) and isinstance(v.get("values"), list):
+            given["|".join(s(x, 40) for x in v["values"])] = v
+    out, skus = [], set()
+    for combo in combos:
+        key = "|".join(combo)
+        label = ", ".join(combo)
+        v = given.get(key) or {}
+        price = money_field(v.get("price"), "Narx")
+        if not price:
+            fail(f"«{label}» varianti uchun narx kiriting")
+        old = money_field(v.get("oldPrice"), "Eski narx")
+        if old is not None and old <= price:
+            fail(f"«{label}»: eski narx hozirgi narxdan katta bo'lishi kerak")
+        stock = to_int(v.get("stock"), -1)
+        if not 0 <= stock <= 1_000_000:
+            fail(f"«{label}» varianti uchun ombordagi sonini kiriting")
+        sku = clean_sku(v.get("sku"), 60)
+        if sku:
+            if sku in skus:
+                fail(f"«{sku}» SKU bir nechta variantda takrorlangan")
+            skus.add(sku)
+        out.append({"key": key, "values": combo, "sku": sku, "price": price, "old_price": old, "stock": stock,
+                    "active": 1 if v.get("active", True) else 0})
+    return out
+
+
 def validate_item(d):
     title = s(d.get("title"), 120)
     if len(title) < 2:
         fail("Mahsulot nomini kiriting")
-    price = money_field(d.get("price"), "Narx")
-    if not price:
-        fail("Narxni kiriting")
-    old = money_field(d.get("oldPrice"), "Eski narx")
-    if old is not None and old <= price:
-        fail("Eski narx hozirgi narxdan katta bo'lishi kerak")
+    title_ru = s(d.get("titleRu"), 120)
+    if len(title_ru) < 2:
+        fail("Mahsulot nomini rus tilida ham kiriting")
+    options = validate_options(d.get("options") or [])
+    variants = validate_variants(options, d.get("variants")) if options else []
+    if variants:
+        live = [v for v in variants if v["active"]] or variants
+        cheapest = min(live, key=lambda v: v["price"])
+        price, old = cheapest["price"], cheapest["old_price"]
+        stock = sum(v["stock"] for v in variants if v["active"])
+    else:
+        price = money_field(d.get("price"), "Narx")
+        if not price:
+            fail("Narxni kiriting")
+        old = money_field(d.get("oldPrice"), "Eski narx")
+        if old is not None and old <= price:
+            fail("Eski narx hozirgi narxdan katta bo'lishi kerak")
+        stock = None
     images = d.get("images") or []
     if not isinstance(images, list):
         fail("Rasmlar ro'yxati noto'g'ri")
@@ -595,14 +700,41 @@ def validate_item(d):
         if not u:
             fail("Rasm havolasi noto'g'ri")
         clean.append(u)
-    stock = to_int(d.get("stock"), -1)
-    if not 0 <= stock <= 1_000_000:
-        fail("Ombordagi sonini kiriting (0 yoki ko'proq)")
-    sku = s(d.get("sku"), 40).upper().replace(" ", "-")
-    if sku and not re.fullmatch(r"[A-Z0-9][A-Z0-9_.\-/]*", sku):
-        fail("SKU faqat lotin harflari, raqamlar va - _ . / belgilaridan iborat bo'lsin")
-    return {"title": title, "sku": sku, "description": s(d.get("description"), 3000), "price": price, "old_price": old,
-            "images": json.dumps(clean), "stock": stock, "active": 1 if d.get("active", True) else 0}
+    if stock is None:
+        stock = to_int(d.get("stock"), -1)
+        if not 0 <= stock <= 1_000_000:
+            fail("Ombordagi sonini kiriting (0 yoki ko'proq)")
+    sku = clean_sku(d.get("sku"))
+    return {"title": title, "title_ru": title_ru, "sku": sku, "description": s(d.get("description"), 3000),
+            "description_ru": s(d.get("descriptionRu"), 3000), "price": price, "old_price": old,
+            "images": json.dumps(clean), "stock": stock, "active": 1 if d.get("active", True) else 0,
+            "options": json.dumps(options, ensure_ascii=False), "variants": variants}
+
+
+def save_variants(req, item_id, base_sku, variants):
+    """upsert by value combination so variant ids (referenced by orders) stay stable"""
+    existing = {r["vkey"]: r["id"] for r in req.c.execute(
+        "SELECT id, vkey FROM item_variants WHERE item_id=?", (item_id,))}
+    keep = set()
+    for v in variants:
+        sku = v["sku"] or (base_sku + "-" + "-".join(sku_part(x) for x in v["values"]))[:60]
+        if req.c.execute("""SELECT 1 FROM item_variants iv JOIN items i ON i.id = iv.item_id
+                            WHERE i.shop_id=? AND iv.sku=? AND iv.item_id<>?""",
+                         (req.shop["id"], sku, item_id)).fetchone():
+            fail(f"«{sku}» SKU boshqa mahsulotda bor. Boshqa SKU kiriting.")
+        if v["key"] in existing:
+            vid = existing[v["key"]]
+            req.c.execute("UPDATE item_variants SET sku=?, price=?, old_price=?, stock=?, active=? WHERE id=?",
+                          (sku, v["price"], v["old_price"], v["stock"], v["active"], vid))
+        else:
+            vid = req.c.execute(
+                """INSERT INTO item_variants (item_id, vkey, sku, price, old_price, stock, active)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (item_id, v["key"], sku, v["price"], v["old_price"], v["stock"], v["active"])).lastrowid
+        keep.add(vid)
+    for key, vid in existing.items():
+        if vid not in keep:
+            req.c.execute("DELETE FROM item_variants WHERE id=?", (vid,))
 
 
 @route("GET", r"/api/items/(\d+)")
@@ -612,7 +744,7 @@ def get_item(req, item_id):
     owner = req.user and shop and shop["owner_id"] == req.user["id"]
     if not row or ((not row["active"] or shop["status"] != "active") and not owner):
         fail("Mahsulot topilmadi", 404)
-    out = item_json(row, shop)
+    out = item_json(row, shop, req.c)
     out["shop"] = shop_json(req.c, shop, req.user)
     out["videos"] = fetch_videos(
         req.c, ["v.id IN (SELECT video_id FROM products WHERE item_id = ?)"], (row["id"],), limit=12, viewer=req.user)
@@ -630,7 +762,7 @@ def items_batch(req):
             JOIN shops sh ON sh.id = i.shop_id WHERE i.id IN ({','.join('?' * len(ids))})""", ids).fetchall()
     out = []
     for r in rows:
-        j = item_json(r, {"id": r["sid"], "slug": r["slug"], "name": r["name"], "logo": r["logo"]})
+        j = item_json(r, {"id": r["sid"], "slug": r["slug"], "name": r["name"], "logo": r["logo"]}, req.c)
         j["available"] = bool(r["active"]) and r["sstatus"] == "active"
         out.append(j)
     return out
@@ -656,13 +788,16 @@ def create_item(req):
     d = validate_item(req.body)
     check_sku(req, d["sku"])
     cur = req.c.execute(
-        """INSERT INTO items (shop_id, title, sku, description, price, old_price, images, stock, active, created_at,
-           updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (req.shop["id"], d["title"], d["sku"], d["description"], d["price"], d["old_price"], d["images"],
-         d["stock"], d["active"], now(), now()))
+        """INSERT INTO items (shop_id, title, title_ru, sku, description, description_ru, price, old_price, images,
+           stock, active, options, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (req.shop["id"], d["title"], d["title_ru"], d["sku"], d["description"], d["description_ru"], d["price"],
+         d["old_price"], d["images"], d["stock"], d["active"], d["options"], now(), now()))
+    iid = cur.lastrowid
+    sku = d["sku"] or f"MS-{iid:05d}"
     if not d["sku"]:
-        req.c.execute("UPDATE items SET sku=? WHERE id=?", (f"MS-{cur.lastrowid:05d}", cur.lastrowid))
-    return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (cur.lastrowid,)).fetchone())
+        req.c.execute("UPDATE items SET sku=? WHERE id=?", (sku, iid))
+    save_variants(req, iid, sku, d["variants"])
+    return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone(), c=req.c)
 
 
 def own_item(req, item_id):
@@ -679,11 +814,12 @@ def update_item(req, item_id):
     d["sku"] = d["sku"] or f"MS-{int(item_id):05d}"
     check_sku(req, d["sku"], int(item_id))
     req.c.execute(
-        """UPDATE items SET title=?, sku=?, description=?, price=?, old_price=?, images=?, stock=?, active=?,
-           updated_at=? WHERE id=?""",
-        (d["title"], d["sku"], d["description"], d["price"], d["old_price"], d["images"], d["stock"], d["active"],
-         now(), int(item_id)))
-    return item_json(req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone())
+        """UPDATE items SET title=?, title_ru=?, sku=?, description=?, description_ru=?, price=?, old_price=?,
+           images=?, stock=?, active=?, options=?, updated_at=? WHERE id=?""",
+        (d["title"], d["title_ru"], d["sku"], d["description"], d["description_ru"], d["price"], d["old_price"],
+         d["images"], d["stock"], d["active"], d["options"], now(), int(item_id)))
+    save_variants(req, int(item_id), d["sku"], d["variants"])
+    return item_json(req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone(), c=req.c)
 
 
 @route("DELETE", r"/api/seller/items/(\d+)", role="seller")
@@ -696,7 +832,9 @@ def delete_item(req, item_id):
 
 # ================================================================ orders
 def restore_stock(c, order_id):
-    for it in c.execute("SELECT item_id, qty FROM order_items WHERE order_id=?", (order_id,)).fetchall():
+    for it in c.execute("SELECT item_id, variant_id, qty FROM order_items WHERE order_id=?", (order_id,)).fetchall():
+        if it["variant_id"]:
+            c.execute("UPDATE item_variants SET stock = stock + ? WHERE id=?", (it["qty"], it["variant_id"]))
         if it["item_id"]:
             c.execute("UPDATE items SET stock = stock + ? WHERE id=?", (it["qty"], it["item_id"]))
 
@@ -738,13 +876,13 @@ def create_order(req):
         fail("Savat bo'sh")
     wanted = {}
     for ln in lines[:50]:
-        iid, qty = to_int(ln.get("itemId")), to_int(ln.get("qty"), 0)
+        iid, vid, qty = to_int(ln.get("itemId")), to_int(ln.get("variantId"), 0), to_int(ln.get("qty"), 0)
         if iid <= 0 or not 1 <= qty <= 999:
             fail("Mahsulot soni noto'g'ri")
-        wanted[iid] = wanted.get(iid, 0) + qty
+        wanted[(iid, vid)] = wanted.get((iid, vid), 0) + qty
 
     by_shop = {}
-    for iid, qty in wanted.items():
+    for (iid, vid), qty in wanted.items():
         it = req.c.execute(
             """SELECT i.*, sh.owner_id, sh.status AS sstatus FROM items i JOIN shops sh ON sh.id = i.shop_id
                WHERE i.id=?""", (iid,)).fetchone()
@@ -752,31 +890,56 @@ def create_order(req):
             fail("Savatdagi mahsulotlardan biri endi sotuvda yo'q. Savatni yangilang.")
         if it["owner_id"] == req.user["id"]:
             fail("O'z do'koningizdan buyurtma bera olmaysiz")
-        cur = req.c.execute("UPDATE items SET stock = stock - ? WHERE id=? AND stock >= ?", (qty, iid, qty))
-        if cur.rowcount == 0:
-            fail(f"«{it['title']}» omborda faqat {it['stock']} dona qolgan")
-        by_shop.setdefault(it["shop_id"], []).append((it, qty))
+        options = json.loads(it["options"] or "[]")
+        line = {"item": it, "qty": qty, "price": it["price"], "sku": it["sku"], "variant_id": None,
+                "variant": "", "variant_ru": ""}
+        if options:
+            v = req.c.execute("SELECT * FROM item_variants WHERE id=? AND item_id=?", (vid, iid)).fetchone()
+            if not v:
+                fail(f"«{it['title']}»: variantni (rang, o'lcham…) tanlang")
+            values = v["vkey"].split("|")
+            line["variant"] = ", ".join(values)
+            ru = {x["uz"]: x["ru"] for o in options for x in o["values"]}
+            line["variant_ru"] = ", ".join(ru.get(x, x) for x in values)
+            label = f"{it['title']} ({line['variant']})"
+            if not v["active"]:
+                fail(f"«{label}» endi sotuvda yo'q. Savatni yangilang.")
+            cur = req.c.execute("UPDATE item_variants SET stock = stock - ? WHERE id=? AND stock >= ?", (qty, vid, qty))
+            if cur.rowcount == 0:
+                fail(f"«{label}» omborda faqat {v['stock']} dona qolgan")
+            req.c.execute("UPDATE items SET stock = MAX(stock - ?, 0) WHERE id=?", (qty, iid))
+            line.update(price=v["price"], sku=v["sku"], variant_id=v["id"])
+        else:
+            cur = req.c.execute("UPDATE items SET stock = stock - ? WHERE id=? AND stock >= ?", (qty, iid, qty))
+            if cur.rowcount == 0:
+                fail(f"«{it['title']}» omborda faqat {it['stock']} dona qolgan")
+        by_shop.setdefault(it["shop_id"], []).append(line)
 
     created = []
     for shop_id, its in by_shop.items():
-        total = sum(it["price"] * q for it, q in its)
+        total = sum(ln["price"] * ln["qty"] for ln in its)
         cur = req.c.execute(
             """INSERT INTO orders (user_id, shop_id, customer_name, phone, region, address, delivery_date,
                delivery_time, comment, total, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (req.user["id"], shop_id, name, phone, region, address, ddate.isoformat(), slot, comment, total,
              now(), now()))
         oid = cur.lastrowid
-        for it, q in its:
+        for ln in its:
+            it = ln["item"]
             imgs = json.loads(it["images"] or "[]")
             req.c.execute(
-                "INSERT INTO order_items (order_id, item_id, title, price, qty, image, sku) VALUES (?,?,?,?,?,?,?)",
-                (oid, it["id"], it["title"], it["price"], q, imgs[0] if imgs else "", it["sku"]))
+                """INSERT INTO order_items (order_id, item_id, title, title_ru, price, qty, image, sku, variant_id,
+                   variant, variant_ru) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (oid, it["id"], it["title"], it["title_ru"], ln["price"], ln["qty"], imgs[0] if imgs else "",
+                 ln["sku"], ln["variant_id"], ln["variant"], ln["variant_ru"]))
         add_event(req.c, oid, "new", "customer", comment)
         created.append(oid)
         owner = req.c.execute(
             "SELECT u.tg_id FROM shops sh JOIN users u ON u.id = sh.owner_id WHERE sh.id=?", (shop_id,)).fetchone()
         e = html.escape
-        lines_txt = "\n".join(f"• {e(it['title'])} × {q}" for it, q in its)
+        lines_txt = "\n".join(
+            f"• {e(ln['item']['title'])}{' (' + e(ln['variant']) + ')' if ln['variant'] else ''} × {ln['qty']}"
+            for ln in its)
         auth.notify_telegram(owner["tg_id"] if owner else None,
                              f"🛍 <b>Yangi buyurtma #{oid}</b>\n{lines_txt}\n"
                              f"Jami: {total:,} so'm\n".replace(",", " ") +

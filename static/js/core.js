@@ -160,16 +160,30 @@ const state = {
   cart: store.get("cart", []),   // [{itemId, qty}]
 };
 
+/* ================================================================ localized product data */
+/** pick the Russian text in Russian mode when the seller filled it in */
+const L = (uz, ru) => (LANG === "ru" && ru ? ru : uz) || "";
+const itemTitle = (it) => L(it.title, it.titleRu);
+/** "Qora, M" (or "Чёрный, M") for a variant of an item with options */
+function variantLabel(item, v) {
+  if (!v) return "";
+  return v.values.map((val, i) => {
+    const o = item.options?.[i];
+    const hit = o?.values.find((x) => x.uz === val);
+    return hit ? L(hit.uz, hit.ru) : val;
+  }).join(", ");
+}
+
 /* ================================================================ cart */
 function saveCart() {
   store.set("cart", state.cart);
   const n = state.cart.reduce((a, l) => a + l.qty, 0);
   $$(".cart-badge").forEach((b) => { b.textContent = n; b.hidden = !n; });
 }
-function cartAdd(itemId, qty = 1, silent = false) {
-  const line = state.cart.find((l) => l.itemId === itemId);
+function cartAdd(itemId, qty = 1, silent = false, variantId = null) {
+  const line = state.cart.find((l) => l.itemId === itemId && (l.variantId || null) === variantId);
   if (line) line.qty = Math.min(999, line.qty + qty);
-  else state.cart.push({ itemId, qty });
+  else state.cart.push(variantId ? { itemId, variantId, qty } : { itemId, qty });
   saveCart();
   if (!silent) toast("Savatga qo'shildi");
 }
@@ -263,7 +277,8 @@ function renderChrome() {
   document.body.classList.toggle("seller-mode", sellerMode);
   if (sellerMode) {
     const sh = state.me.shop;
-    const sl = (n) => `<a href="${n.path}" data-link class="${path === n.path ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" ${state.sellerNew ? "" : "hidden"}>${state.sellerNew || ""}</b>` : ""}</a>`;
+    const on = (p) => path === p || (p !== "/seller" && path.startsWith(p + "/"));
+    const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" ${state.sellerNew ? "" : "hidden"}>${state.sellerNew || ""}</b>` : ""}</a>`;
     $("#nav").innerHTML = `<a class="shop-switch" href="/s/${esc(sh.slug)}" data-link title="Do'konni ko'rish">${avatarHtml(sh.name, sh.logo, "avatar sm")}
         <span class="ss-t"><b>${esc(sh.name)}</b><small>Do'konni ko'rish</small></span>${I.ext}</a>`
       + SELLER_NAV.map(sl).join("")

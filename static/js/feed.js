@@ -220,12 +220,14 @@ function productHtml(p) {
   return `<div class="prod">
     <a class="pimg ${p.image ? "" : "kind-" + p.kind}" ${linkAttrs}>${img}</a>
     <a class="pbody" ${linkAttrs}>
-      ${p.price != null ? `<div class="price">${fmtPrice(p.price)}${p.oldPrice ? `<s>${fmtMoney(p.oldPrice)} so'm</s>` : ""}</div>` : ""}
+      ${p.price != null ? `<div class="price">${p.hasVariants ? "dan " : ""}${fmtPrice(p.price)}${p.oldPrice ? `<s>${fmtMoney(p.oldPrice)} so'm</s>` : ""}</div>` : ""}
       <div class="shop"><span class="dot kind-${p.kind}">${I[p.kind]}</span>${esc(shop)}</div>
-      <div class="ptitle">${esc(p.title || KIND_NAME[p.kind] + " sahifasida ko'rish")}</div>
+      <div class="ptitle">${esc(L(p.title, p.titleRu) || KIND_NAME[p.kind] + " sahifasida ko'rish")}</div>
     </a>
     ${internal
-      ? (soldOut ? `<span class="soldout">Tugagan</span>` : `<button class="cart" data-act="add-cart" data-item="${p.itemId}" title="Savatga qo'shish" aria-label="Savatga qo'shish">${I.cartPlus}</button>`)
+      ? (soldOut ? `<span class="soldout">Tugagan</span>`
+        : p.hasVariants ? `<a class="cart" href="/p/${p.itemId}" data-link title="Variantni tanlang" aria-label="Variantni tanlang">${I.cartPlus}</a>`
+        : `<button class="cart" data-act="add-cart" data-item="${p.itemId}" title="Savatga qo'shish" aria-label="Savatga qo'shish">${I.cartPlus}</button>`)
       : `<a class="cart ext" ${linkAttrs} title="${esc(KIND_NAME[p.kind])}da ochish" aria-label="Do'konda ochish">${I.ext}</a>`}
   </div>`;
 }
