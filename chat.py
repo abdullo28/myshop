@@ -23,6 +23,8 @@ MAX_TEXT = 2000
 MAX_VOICE = 300  # seconds
 EDIT_WINDOW = 48 * 3600  # a text message can be edited for 48 hours
 UNDELETABLE = ("order", "status")  # order cards and system lines stay in the history
+REPORT_REASONS = {"spam": "Spam yoki reklama", "insult": "Haqorat yoki qo'pollik", "fraud": "Firibgarlik",
+                  "other": "Boshqa sabab"}
 SIDES = ("user", "shop")
 
 SCHEMA = """
@@ -46,6 +48,22 @@ CREATE TABLE IF NOT EXISTS messages (
     data TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    conv_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL,                   -- spam | insult | fraud | other
+    comment TEXT NOT NULL DEFAULT '',
+    snapshot TEXT NOT NULL DEFAULT '{}',    -- the message as it was reported (it may be deleted later)
+    status TEXT NOT NULL DEFAULT 'new',     -- new | resolved | dismissed
+    action TEXT NOT NULL DEFAULT '',        -- what the admin did: dismiss | delete | block
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by INTEGER,
+    UNIQUE (message_id, reporter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, id);
 CREATE INDEX IF NOT EXISTS idx_conv_shop ON conversations(shop_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conv_id, id);
@@ -208,7 +226,18 @@ def unread(req):
     user = req.c.execute("SELECT COALESCE(SUM(user_unread), 0) FROM conversations WHERE user_id=?", (me,)).fetchone()[0]
     shop = req.c.execute("""SELECT COALESCE(SUM(c.shop_unread), 0) FROM conversations c
                             JOIN shops sh ON sh.id = c.shop_id WHERE sh.owner_id=?""", (me,)).fetchone()[0]
-    return {"user": user, "shop": shop}
+    out = {"user": user, "shop": shop, "latest": None}
+    # the newest conversation with unread messages -> text of the browser notification
+    row = req.c.execute("""SELECT c.*, CASE WHEN c.user_id=? AND c.user_unread > 0 THEN 'user' ELSE 'shop' END AS side
+                           FROM conversations c LEFT JOIN shops sh ON sh.id = c.shop_id
+                           WHERE (c.user_id=? AND c.user_unread > 0) OR (sh.owner_id=? AND c.shop_unread > 0)
+                           ORDER BY c.updated_at DESC LIMIT 1""", (me, me, me)).fetchone()
+    if row:
+        out["latest"] = {"id": row["id"], "side": row["side"], "name": peer_json(req.c, row, row["side"])["name"],
+                         "text": row["last_text"], "at": row["updated_at"]}
+    if req.user["role"] == "admin":
+        out["reports"] = req.c.execute("SELECT COUNT(*) FROM reports WHERE status='new'").fetchone()[0]
+    return out
 
 
 @route("GET", r"/api/chats", role="user")
@@ -418,3 +447,103 @@ def act(req, cid, mid, action):
         add_message(req.c, conv, "shop", "status", "",
                     {"payment": data["status"], "amount": data.get("amount"), "orderId": data.get("orderId")})
     return get_chat(req, cid)
+
+
+# ================================================================ reports (complaints about a message)
+@route("POST", r"/api/chats/(\d+)/messages/(\d+)/report", role="user")
+def report_message(req, cid, mid):
+    conv, side = access(req, cid)
+    m = req.c.execute("SELECT * FROM messages WHERE id=? AND conv_id=? AND deleted=0", (int(mid), conv["id"])).fetchone()
+    if not m:
+        fail("Xabar topilmadi", 404)
+    if m["sender"] == side or m["sender"] not in SIDES:
+        fail("Faqat suhbatdoshning xabari ustidan shikoyat qilish mumkin")
+    reason = req.body.get("reason")
+    if reason not in REPORT_REASONS:
+        fail("Shikoyat sababini tanlang")
+    comment = s(req.body.get("comment"), 500)
+    if reason == "other" and not comment:
+        fail("Sababni qisqacha yozing")
+    if req.c.execute("SELECT 1 FROM reports WHERE message_id=? AND reporter_id=?", (m["id"], req.user["id"])).fetchone():
+        fail("Siz bu xabar ustidan allaqachon shikoyat qilgansiz")
+    snap = {"kind": m["kind"], "text": m["text"], "data": json.loads(m["data"] or "{}"), "sender": m["sender"],
+            "createdAt": m["created_at"]}
+    req.c.execute("""INSERT INTO reports (message_id, conv_id, reporter_id, reason, comment, snapshot, created_at)
+                     VALUES (?,?,?,?,?,?,?)""",
+                  (m["id"], conv["id"], req.user["id"], reason, comment, json.dumps(snap, ensure_ascii=False), api.now()))
+    return {"ok": True}
+
+
+def sender_json(c, conv, sender):
+    """who wrote the reported message: a buyer (user) or a shop (and its owner)"""
+    if sender == "shop":
+        sh = c.execute("""SELECT sh.id, sh.name, sh.slug, sh.logo, sh.status, u.id AS uid, u.name AS uname, u.blocked
+                          FROM shops sh JOIN users u ON u.id = sh.owner_id WHERE sh.id=?""", (conv["shop_id"],)).fetchone()
+        return {"type": "shop", "name": sh["name"], "slug": sh["slug"], "avatar": sh["logo"], "shopId": sh["id"],
+                "userId": sh["uid"], "owner": sh["uname"], "blocked": sh["status"] == "blocked" or bool(sh["blocked"])}
+    u = c.execute("SELECT id, name, avatar, phone, blocked FROM users WHERE id=?", (conv["user_id"],)).fetchone()
+    return {"type": "user", "name": u["name"] or "Xaridor", "avatar": u["avatar"], "phone": u["phone"],
+            "userId": u["id"], "blocked": bool(u["blocked"])}
+
+
+def report_json(c, r):
+    conv = c.execute("SELECT * FROM conversations WHERE id=?", (r["conv_id"],)).fetchone()
+    snap = json.loads(r["snapshot"] or "{}")
+    m = c.execute("SELECT deleted FROM messages WHERE id=?", (r["message_id"],)).fetchone()
+    reporter = c.execute("SELECT id, name, avatar FROM users WHERE id=?", (r["reporter_id"],)).fetchone()
+    # a few messages before the reported one, so the admin sees the context
+    ctx = c.execute("""SELECT sender, kind, text, data, created_at FROM messages
+                       WHERE conv_id=? AND id<? AND deleted=0 ORDER BY id DESC LIMIT 4""",
+                    (r["conv_id"], r["message_id"])).fetchall()
+    sender = snap.get("sender", "user")
+    return {"id": r["id"], "reason": r["reason"], "reasonLabel": REPORT_REASONS.get(r["reason"], r["reason"]),
+            "comment": r["comment"], "status": r["status"], "action": r["action"], "createdAt": r["created_at"],
+            "resolvedAt": r["resolved_at"],
+            "message": {"id": r["message_id"], "kind": snap.get("kind"), "text": snap.get("text", ""),
+                        "image": (snap.get("data") or {}).get("image", ""), "audio": (snap.get("data") or {}).get("audio", ""),
+                        "preview": preview(snap.get("kind", "text"), snap.get("text", ""), snap.get("data") or {}),
+                        "createdAt": snap.get("createdAt"), "deleted": not m or bool(m["deleted"])},
+            "sender": sender_json(c, conv, sender) if conv else None,
+            "reporter": {"id": reporter["id"], "name": reporter["name"] or "—", "avatar": reporter["avatar"]} if reporter else None,
+            "context": [{"mine": x["sender"] == sender, "system": x["sender"] not in SIDES, "createdAt": x["created_at"],
+                         "text": x["text"] if x["kind"] == "text" else preview(x["kind"], x["text"], json.loads(x["data"] or "{}"))}
+                        for x in reversed(ctx)]}
+
+
+@route("GET", r"/api/admin/reports", role="admin")
+def admin_reports(req):
+    st = req.q("status") or "new"
+    where = "WHERE status='new'" if st == "new" else "WHERE status!='new'" if st == "done" else ""
+    rows = req.c.execute(f"SELECT * FROM reports {where} ORDER BY id DESC LIMIT 200").fetchall()
+    return [report_json(req.c, r) for r in rows]
+
+
+@route("POST", r"/api/admin/reports/(\d+)", role="admin")
+def admin_report_action(req, rid):
+    """dismiss: nothing wrong; delete: remove the message; block: remove it and block the sender (user or shop)"""
+    r = req.c.execute("SELECT * FROM reports WHERE id=?", (int(rid),)).fetchone()
+    if not r:
+        fail("Shikoyat topilmadi", 404)
+    action = req.body.get("action")
+    if action not in ("dismiss", "delete", "block"):
+        fail("Noto'g'ri amal")
+    conv = req.c.execute("SELECT * FROM conversations WHERE id=?", (r["conv_id"],)).fetchone()
+    who = sender_json(req.c, conv, json.loads(r["snapshot"] or "{}").get("sender", "user")) if conv else None
+    if action == "block" and who and who["userId"] == req.user["id"]:
+        fail("O'zingizni bloklay olmaysiz")
+    if action in ("delete", "block"):
+        req.c.execute("UPDATE messages SET deleted=1, text='', data='{}', updated_at=? WHERE id=?", (api.now(), r["message_id"]))
+        if conv:
+            refresh_last(req.c, conv)
+    if action == "block" and who:
+        if who["type"] == "shop":
+            req.c.execute("UPDATE shops SET status='blocked' WHERE id=?", (who["shopId"],))
+        else:
+            req.c.execute("UPDATE users SET blocked=1 WHERE id=?", (who["userId"],))
+            req.c.execute("DELETE FROM sessions WHERE user_id=?", (who["userId"],))
+    status = "dismissed" if action == "dismiss" else "resolved"
+    # one decision closes every open report about the same message
+    req.c.execute("""UPDATE reports SET status=?, action=?, resolved_at=?, resolved_by=?
+                     WHERE (id=? OR message_id=?) AND status='new'""",
+                  (status, action, api.now(), req.user["id"], r["id"], r["message_id"]))
+    return report_json(req.c, req.c.execute("SELECT * FROM reports WHERE id=?", (r["id"],)).fetchone())

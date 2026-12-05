@@ -1156,6 +1156,7 @@ def admin_stats(req):
         "ordersNew": one("SELECT COUNT(*) FROM orders WHERE status='new'"),
         "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE status='delivered'"),
         "newUsers7d": one("SELECT COUNT(*) FROM users WHERE created_at > ?", now() - 7 * 86400),
+        "reportsNew": one("SELECT COUNT(*) FROM reports WHERE status='new'"),
     }
 
 

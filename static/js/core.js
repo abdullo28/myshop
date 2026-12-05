@@ -403,7 +403,7 @@ function cabinetLinks() {
   const out = [{ path: "/orders", label: "Buyurtmalarim", icon: "orders" }, { path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
-  if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield" });
+  if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield", badge: "reports" });
   return out;
 }
 

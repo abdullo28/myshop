@@ -3,17 +3,18 @@
 
 const ADMIN_TABS = [
   ["", "Statistika", "chart"], ["users", "Foydalanuvchilar", "users"], ["shops", "Do'konlar", "store"],
-  ["orders", "Buyurtmalar", "orders"], ["videos", "Videolar", "feed"],
+  ["orders", "Buyurtmalar", "orders"], ["videos", "Videolar", "feed"], ["reports", "Shikoyatlar", "shield", "reports"],
 ];
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   const tab = m[1] || "";
   app.innerHTML = `<div class="page cabinet">
     <div class="cab-head"><div class="cab-shop">${avatarHtml("A", "", "avatar")}<div><b>Admin panel</b><small>myshop.uz boshqaruvi</small></div></div></div>
-    <nav class="ptabs">${ADMIN_TABS.map(([t, l, ic]) => `<a href="/admin${t ? "/" + t : ""}" data-link class="${t === tab ? "active" : ""}">${icon(ic, 18)} ${l}</a>`).join("")}</nav>
+    <nav class="ptabs">${ADMIN_TABS.map(([t, l, ic, badge]) => `<a href="/admin${t ? "/" + t : ""}" data-link class="${t === tab ? "active" : ""}">${icon(ic, 18)} ${l}${badge ? `<b class="tab-badge" data-badge="${badge}" hidden></b>` : ""}</a>`).join("")}</nav>
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
-  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos }[tab] || adminStats;
+  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos, reports: adminReports }[tab] || adminStats;
+  paintUnread();
   fn($("#admBody")).catch((err) => { $("#admBody").innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
 }, { auth: true, role: "admin" });
 
@@ -27,6 +28,7 @@ async function adminStats(box) {
     <a class="stat" href="/admin/videos" data-link><small>Videolar</small><b>${s.videos}</b></a>
     <a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
     <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>
+    <a class="stat ${s.reportsNew ? "accent" : ""}" href="/admin/reports" data-link><small>Yangi shikoyatlar</small><b>${s.reportsNew}</b></a>
     <div class="stat"><small>Aylanma (yetkazilgan)</small><b>${fmtPrice(s.revenue)}</b></div>
     <div class="stat"><small>Administratorlar</small><b>${s.admins}</b></div>
     <div class="stat"><small>Bloklangan</small><b>${s.blocked}</b></div>
@@ -142,4 +144,52 @@ async function adminVideos(box) {
     try { await api(`/api/videos/${b.dataset.vid}`, { method: "DELETE" }); toast("O'chirildi"); load(); }
     catch (err) { toast(err.message); }
   });
+}
+
+/* complaints about chat messages */
+const REPORT_ACTION = { dismiss: "Rad etildi", delete: "Xabar o'chirildi", block: "Yuboruvchi bloklandi" };
+async function adminReports(box) {
+  const st = new URLSearchParams(location.search).get("status") || "new";
+  const load = async () => {
+    const list = await api("/api/admin/reports?status=" + st);
+    box.innerHTML = `<div class="chips">${[["new", "Yangi"], ["done", "Ko'rib chiqilgan"], ["all", "Hammasi"]].map(([k, l]) =>
+        `<a class="chip ${k === st ? "active" : ""}" href="/admin/reports?status=${k}" data-link>${l}</a>`).join("")}</div>
+      ${list.length ? `<div class="rp-cards">${list.map(reportCard).join("")}</div>`
+        : `<div class="empty"><div class="big">🛡</div><p>${st === "new" ? "Yangi shikoyatlar yo'q" : "Shikoyatlar yo'q"}</p></div>`}`;
+  };
+  await load();
+  box.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-rp]");
+    if (!b) return;
+    const a = b.dataset.rp;
+    if (a === "block" && !confirm("Xabar o'chiriladi va yuboruvchi bloklanadi. Davom etilsinmi?")) return;
+    if (a === "delete" && !confirm("Xabar ikkala tomonda ham o'chirilsinmi?")) return;
+    await withBusy(b, async () => {
+      try { await post(`/api/admin/reports/${b.closest("[data-rid]").dataset.rid}`, { action: a }); toast(REPORT_ACTION[a]); refreshUnread(); await load(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+}
+
+function reportCard(r) {
+  const m = r.message, s = r.sender;
+  const body = m.kind === "image" && m.image ? `<img class="rp-img" src="${esc(m.image)}" alt="">${m.text ? `<p translate="no">${esc(m.text)}</p>` : ""}`
+    : m.kind === "voice" && m.audio ? `<audio controls preload="none" src="${esc(m.audio)}"></audio>`
+    : `<p ${m.kind === "text" ? 'translate="no"' : ""}>${esc(m.kind === "text" ? m.text : m.preview)}</p>`;
+  const who = s ? (s.type === "shop"
+      ? `<a href="/s/${esc(s.slug)}" data-link translate="no">${esc(s.name)}</a> <small class="muted">(do'kon · <span translate="no">${esc(s.owner)}</span>)</small>`
+      : `<span translate="no">${esc(s.name)}</span> <small class="muted">(xaridor${s.phone ? " · " + esc(s.phone) : ""})</small>`) : "—";
+  return `<div class="rp-card" data-rid="${r.id}">
+    <div class="rp-top"><span class="rp-badge rp-reason">${esc(r.reasonLabel)}</span><small class="muted">#${r.id} · ${fmtDate(r.createdAt)}</small>
+      ${r.status !== "new" ? `<span class="rp-badge ${r.status === "dismissed" ? "" : "ok"}">${esc(REPORT_ACTION[r.action] || r.status)}</span>` : ""}</div>
+    <div class="rp-who">Kimdan: <b translate="no">${esc(r.reporter?.name || "—")}</b> → Kim ustidan: <b>${who}</b>${s?.blocked ? ' <span class="rp-badge danger">bloklangan</span>' : ""}</div>
+    ${r.comment ? `<div class="rp-comment" translate="no">«${esc(r.comment)}»</div>` : ""}
+    ${r.context.length ? `<div class="rp-ctx">${r.context.map((c) => `<div class="${c.system ? "sys" : c.mine ? "mine" : ""}"><span ${c.system ? "" : 'translate="no"'}>${esc(c.text)}</span></div>`).join("")}</div>` : ""}
+    <div class="rp-msg ${m.deleted ? "deleted" : ""}">${body}<small class="muted">${m.createdAt ? fmtDate(m.createdAt) : ""}${m.deleted ? " · o'chirilgan" : ""}</small></div>
+    ${r.status === "new" ? `<div class="rp-acts">
+      <button class="btn sm" data-rp="dismiss">Rad etish</button>
+      ${m.deleted ? "" : `<button class="btn sm" data-rp="delete">${icon("trash", 16)} Xabarni o'chirish</button>`}
+      ${s && !s.blocked ? `<button class="btn sm danger" data-rp="block">Bloklash</button>` : ""}
+    </div>` : ""}
+  </div>`;
 }

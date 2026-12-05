@@ -9,6 +9,7 @@ const UNREAD_POLL_MS = 20000;
 let chatTimers = [];
 
 function teardownChat() {
+  state.openChat = 0;
   voiceStop();
   recCancel?.();
   chatTimers.forEach(clearInterval);
@@ -19,18 +20,85 @@ function teardownChat() {
 function paintUnread() {
   const u = state.unread || { user: 0, shop: 0 };
   $$("[data-badge]").forEach((b) => {
-    const n = { chats: u.shop, mychats: u.user, allchats: u.user + u.shop, orders: state.sellerNew }[b.dataset.badge];
+    const n = { chats: u.shop, mychats: u.user, allchats: u.user + u.shop, orders: state.sellerNew, reports: u.reports }[b.dataset.badge];
     if (n === undefined) return;
     b.textContent = n > 99 ? "99+" : n || "";
     b.hidden = !n;
   });
+  /* unread count in the tab title: "(3) myshop.uz" */
+  const total = (u.user || 0) + (u.shop || 0);
+  const base = document.title.replace(/^\(\d+\+?\)\s*/, "");
+  document.title = total ? `(${total > 99 ? "99+" : total}) ${base}` : base;
 }
 function refreshUnread() {
   if (!state.me) return;
-  api("/api/chats/unread").then((u) => { state.unread = u; paintUnread(); }).catch(() => {});
+  api("/api/chats/unread").then((u) => {
+    const prev = state.unread;
+    state.unread = u;
+    paintUnread();
+    const was = prev ? prev.user + prev.shop : null, now = u.user + u.shop;
+    if (was !== null && now > was && u.latest) newMessageAlert(u.latest);
+  }).catch(() => {});
 }
-setInterval(() => { if (!document.hidden) refreshUnread(); }, UNREAD_POLL_MS);
+/* keeps polling in a background tab too (slower), so the sound / notification still comes */
+setInterval(() => { if (!document.hidden || Date.now() - (state.lastBgPoll || 0) > UNREAD_POLL_MS * 2) { state.lastBgPoll = Date.now(); refreshUnread(); } }, UNREAD_POLL_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshUnread(); });
+
+/* ---------- new message alert: sound + browser notification */
+const chatPrefs = () => ({ sound: localStorage.getItem("chatSound") !== "0" });
+let beepCtx = null;
+function chatBeep() {
+  if (!chatPrefs().sound) return;
+  try {
+    beepCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (beepCtx.state === "suspended") beepCtx.resume();
+    const t = beepCtx.currentTime;
+    [[880, 0], [1320, 0.12]].forEach(([f, d]) => {
+      const o = beepCtx.createOscillator(), g = beepCtx.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.18, t + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.22);
+      o.connect(g).connect(beepCtx.destination);
+      o.start(t + d);
+      o.stop(t + d + 0.25);
+    });
+  } catch { /* no audio */ }
+}
+/* the audio context may start only after a user gesture */
+["pointerdown", "keydown"].forEach((ev) => addEventListener(ev, () => { if (beepCtx?.state === "suspended") beepCtx.resume(); }, { passive: true }));
+
+function newMessageAlert(c) {
+  const here = state.openChat === c.id && !document.hidden;
+  if (here) return;                       // it's on the screen already
+  chatBeep();
+  const url = (c.side === "shop" ? "/seller/chats" : "/chats") + "?c=" + c.id;
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    try {
+      const n = new Notification(c.name, { body: c.text || "Yangi xabar", tag: "chat-" + c.id, renotify: true });
+      n.onclick = () => { focus(); navigate(url); n.close(); };
+    } catch { /* notifications not supported here (e.g. some mobile browsers) */ }
+  } else if (!document.hidden) {
+    toast(`💬 ${c.name}: ${c.text || "Yangi xabar"}`);
+  }
+}
+function notifBanner() {
+  if (!("Notification" in window) || Notification.permission !== "default" || localStorage.getItem("notifAsked")) return "";
+  return `<div class="chat-notif" id="chatNotif">${icon("soundOn", 18)}<span>Yangi xabarlar haqida bildirishnoma oling</span>
+    <button type="button" class="btn sm btn-primary" data-notif="on">Yoqish</button>
+    <button type="button" class="cc-ic" data-notif="x" aria-label="Yopish" title="Yopish">${icon("close", 16)}</button></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-notif]");
+  if (!b) return;
+  localStorage.setItem("notifAsked", "1");
+  if (b.dataset.notif === "on") {
+    const p = await Notification.requestPermission().catch(() => "denied");
+    toast(p === "granted" ? "Bildirishnomalar yoqildi" : "Brauzer bildirishnomaga ruxsat bermadi");
+  }
+  $("#chatNotif")?.remove();
+});
 
 /* ---------- "write to the seller" / "write to the buyer" buttons anywhere on the site */
 document.addEventListener("click", async (e) => {
@@ -63,7 +131,7 @@ async function chatView(box, side, params) {
   let list = [];
   let cid = Number(params.get("c")) || 0;
   box.innerHTML = `<div class="chat-wrap ${cid ? "open" : ""}">
-      <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2></div><div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
+      <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2></div>${notifBanner()}<div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
       <section class="chat-main" id="chatMain"></section>
     </div>`;
   const wrap = $(".chat-wrap", box);
@@ -149,12 +217,14 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   let since = r.now;   // server clock: edits / deletions after this moment come with the next poll
   const lastId = () => (msgs.length ? msgs[msgs.length - 1].id : 0);
   const peer = chat.peer;
+  state.openChat = cid;
   el.innerHTML = `
     <header class="chat-head">
       <button class="icon-btn chat-back" data-back aria-label="Orqaga">‹</button>
       ${avatarHtml(peer.name, peer.avatar, "avatar sm")}
       <div class="ch-t"><b translate="no">${esc(peer.name)}</b>
         <small>${side === "user" ? `<a href="/s/${esc(peer.slug)}" data-link>@${esc(peer.slug)}</a>` : esc(peer.phone || "Xaridor")}</small></div>
+      <button type="button" class="icon-btn ch-sound" id="chSound"></button>
       ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
     </header>
     <div class="chat-msgs" id="msgs"></div>
@@ -186,6 +256,21 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       <button class="cc-ic cc-send" id="ccSend" aria-label="Yuborish" title="Yuborish" hidden>${SEND_IC}</button>
       <input type="file" id="ccImg" accept="image/*" hidden>
     </form>`;
+  const sndBtn = $("#chSound", el);
+  const paintSnd = () => {
+    const on = chatPrefs().sound;
+    sndBtn.innerHTML = icon(on ? "soundOn" : "soundOff", 18);
+    sndBtn.title = on ? "Ovozni o'chirish" : "Ovozni yoqish";
+    sndBtn.setAttribute("aria-label", sndBtn.title);
+  };
+  paintSnd();
+  sndBtn.addEventListener("click", () => {
+    const on = !chatPrefs().sound;
+    localStorage.setItem("chatSound", on ? "1" : "0");
+    paintSnd();
+    toast(on ? "Yangi xabar ovozi yoqildi" : "Yangi xabar ovozi o'chirildi");
+    if (on) chatBeep();
+  });
   const box = $("#msgs", el);
   const nearBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const draw = (stick = true) => {
@@ -405,6 +490,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       m.canEdit && `<button type="button" data-pop="edit">${icon("edit", 16)} Tahrirlash</button>`,
       m.kind === "text" && `<button type="button" data-pop="copy">${icon("link", 16)} Nusxalash</button>`,
       m.canDelete && `<button type="button" data-pop="delete" class="danger">${icon("trash", 16)} O'chirish</button>`,
+      !m.mine && (m.sender === "user" || m.sender === "shop") && `<button type="button" data-pop="report" class="danger">${FLAG_IC} Shikoyat qilish</button>`,
     ].filter(Boolean);
     if (!items.length) return;
     const pop = document.createElement("div");
@@ -421,6 +507,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       if (b.dataset.pop === "reply") return startReply(m);
       if (b.dataset.pop === "edit") return startEdit(m);
       if (b.dataset.pop === "copy") { copyText(m.text); return; }
+      if (b.dataset.pop === "report") return reportForm(cid, m);
       if (!confirm("Xabar o'chirilsinmi? U ikkala tomonda ham o'chadi.")) return;
       try {
         await api(`/api/chats/${cid}/messages/${m.id}`, { method: "DELETE" });
@@ -499,6 +586,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
 
 /* ---------- voice: recording */
 const REPLY_IC = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5A5.5 5.5 0 0 1 20 14.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>';
+const FLAG_IC = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 const CLIP_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m20.5 11.4-8.3 8.3a5.4 5.4 0 0 1-7.7-7.7l8.6-8.6a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
 const SMILE_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M8.2 14.2a4.6 4.6 0 0 0 7.6 0"/><circle cx="9" cy="9.8" r=".6" fill="currentColor"/><circle cx="15" cy="9.8" r=".6" fill="currentColor"/></svg>';
 const EMOJI = ["😀", "😂", "😊", "😍", "🥰", "😘", "😉", "😎", "🤔", "😅", "😢", "😭", "😡", "😱", "🙏", "👍",
@@ -709,6 +797,38 @@ async function pickOrder(cid, done) {
     if (!b) return;
     d.close();
     done(Number(b.dataset.id)).catch?.((err) => toast(err.message));
+  });
+}
+
+/* complaint about the other side's message -> goes to the admins */
+const REPORT_REASONS = [
+  ["spam", "Spam yoki reklama", "Keraksiz reklama, bir xil xabarlar"],
+  ["insult", "Haqorat yoki qo'pollik", "So'kinish, tahdid, kamsitish"],
+  ["fraud", "Firibgarlik", "Oldindan pul so'rash, soxta chek, aldov"],
+  ["other", "Boshqa sabab", "Sababni izohda yozing"],
+];
+function reportForm(cid, m) {
+  const d = modal(`<h2>Shikoyat qilish</h2>
+    <p class="muted rp-sub">Xabar: <span translate="${m.kind === "text" ? "no" : "yes"}">${esc(msgSnippet(m).slice(0, 120))}</span></p>
+    <form class="form" id="rpf">
+      <div class="rp-list">${REPORT_REASONS.map(([k, l, h], i) => `<label class="rp-opt">
+        <input type="radio" name="reason" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b><small>${h}</small></span></label>`).join("")}</div>
+      <div class="field"><label>Izoh</label><textarea name="comment" rows="3" maxlength="500" placeholder="Nima bo'ldi? (ixtiyoriy)"></textarea></div>
+      <div class="form-error" id="rpErr"></div>
+      <p class="muted rp-note">Shikoyat administratorga yuboriladi. Suhbatdoshingiz bu haqda bilmaydi.</p>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn danger">Yuborish</button></div>
+    </form>`);
+  const f = $("#rpf", d);
+  $("[data-x]", d).addEventListener("click", () => d.close());
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy(e.submitter, async () => {
+      try {
+        await post(`/api/chats/${cid}/messages/${m.id}/report`, { reason: f.reason.value, comment: f.comment.value.trim() });
+        d.close();
+        toast("Shikoyatingiz yuborildi. Rahmat!");
+      } catch (err) { formError(f, err.message); }
+    });
   });
 }
 
