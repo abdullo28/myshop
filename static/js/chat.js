@@ -109,12 +109,18 @@ document.addEventListener("click", async (e) => {
   e.stopPropagation();
   if (!state.me) return loginRedirect();
   try {
-    if (!b.dataset.chatShop && b.dataset.chatItem && !b.dataset.chatOrder) {   // a product card: find its shop
+    const onFeed = location.pathname === "/" || location.pathname.startsWith("/v/");
+    if (b.dataset.chatItem && !b.dataset.chatOrder) {   // about a product: pick color / size first, then ask
       const it = await api("/api/items/" + b.dataset.chatItem);
       if (it.shop.isOwner) return toast("Bu sizning mahsulotingiz");
-      b.dataset.chatShop = it.shop.id;
+      return askAbout(it, async (body) => {
+        const r = await post("/api/chats/open", { shopId: it.shop.id });
+        await post(`/api/chats/${r.id}/messages`, body);
+        $$("dialog[open]").forEach((x) => x.close());   // the question form and the product sheet under it
+        if (onFeed) return chatSheet(it.shop.id, 0);
+        navigate(`/chats?c=${r.id}`);
+      });
     }
-    const onFeed = location.pathname === "/" || location.pathname.startsWith("/v/");
     if (onFeed && !b.dataset.chatOrder) return chatSheet(Number(b.dataset.chatShop), Number(b.dataset.chatItem) || 0);
     if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
       const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
@@ -360,7 +366,7 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
 
   /* buyer: ready-made questions until the first message of their own; "Kelishish" -> deal offer form */
   const quick = $("#ccQuick", el);
-  const syncQuick = () => { if (quick) quick.hidden = msgs.some((m) => m.mine && (m.kind === "text" || m.kind === "voice" || m.kind === "deal")); };
+  const syncQuick = () => { if (quick) quick.hidden = msgs.some((m) => m.mine && (m.kind === "text" || m.kind === "voice" || m.kind === "deal" || (m.kind === "item" && m.text))); };
   syncQuick();
   quick?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-quick]");
@@ -370,7 +376,7 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
   });
   $("#chDeal", el)?.addEventListener("click", () => {
     const last = [...msgs].reverse().find((m) => (m.kind === "item" || m.kind === "deal") && m.data.itemId);
-    dealOffer(cid, fromItem || last?.data.itemId || 0, (body) => send(body).then(() => { syncQuick(); }));
+    dealOffer(cid, fromItem || last?.data.itemId || 0, (body) => send(body).then(() => { syncQuick(); }), last?.data);
   });
 
   /* composer */
@@ -777,7 +783,10 @@ function msgHtml(m, side, peerName = "") {
   else if (m.kind === "item") {
     body = `<div class="cm-card cm-item">
       <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="noimg"></span>`}
-        <div><b>${esc(L(d.title, d.titleRu))}</b><span class="cmi-p">${fmtPrice(d.price)}${d.oldPrice ? ` <s>${fmtPrice(d.oldPrice)}</s>` : ""}</span>${d.sku ? `<small>SKU: ${esc(d.sku)}</small>` : ""}</div></a>
+        <div><b>${esc(L(d.title, d.titleRu))}</b>
+          ${d.opts?.length ? `<div class="cmi-opts">${d.opts.map((o) => `<span translate="no">${esc(o.value)}</span>`).join("")}${d.qty > 1 ? `<span>${d.qty} dona</span>` : ""}</div>` : d.qty > 1 ? `<div class="cmi-opts"><span>${d.qty} dona</span></div>` : ""}
+          <span class="cmi-p">${fmtPrice(d.price)}${d.oldPrice > d.price ? ` <s>${fmtPrice(d.oldPrice)}</s>` : ""}</span>
+          ${d.inStock === false ? '<small class="warn">Bu variant hozir yo\'q</small>' : ""}${d.sku ? `<small>SKU: ${esc(d.sku)}</small>` : ""}</div></a>
       ${side === "user" && !classifieds() ? `<button class="btn btn-primary sm" data-pick="${d.itemId}">${icon("cartPlus", 16)} Savatga</button>` : ""}
     </div>`;
   } else if (m.kind === "deal") {
@@ -811,7 +820,7 @@ function msgHtml(m, side, peerName = "") {
 const QUICK_ASK = ["Assalomu alaykum! Bu mahsulot bormi?", "Oxirgi narxi qancha?", "Yetkazib berish bormi?", "Qanday o'lcham va ranglari bor?"];
 
 /* buyer -> seller: what exactly they want to take (product, variant, quantity) and how to reach them */
-async function dealOffer(cid, itemId, done) {
+async function dealOffer(cid, itemId, done, pre = null) {
   const { items } = await api(`/api/chats/${cid}/attach`).catch(() => ({ items: [] }));
   if (!items.length) return toast("Bu do'konda hozircha mahsulot yo'q");
   let it = items.find((x) => x.id === itemId) || items[0];
@@ -847,6 +856,11 @@ async function dealOffer(cid, itemId, done) {
   };
   const pickItem = () => { sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : "")); qty = 1; paint(); };
   pickItem();
+  if (pre && pre.itemId === it.id) {   // what the buyer already picked when asking about this product
+    (pre.opts || []).forEach((o) => { const i = it.options.findIndex((x) => x.name.uz === o.name); if (i >= 0) sel[i] = o.value; });
+    qty = pre.qty || 1;
+    paint();
+  }
   f.item.addEventListener("change", () => { it = items.find((x) => x.id === Number(f.item.value)); pickItem(); });
   $("#dofItem", d).addEventListener("change", (e) => { const s = e.target.closest("[data-opt]"); if (s) { sel[Number(s.dataset.opt)] = s.value; paint(); } });
   $("#dofItem", d).addEventListener("click", (e) => { const b = e.target.closest("[data-dq]"); if (b) { qty = Math.max(1, Math.min(999, qty + Number(b.dataset.dq))); paint(); } });
@@ -861,6 +875,63 @@ async function dealOffer(cid, itemId, done) {
         d.close();
         toast("Taklif yuborildi. Sotuvchi javobini shu chatda kutib turing.");
       } catch (err) { formError(f, err.message); }
+    });
+  });
+}
+/* buyer: "write to the seller" on a product -> pick what exactly they mean (color, size, quantity) and ask */
+const ITEM_ASK = ["Assalomu alaykum! Bu mahsulot bormi?", "Oxirgi narxi qancha?", "Yetkazib berish bormi?", "Boshqa ranglari bormi?", "O'lchami to'g'ri keladimi?"];
+function askAbout(it, send) {
+  const opts = it.options || [];
+  const sel = opts.map((o) => (o.values.length === 1 ? o.values[0].uz : ""));
+  let qty = 1;
+  const d = modal(`<h2>Sotuvchiga savol</h2>
+    <form class="form ask-form" id="askF" novalidate>
+      <div id="askItem"></div>
+      ${opts.map((o, i) => `<div class="ask-opt"><label>${esc(L(o.name.uz, o.name.ru))}</label>
+        <div class="ask-vals">${o.values.map((x) => `<button type="button" class="ask-v ${sel[i] === x.uz ? "on" : ""}" data-o="${i}" data-v="${esc(x.uz)}" aria-pressed="${sel[i] === x.uz}">${esc(L(x.uz, x.ru))}</button>`).join("")}</div></div>`).join("")}
+      <div class="dof-qty"><span>Soni</span>
+        <div class="qty sm"><button type="button" data-dq="-1" aria-label="Kamaytirish">−</button><span id="askQty">1</span><button type="button" data-dq="1" aria-label="Ko'paytirish">+</button></div></div>
+      <div class="field"><label for="askText">Savolingiz</label>
+        <div class="ask-quick">${ITEM_ASK.map((q) => `<button type="button" data-q="${esc(tr(q))}">${esc(q)}</button>`).join("")}</div>
+        <textarea id="askText" rows="3" maxlength="1000">${esc(tr(ITEM_ASK[0]))}</textarea></div>
+      <div class="form-error"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button>
+        <button class="btn btn-primary">${icon("chat", 18)} Chatga yuborish</button></div>
+    </form>`);
+  const f = $("#askF", d);
+  const variant = () => (opts.length && sel.every(Boolean)
+    ? (it.variants || []).find((v) => v.values.every((x, i) => x === sel[i])) : null);
+  const paint = () => {
+    const v = variant(), price = v?.price ?? it.price, old = v ? v.oldPrice : it.oldPrice;
+    const gone = opts.length && sel.every(Boolean) && (!v || !v.active || v.stock <= 0);
+    const chosen = sel.filter(Boolean).join(", ");
+    $("#askItem", d).innerHTML = `<div class="dof-item">${sthumbImg(it.images[0])}
+      <div class="dof-t"><b translate="no">${esc(itemTitle(it))}</b>
+        <span class="cmi-p">${fmtPrice(price * qty)}${old && old > price ? ` <s>${fmtPrice(old * qty)}</s>` : ""}</span>
+        ${chosen || qty > 1 ? `<small>${chosen ? `<span translate="no">${esc(chosen)}</span>` : ""}${chosen && qty > 1 ? " · " : ""}${qty > 1 ? `<span>${qty} dona</span>` : ""}</small>` : ""}
+        ${gone ? '<small class="warn">Bu variant hozir yo\'q — sotuvchidan so\'rab ko\'ring</small>' : ""}</div></div>`;
+    $("#askQty", d).textContent = qty;
+  };
+  paint();
+  f.addEventListener("click", (e) => {
+    const v = e.target.closest("[data-v]");
+    if (v) {
+      const i = Number(v.dataset.o);
+      sel[i] = sel[i] === v.dataset.v ? "" : v.dataset.v;   // tap again to unselect: the question may be about one option only
+      $$(`[data-o="${i}"]`, f).forEach((x) => { const on = x.dataset.v === sel[i]; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); });
+      return paint();
+    }
+    const q = e.target.closest("[data-dq]");
+    if (q) { qty = Math.max(1, Math.min(999, qty + Number(q.dataset.dq))); return paint(); }
+    const t = e.target.closest("[data-q]");
+    if (t) { const ta = $("#askText", f); ta.value = t.dataset.q; ta.focus(); }
+  });
+  $("[data-x]", d).addEventListener("click", () => d.close());
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy(e.submitter, async () => {
+      try { await send({ kind: "item", itemId: it.id, opts: sel, qty, text: $("#askText", f).value.trim() }); }
+      catch (err) { formError(f, err.message); }
     });
   });
 }

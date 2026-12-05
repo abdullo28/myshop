@@ -112,7 +112,7 @@ def preview(kind, text, data):
     if kind == "order":
         return f"📦 Buyurtma #{data.get('orderId')}"
     if kind == "item":
-        return "🛍 " + data.get("title", "Mahsulot")
+        return "🛍 " + data.get("title", "Mahsulot") + (f" ({data['variant']})" if data.get("variant") else "") + (f": {text}" if text else "")
     if kind == "deal":
         return "🤝 Kelishuv taklifi: " + data.get("title", "")
     if kind in PREVIEW and not text:
@@ -337,6 +337,37 @@ def own_order(req, conv, oid):
     return o
 
 
+def item_choice(c, it, opts, qty):
+    """what the buyer picked on a product before asking about it: some or all option values, quantity.
+    -> {"opts": [{"name", "value"}], "variant": "qora, XL", "qty"} plus the variant's price / SKU when it is fully chosen"""
+    out = {}
+    options = json.loads(it["options"] or "[]")
+    picked = []
+    if options and isinstance(opts, list):
+        for o, v in zip(options, opts):
+            v = s(v, 60)
+            if not v:
+                continue
+            if v not in [x.get("uz") for x in o.get("values", [])]:
+                fail("Bunday variant yo'q")
+            picked.append((o, v))
+    if picked:
+        out["opts"] = [{"name": o["name"].get("uz", ""), "value": v} for o, v in picked]
+        out["variant"] = ", ".join(v for _, v in picked)
+        if len(picked) == len(options):
+            vr = c.execute("SELECT * FROM item_variants WHERE item_id=? AND vkey=?",
+                           (it["id"], "|".join(v for _, v in picked))).fetchone()
+            if vr:
+                out.update(price=vr["price"], oldPrice=vr["old_price"], sku=vr["sku"] or it["sku"],
+                           variantId=vr["id"], inStock=bool(vr["active"]) and vr["stock"] > 0)
+            else:
+                out["inStock"] = False
+    n = to_int(qty, 1, 1, 999)
+    if n > 1:
+        out["qty"] = n
+    return out
+
+
 @route("POST", r"/api/chats/(\d+)/messages", role="user")
 def send(req, cid):
     conv, side = access(req, cid)
@@ -366,6 +397,10 @@ def send(req, cid):
         imgs = json.loads(it["images"] or "[]")
         data = {"itemId": it["id"], "title": it["title"], "titleRu": it["title_ru"], "price": it["price"],
                 "oldPrice": it["old_price"], "image": imgs[0] if imgs else "", "sku": it["sku"]}
+        data.update(item_choice(req.c, it, d.get("opts"), d.get("qty")))
+        if text:   # the buyer's question about this product goes under the card
+            import moderation
+            moderation.guard(req, text)
     elif kind == "deal":
         # buyer's offer: product, variant, quantity, contacts -> a card in the chat + the deal in the seller's CRM
         if side != "user":
