@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import time
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -19,9 +20,10 @@ import api  # noqa: F401  (registers routes)
 import bulk  # noqa: F401  (Excel import / export routes)
 import chat  # noqa: F401  (buyer <-> seller chat)
 import crm  # noqa: F401  (seller CRM: clients, deals)
+import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import auth
 import db
-from web import ROUTES, FileResult, HttpError, Request
+from web import ROUTES, FileResult, HttpError, Redirect, Request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -29,7 +31,7 @@ PORT = int(os.environ.get("PORT", "8000"))
 MAX_JSON = 64 * 1024
 MAX_RAW = 5 * 1024 * 1024 + 1024
 UPLOAD_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif",
-                "webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg"}
+                "webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg", "mp4": "video/mp4"}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -75,7 +77,7 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path.startswith("/api/"):
             return self.handle_api("GET")
-        m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif|webm|ogg|m4a|mp3))", u.path)
+        m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif|webm|ogg|m4a|mp3|mp4))", u.path)
         if m:
             return self.send_upload(m.group(1))
         last = u.path.rsplit("/", 1)[-1]
@@ -88,33 +90,44 @@ class Handler(SimpleHTTPRequestHandler):
         if not os.path.isfile(path):
             return self.send_json({"error": "Topilmadi"}, 404)
         ctype = UPLOAD_TYPES[name.rsplit(".", 1)[1]]
-        with open(path, "rb") as f:
-            data = f.read()
-        # byte ranges: Safari plays audio only when the server supports them
+        size = os.path.getsize(path)
+        # byte ranges: Safari plays audio / video only when the server supports them; video seeking needs them too
         rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
-        start, end = 0, len(data) - 1
+        start, end = 0, size - 1
         if rng and (rng.group(1) or rng.group(2)):
             if rng.group(1):
                 start = int(rng.group(1))
                 end = min(int(rng.group(2)), end) if rng.group(2) else end
             else:  # last N bytes
-                start = max(0, len(data) - int(rng.group(2)))
+                start = max(0, size - int(rng.group(2)))
             if start > end:
                 self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Range", f"bytes */{size}")
                 self.end_headers()
                 return
             self.send_response(206)
-            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
-            data = data[start:end + 1]
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         else:
             self.send_response(200)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         self.end_headers()
-        self.wfile.write(data)
+        if self.command == "HEAD":
+            return
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(256 * 1024, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the player jumped to another position
 
     def do_POST(self):
         self.handle_api("POST")
@@ -150,9 +163,27 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "JSON kutilgan"}, 415)
 
         length = int(self.headers.get("Content-Length") or 0)
-        if length > (MAX_RAW if raw else MAX_JSON):
+        limit = api.MAX_VIDEO_BYTES if raw == "file" else MAX_RAW if raw else MAX_JSON
+        if length > limit:
+            if raw == "file":
+                return self.send_json({"error": f"Video {api.MAX_VIDEO_BYTES // 1024 // 1024} MB dan oshmasin"}, 413)
             return self.send_json({"error": "So'rov juda katta"}, 413)
-        data = self.rfile.read(length) if length else b""
+        tmp = None
+        if raw == "file":
+            # big uploads (video) go straight to a temporary file, not into memory
+            os.makedirs(api.UPLOAD_DIR, exist_ok=True)
+            tmp = os.path.join(api.UPLOAD_DIR, f"tmp-{os.getpid()}-{id(self)}-{time.time_ns()}.part")
+            with open(tmp, "wb") as f:
+                left = length
+                while left > 0:
+                    chunk = self.rfile.read(min(1024 * 1024, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            data = tmp
+        else:
+            data = self.rfile.read(length) if length else b""
         body = {}
         if data and not raw:
             try:
@@ -184,6 +215,14 @@ class Handler(SimpleHTTPRequestHandler):
             c.commit()
             if isinstance(result, FileResult):
                 return self.send_file(result)
+            if isinstance(result, Redirect):
+                self.send_response(302)
+                self.send_header("Location", result.url)
+                for ck in req.set_cookies:
+                    self.send_header("Set-Cookie", ck)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             self.send_json(result, status, req.set_cookies)
         except HttpError as e:
             c.rollback()
@@ -195,6 +234,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "Serverda xatolik yuz berdi"}, 500)
         finally:
             c.close()
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)   # the handler moves the file away if it keeps it
 
 
 def make_admin(who):

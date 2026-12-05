@@ -70,6 +70,11 @@ Bot tokeni berilsa, **sotuvchiga yangi buyurtma haqida**, xaridorga esa **status
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Telegram bilan kirish va xabarnomalar | — |
 | `ADMIN_EMAILS`, `ADMIN_TG_IDS` | Vergul bilan: kirganda admin bo'ladiganlar | — |
 | `COOKIE_SECURE` | `1` — HTTPS da ishlaganda | — |
+| `PUBLIC_URL` | Saytning ochiq manzili (`https://myshop.uz`): OAuth qaytish manzillari va Instagram uchun | — |
+| `MAX_VIDEO_MB` | Yuklanadigan videoning eng katta hajmi | `300` |
+| `FFMPEG` | ffmpeg dasturi yo'li (bo'lsa videolar MP4 H.264 ga o'giriladi) | `ffmpeg` |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | YouTube Shorts'ga joylash | — |
+| `META_APP_ID`, `META_APP_SECRET`, `META_API_VERSION` | Instagram Reels va Facebook Reels'ga joylash | —, —, `v21.0` |
 
 PowerShell'da misol:
 
@@ -77,12 +82,53 @@ PowerShell'da misol:
 $env:GOOGLE_CLIENT_ID="xxxx.apps.googleusercontent.com"; $env:ADMIN_EMAILS="siz@gmail.com"; py server.py
 ```
 
+## Video yuklash va ijtimoiy tarmoqlarga joylash
+
+Sotuvchi videoni myshop.uz'ga yuklaydi (lentada ko'rinadi) va bir bosishda o'zining Telegram kanali,
+YouTube Shorts, Instagram Reels va Facebook Reels'ga joylaydi. Har bir tarmoqni sotuvchi
+**Kabinet → Sozlamalar → Ijtimoiy tarmoqlar**da o'zi ulaydi. Joylash fonda navbat bilan ishlaydi,
+holati **Kabinet → Videolar**da ko'rinadi (xato bo'lsa — qayta urinish tugmasi).
+
+Kalit kiritilmagan tarmoq kabinetda «Administrator hali API kalitini sozlamagan» deb ko'rinadi.
+Quyidagilarni bir marta olib, muhit o'zgaruvchilariga yozing:
+
+**Umumiy**
+- `PUBLIC_URL=https://myshop.uz` — HTTPS bo'lishi shart (OAuth va Instagram shuni talab qiladi).
+- Ixtiyoriy: serverga `ffmpeg` o'rnating (`apt install ffmpeg`). Shunda har qanday telefon videosi
+  (MOV, WEBM, HEVC) hamma tarmoq qabul qiladigan MP4 (H.264 + AAC, 1080p gacha) ga o'giriladi.
+  ffmpeg bo'lmasa MP4/MOV o'z holicha saqlanadi, WEBM qabul qilinmaydi.
+
+**Telegram kanal** — yangi kalit kerak emas, kirish uchun ishlatilgan `TELEGRAM_BOT_TOKEN` boti ishlaydi.
+Sotuvchi botni kanaliga administrator («Xabar joylash» huquqi bilan) qilib qo'shadi va kanal manzilini kiritadi.
+Bot API cheklovi: video 50 MB gacha.
+
+**YouTube Shorts** (Google Cloud Console)
+1. console.cloud.google.com → loyiha → *APIs & Services → Library* → **YouTube Data API v3** ni yoqing.
+2. *OAuth consent screen*: External, scope'lar `youtube.upload` va `youtube.readonly`.
+3. *Credentials → Create OAuth client ID → Web application*;
+   Authorized redirect URI: `https://myshop.uz/api/social/youtube/callback`.
+4. `YOUTUBE_CLIENT_ID=...` va `YOUTUBE_CLIENT_SECRET=...` (Gmail bilan kirish uchun ishlatilgan client bo'lsa ham bo'ladi).
+5. Muhim: tekshiruvdan o'tmagan loyihadan yuklangan videolar **private** bo'lib qoladi. Ommaviy joylash uchun
+   Google'ning *YouTube API Services audit* formasini to'ldiring. Kunlik kvota: ~6 ta video (10 000 birlik,
+   bitta yuklash 1600) — ko'proq kerak bo'lsa kvota oshirishni so'rang.
+
+**Instagram Reels + Facebook Reels** (developers.facebook.com)
+1. *My Apps → Create App → Business* turidagi ilova yarating, **Facebook Login for Business** va
+   **Instagram Graph API** mahsulotlarini qo'shing.
+2. *Facebook Login → Settings → Valid OAuth Redirect URIs*: `https://myshop.uz/api/social/meta/callback`.
+3. Ruxsatlar: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`,
+   `instagram_basic`, `instagram_content_publish`. Boshqa sotuvchilar ulay olishi uchun ularni
+   **App Review**dan o'tkazing va ilovani *Live* rejimga o'tkazing (Business Verification ham so'raladi).
+4. `META_APP_ID=...`, `META_APP_SECRET=...`.
+5. Sotuvchida Facebook **sahifa** bo'lishi kerak; Instagram esa **Business/Creator** akkaunt bo'lib, shu sahifaga bog'langan bo'lishi kerak.
+
 ## Fayllar
 
 - `server.py` — HTTP server, marshrutlash, statik fayllar, `make-admin` buyrug'i
 - `db.py` — sxema va migratsiyalar (eski bazalar avtomatik yangilanadi)
 - `auth.py` — Telegram/Google tekshiruvi, sessiyalar, Telegram xabarnomalari
 - `api.py` — barcha API: videolar, do'konlar, mahsulotlar, buyurtmalar, admin
+- `social.py` — videoni Telegram / YouTube / Instagram / Facebook'ga joylash (OAuth, navbat)
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)

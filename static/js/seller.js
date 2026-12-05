@@ -924,17 +924,84 @@ function presetPicker(o, done) {
 }
 
 /* ---------- videos */
+const NET_SHORT = { telegram: "Telegram", youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
+const POST_ST = { queued: "navbatda", running: "yuklanmoqda…", done: "joylandi", error: "xato" };
+function postChips(posts) {
+  return (posts || []).map((p) => {
+    const inner = `<span class="pc-ic kind-${p.network}">${I[p.network]}</span><span translate="no">${NET_SHORT[p.network]}</span> <i>${POST_ST[p.status]}</i>`;
+    if (p.status === "done" && p.url) return `<a class="pchip st-${p.status}" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+    if (p.status === "error") return `<button type="button" class="pchip st-error" data-retry="${p.id}" title="${esc(p.error)}">${inner} ↻</button>`;
+    return `<span class="pchip st-${p.status}">${inner}</span>`;
+  }).join("");
+}
+
+/* choose networks + text and send an uploaded video there */
+function publishDialog(v, social, done) {
+  const nets = social.networks;
+  const caption = [v.title, v.description, "🛒 " + location.host + "/v/" + v.id].filter(Boolean).join("\n\n");
+  const dlg = modal(`<form class="form" id="pubForm" novalidate>
+    <h2>Ijtimoiy tarmoqlarga joylash</h2>
+    <div class="pub-nets">${Object.entries(nets).map(([k, n]) => {
+      const st = (v.posts || []).find((p) => p.network === k);
+      const can = n.connected && st?.status !== "done" && st?.status !== "running" && st?.status !== "queued";
+      return `<label class="pub-net ${can ? "" : "na"}">
+        <input type="checkbox" value="${k}" ${can ? "checked" : "disabled"}>
+        <span class="pn-ic kind-${k}">${I[k]}</span>
+        <span class="pn-t"><b translate="no">${esc(n.name)}</b><small>${st?.status === "done" ? "Allaqachon joylangan"
+          : n.connected ? `<span translate="no">${esc(n.account)}</span>` : n.configured ? `<a href="/seller/settings#social" data-link>Ulash</a>` : "Hali sozlanmagan"}</small></span>
+      </label>`;
+    }).join("")}</div>
+    <div class="field"><label for="pubCap">Post matni</label><textarea id="pubCap" rows="6" maxlength="2200">${esc(caption)}</textarea></div>
+    <div class="form-error" id="pubErr"></div>
+    <button class="btn btn-primary big" type="submit">Joylash</button>
+  </form>`);
+  dlg.querySelector("#pubForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const networks = $$("#pubForm input:checked", dlg).map((i) => i.value);
+    if (!networks.length) return formError(e.target, "Kamida bitta tarmoqni tanlang");
+    withBusy(e.submitter, async () => {
+      try {
+        await post(`/api/videos/${v.id}/publish`, { networks, caption: dlg.querySelector("#pubCap").value.trim() });
+        dlg.close();
+        toast("Navbatga qo'yildi. Holati shu yerda ko'rinadi");
+        done();
+      } catch (ex) { formError(e.target, ex.message); }
+    });
+  });
+}
+
 async function sellerVideos(box) {
   $("#spActs").innerHTML = videoBtn();
+  let vids = [], social = null, timer = 0;
   const draw = async () => {
-    const vids = await api("/api/seller/videos");
+    const [list, posts, soc] = await Promise.all([api("/api/seller/videos"), api("/api/social/posts").catch(() => ({})),
+      social ? social : api("/api/social").catch(() => null)]);
+    social = soc;
+    vids = list.map((v) => ({ ...v, posts: posts[v.id] || [] }));
     state.grid = vids;
     box.innerHTML = vids.length ? `<div class="grid">${vids.map((v) => `<div class="card-wrap">${cardHtml(v)}
-        <button class="icon-btn del-video" data-vid="${v.id}" title="O'chirish">${I.trash}</button></div>`).join("")}</div>`
+        <button class="icon-btn del-video" data-vid="${v.id}" title="O'chirish">${I.trash}</button>
+        ${v.source === "myshop" ? `<div class="vposts">${postChips(v.posts)}
+          ${social ? `<button type="button" class="pchip add" data-pub="${v.id}">${icon("share", 14)} Joylash</button>` : ""}</div>` : ""}
+      </div>`).join("")}</div>`
       : `<div class="empty"><div class="big">🎬</div><p>Hali video yo'q.</p><a class="btn btn-primary" href="/add" data-link>Video qo'shish</a></div>`;
+    // while something is being uploaded to a network, refresh the statuses
+    clearTimeout(timer);
+    if (vids.some((v) => v.posts.some((p) => p.status === "queued" || p.status === "running"))) {
+      timer = setTimeout(() => { if (box.isConnected) draw().catch(() => {}); }, 5000);
+    }
   };
   await draw();
   box.addEventListener("click", async (e) => {
+    const pub = e.target.closest("[data-pub]");
+    if (pub) return publishDialog(vids.find((v) => v.id === Number(pub.dataset.pub)), social, draw);
+    const rt = e.target.closest("[data-retry]");
+    if (rt) {
+      e.preventDefault();
+      if (!confirm(rt.title + "\n\nQayta urinib ko'rilsinmi?")) return;
+      try { await post(`/api/social/posts/${rt.dataset.retry}/retry`); draw(); } catch (err) { toast(err.message); }
+      return;
+    }
     const b = e.target.closest(".del-video");
     if (!b || !confirm("Video o'chirilsinmi?")) return;
     try { await api(`/api/videos/${b.dataset.vid}`, { method: "DELETE" }); toast("Video o'chirildi"); draw(); }
@@ -946,29 +1013,144 @@ async function sellerVideos(box) {
 async function sellerSettings(box) {
   const d = await api("/api/shops/" + state.me.shop.slug);
   box.innerHTML = `<form class="form" id="shopForm" novalidate style="max-width:760px">${shopFormHtml(d.shop, false)}
-    <button type="submit" class="btn btn-primary big">Saqlash</button></form>`;
+    <button type="submit" class="btn btn-primary big">Saqlash</button></form>
+    <section class="fsec social-sec" id="social" style="max-width:760px">
+      <h2>Ijtimoiy tarmoqlar <span class="hint">myshop.uz'ga yuklagan videoingizni bir bosishda shu yerlarga ham joylang</span></h2>
+      <div id="socialBox"><div class="hint">Yuklanmoqda…</div></div>
+    </section>`;
   bindShopForm($("#shopForm"), async (data) => {
     const sh = await post("/api/seller/shop", data, "PUT");
     state.me.shop = { ...state.me.shop, name: sh.name, logo: sh.logo };
     renderChrome();
     toast("Saqlandi");
   });
+  socialSettings($("#socialBox"));
+}
+
+/* ---------- Telegram channel, YouTube, Instagram + Facebook (Meta) */
+async function socialSettings(el) {
+  const q = new URLSearchParams(location.search);
+  const back = q.get("social");
+  if (back) {
+    history.replaceState({}, "", "/seller/settings#social");
+    if (back === "error") toast(q.get("msg") || "Ulanmadi");
+    else if (back !== "meta-pick") toast("Ulandi!");
+    setTimeout(() => $("#social")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+  } else if (location.hash === "#social") setTimeout(() => $("#social")?.scrollIntoView({ block: "start" }), 50);
+
+  let d;
+  const notSet = '<span class="soc-off">Administrator hali API kalitini sozlamagan</span>';
+  const card = (k, title, body) => {
+    const n = d.networks[k];
+    return `<div class="soc-card ${n.connected ? "on" : ""}">
+      <span class="pn-ic kind-${k}">${I[k]}</span>
+      <div class="soc-t"><b translate="no">${title}</b>
+        <small>${n.connected ? `✓ Ulangan: ${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer" translate="no">${esc(n.account)}</a>` : `<span translate="no">${esc(n.account)}</span>`}` : ""}</small>
+        ${body}
+      </div>
+    </div>`;
+  };
+  const draw = () => {
+    const n = d.networks;
+    const meta = n.facebook.connected || n.instagram.connected;
+    el.innerHTML = `
+      ${card("telegram", "Telegram kanal", n.telegram.connected
+        ? `<button type="button" class="btn sm" data-off="telegram">Uzish</button>`
+        : !n.telegram.configured ? notSet : `<ol class="soc-steps">
+            <li><span>Botni kanalingizga administrator qilib qo'shing («Xabar joylash» huquqi bilan):</span> <b translate="no">@${esc(d.bot || "bot")}</b></li>
+            <li>Kanal manzilini kiriting va «Ulash»ni bosing</li></ol>
+          <form class="soc-row" id="tgForm"><input name="channel" placeholder="@dokon_kanali yoki t.me/dokon_kanali" maxlength="100">
+            <button class="btn btn-primary sm" type="submit">Ulash</button></form>
+          <small class="hint">Telegram bot 50 MB gacha videoni yubora oladi</small>`)}
+      ${card("youtube", "YouTube Shorts", n.youtube.connected
+        ? `<button type="button" class="btn sm" data-off="youtube">Uzish</button>`
+        : !n.youtube.configured ? notSet : `<a class="btn btn-primary sm" href="/api/social/youtube/connect">Google orqali ulash</a>
+          <small class="hint">Video 3 daqiqagacha va tik bo'lsa Shorts bo'ladi</small>`)}
+      ${card("instagram", "Instagram Reels", n.instagram.connected ? ""
+        : !n.instagram.configured ? notSet : meta
+          ? `<small class="hint">Tanlangan Facebook sahifasiga Instagram professional akkaunti bog'lanmagan</small>`
+          : `<small class="hint">Instagram Business yoki Creator akkaunt bo'lishi va Facebook sahifaga bog'langan bo'lishi kerak</small>`)}
+      ${card("facebook", "Facebook Reels", !n.facebook.configured ? notSet : "")}
+      ${n.facebook.configured ? `<div class="soc-meta">${meta
+        ? `<button type="button" class="btn sm" data-off="meta">Instagram va Facebook'ni uzish</button>
+           <a class="btn sm" href="/api/social/meta/connect">Boshqa sahifa tanlash</a>`
+        : `<a class="btn btn-primary sm" href="/api/social/meta/connect">Facebook orqali ulash (Instagram + Facebook)</a>`}</div>` : ""}
+      <div id="metaPick"></div>`;
+    $("#tgForm", el)?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      withBusy(e.submitter, async () => {
+        try { d.networks = await post("/api/social/telegram", { channel: e.target.channel.value.trim() }); draw(); toast("Kanal ulandi!"); }
+        catch (ex) { toast(ex.message); }
+      });
+    });
+  };
+  try { d = await api("/api/social"); } catch (ex) { el.innerHTML = `<div class="hint">${esc(ex.message)}</div>`; return; }
+  draw();
+  el.addEventListener("click", async (e) => {
+    const off = e.target.closest("[data-off]");
+    if (off) {
+      if (!confirm("Uzilsinmi? Keyin qaytadan ulash mumkin.")) return;
+      try { d.networks = await api("/api/social/" + off.dataset.off, { method: "DELETE" }); draw(); } catch (ex) { toast(ex.message); }
+    }
+    const pick = e.target.closest("[data-page]");
+    if (pick) {
+      try {
+        d.networks = await post("/api/social/meta/pick", { state: pick.dataset.state, pageId: pick.dataset.page });
+        draw(); toast("Ulandi!");
+      } catch (ex) { toast(ex.message); }
+    }
+  });
+  // several Facebook pages: let the seller choose which one (and its Instagram) to use
+  if (back === "meta-pick" && q.get("state")) {
+    const st = q.get("state");
+    try {
+      const pages = await api("/api/social/meta/pages?state=" + encodeURIComponent(st));
+      $("#metaPick", el).innerHTML = `<div class="soc-pick"><b>Qaysi sahifaga joylansin?</b>
+        ${pages.map((p) => `<button type="button" class="soc-page" data-page="${esc(p.id)}" data-state="${esc(st)}">
+          <b translate="no">${esc(p.name)}</b><small translate="no">${p.instagram ? "Instagram: " + esc(p.instagram) : ""}</small></button>`).join("")}</div>`;
+    } catch (ex) { toast(ex.message); }
+  }
 }
 
 /* ================================================================ add video */
 page(/^\/add$/, async () => {
   const cats = state.categories;
-  const myItems = state.me.shop ? await api("/api/seller/items").catch(() => []) : [];
+  const shop = state.me.shop;
+  const [myItems, social] = await Promise.all([
+    shop ? api("/api/seller/items").catch(() => []) : [],
+    shop ? api("/api/social").catch(() => null) : null,
+  ]);
+  const maxMb = social?.maxMb || 300;
   app.innerHTML = `
   <div class="form-wrap">
     <h1>Video qo'shish</h1>
-    <p>Instagram Reels yoki YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating.</p>
+    <p>Videoni myshop.uz'ga yuklang yoki Instagram Reels / YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating.</p>
     <form class="form" id="addForm" novalidate>
       <section class="fsec">
         <h2>Video</h2>
-        <div class="field">
+        <div class="seg" id="vmode"><button type="button" data-m="file" class="on">Fayl yuklash</button><button type="button" data-m="link">Havola</button></div>
+        <div class="field" id="fileBox">
+          <label class="vdrop" id="vdrop">
+            <input type="file" id="vfile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
+            <span class="vdrop-ic">${icon("upload", 28)}</span>
+            <b>Videoni tanlang yoki shu yerga tashlang</b>
+            <small>MP4 yoki MOV · ${maxMb} MB gacha · tik (9:16) video eng yaxshi ko'rinadi</small>
+          </label>
+          <div class="vup" id="vup" hidden>
+            <video id="vprev" muted playsinline controls preload="metadata"></video>
+            <div class="vup-info">
+              <b id="vname"></b>
+              <small id="vmeta" translate="no"></small>
+              <small id="vwarn" class="vwarn"></small>
+              <div class="vbar"><i id="vbarFill"></i></div>
+              <small id="vstatus"></small>
+              <button type="button" class="btn sm" id="vchange">Boshqa video</button>
+            </div>
+          </div>
+        </div>
+        <div class="field" id="linkBox" hidden>
           <label for="videoUrl">Video havolasi *</label>
-          <input id="videoUrl" name="videoUrl" type="url" required placeholder="https://www.instagram.com/reel/… yoki https://youtube.com/shorts/…">
+          <input id="videoUrl" name="videoUrl" type="url" placeholder="https://www.instagram.com/reel/… yoki https://youtube.com/shorts/…">
           <div class="preview" id="preview"></div>
         </div>
         <div class="field"><label for="title">Video sarlavhasi *</label>
@@ -996,6 +1178,14 @@ page(/^\/add$/, async () => {
           <div class="pager" id="pickPager"></div>`
           : `<div class="notice">Hali mahsulot yo'q. <a href="/seller/items" data-link>Mahsulot qo'shing</a>, keyin videoga biriktirasiz.</div>`}
       </section>` : `<div class="notice">${icon("store", 18)} Xaridorlar sizdan to'g'ridan-to'g'ri buyurtma berishi uchun <a href="/open-shop" data-link>do'kon oching</a>.</div>`}
+
+      ${shop ? `<section class="fsec" id="pubSec">
+        <h2>Ijtimoiy tarmoqlarga ham joylash <span class="hint">bir marta yuklab, hammasiga</span></h2>
+        <div class="pub-nets" id="pubNets"></div>
+        <div class="field"><label for="caption">Post matni</label>
+          <textarea id="caption" maxlength="2200" rows="6"></textarea>
+          <small class="hint">Telegram'da 1024 belgigacha ko'rinadi. YouTube sarlavhasi — video sarlavhasi + #Shorts</small></div>
+      </section>` : ""}
 
       <div class="form-error" id="formError"></div>
       <button class="btn btn-primary big" type="submit" id="submitBtn">Joylashtirish</button>
@@ -1081,6 +1271,118 @@ page(/^\/add$/, async () => {
     }
   });
 
+  /* ---------- own video file: upload with progress, cover from a frame (made in the browser) */
+  let mode = "file", upload = null, poster = "", uploading = null;
+  const setMode = (m) => {
+    mode = m;
+    $$("#vmode button").forEach((b) => b.classList.toggle("on", b.dataset.m === m));
+    $("#fileBox").hidden = m !== "file";
+    $("#linkBox").hidden = m !== "link";
+    if ($("#pubSec")) $("#pubSec").hidden = m !== "file";
+  };
+  $("#vmode").addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); });
+
+  const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  const makePoster = (vid) => new Promise((resolve) => {
+    const draw = () => {
+      try {
+        const w = Math.min(720, vid.videoWidth), h = Math.round(vid.videoHeight * w / vid.videoWidth);
+        const cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        cv.getContext("2d").drawImage(vid, 0, 0, w, h);
+        cv.toBlob((b) => resolve(b), "image/jpeg", 0.82);
+      } catch { resolve(null); }
+    };
+    if (vid.readyState >= 2 && Math.abs(vid.currentTime - Math.min(0.5, vid.duration / 2)) < 0.05) return draw();
+    vid.addEventListener("seeked", draw, { once: true });
+    vid.currentTime = Math.min(0.5, (vid.duration || 1) / 2);
+  });
+  const pickVideo = (file) => {
+    if (!file) return;
+    const fail = (m) => { toast(m); };
+    if (!/^video\/(mp4|quicktime|webm)$/.test(file.type) && !/\.(mp4|mov|webm)$/i.test(file.name)) return fail("Faqat MP4, MOV yoki WEBM video");
+    if (file.size > maxMb * 1024 * 1024) return fail(`Video ${maxMb} MB dan oshmasin`);
+    uploading?.abort();
+    upload = null; poster = "";
+    $("#vdrop").hidden = true;
+    $("#vup").hidden = false;
+    $("#vname").textContent = file.name;
+    $("#vbarFill").style.width = "0%";
+    $("#vup").classList.remove("done", "bad");
+    const vid = $("#vprev");
+    URL.revokeObjectURL(vid.src);
+    vid.src = URL.createObjectURL(file);
+    vid.onloadedmetadata = () => {
+      const vert = vid.videoHeight > vid.videoWidth;
+      $("#vmeta").textContent = `${fmtDur(vid.duration)} · ${vid.videoWidth}×${vid.videoHeight} · ${(file.size / 1048576).toFixed(1)} MB`;
+      const warn = [vert ? "" : "Gorizontal video lentada kesilib ko'rinadi", vid.duration > 180 ? "YouTube Shorts 3 daqiqagacha bo'ladi" : ""].filter(Boolean);
+      $("#vwarn").textContent = warn.join(". ");
+      makePoster(vid).then(async (b) => {
+        if (!b) return;
+        try { poster = await uploadImage(new File([b], "poster.jpg", { type: "image/jpeg" })); } catch { /* no cover: the feed shows a frame */ }
+      });
+    };
+    const xhr = uploading = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload/video");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const p = Math.round(e.loaded / e.total * 100);
+      $("#vbarFill").style.width = p + "%";
+      $("#vstatus").textContent = p < 100 ? `Yuklanmoqda… ${p}%` : "Qayta ishlanmoqda…";
+    };
+    xhr.onload = () => {
+      uploading = null;
+      let r = {};
+      try { r = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300 && r.url) {
+        upload = r.url;
+        $("#vup").classList.add("done");
+        $("#vbarFill").style.width = "100%";
+        $("#vstatus").textContent = "✓ Video yuklandi";
+      } else {
+        $("#vup").classList.add("bad");
+        $("#vstatus").textContent = r.error || "Video yuklanmadi. Qaytadan urinib ko'ring";
+      }
+    };
+    xhr.onerror = () => {
+      uploading = null;
+      $("#vup").classList.add("bad");
+      $("#vstatus").textContent = "Internet aloqasi uzildi. Qaytadan urinib ko'ring";
+    };
+    xhr.send(file);
+  };
+  $("#vfile").addEventListener("change", (e) => pickVideo(e.target.files[0]));
+  $("#vchange").addEventListener("click", () => $("#vfile").click());
+  const drop = $("#vdrop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); pickVideo(e.dataTransfer.files[0]); });
+
+  /* ---------- cross-posting: networks connected in Settings */
+  const NET_IC = { telegram: "telegram", youtube: "youtube", instagram: "instagram", facebook: "facebook" };
+  if ($("#pubNets")) {
+    const nets = social?.networks || {};
+    $("#pubNets").innerHTML = Object.entries(nets).map(([k, n]) => `<label class="pub-net ${n.connected ? "" : "na"}">
+        <input type="checkbox" value="${k}" ${n.connected ? "checked" : "disabled"}>
+        <span class="pn-ic kind-${k}">${I[NET_IC[k]] || icon("share", 18)}</span>
+        <span class="pn-t"><b translate="no">${esc(n.name)}</b><small>${n.connected ? `<span translate="no">${esc(n.account)}</span>`
+          : n.configured ? `<a href="/seller/settings#social" data-link>Ulash</a>` : "Hali sozlanmagan"}</small></span>
+      </label>`).join("");
+    let edited = false;
+    const cap = $("#caption");
+    const autoCap = () => {
+      if (edited) return;
+      const f = $("#addForm");
+      const tags = ["#" + (f.category.value || "").toLowerCase().replace(/[^a-zа-яё0-9ʻ'ʼ]+/gi, ""), "#myshopuz"].filter((t) => t.length > 1);
+      cap.value = [f.title.value.trim(), f.description.value.trim(), "🛒 myshop.uz/s/" + (shop.slug || ""), tags.join(" ")].filter(Boolean).join("\n\n");
+    };
+    cap.addEventListener("input", () => { edited = true; });
+    $("#addForm").addEventListener("input", (e) => { if (e.target !== cap) autoCap(); });
+    $("#addForm").category.addEventListener("change", autoCap);
+    autoCap();
+  }
+
   const preview = $("#preview");
   $("#videoUrl").addEventListener("input", (e) => {
     const val = e.target.value.trim();
@@ -1116,16 +1418,24 @@ page(/^\/add$/, async () => {
       }).filter((p) => p.url),
     ];
     const payload = {
-      videoUrl: f.videoUrl.value.trim(), title: f.title.value.trim(), category: f.category.value,
+      title: f.title.value.trim(), category: f.category.value,
       description: f.description.value.trim(), author: f.author.value.trim(), products,
     };
-    if (!parseVideo(payload.videoUrl)) return fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak");
+    if (mode === "file") {
+      if (uploading) return fail("Video hali yuklanmoqda. Biroz kuting");
+      if (!upload) return fail("Video faylini tanlang");
+      Object.assign(payload, { upload, poster,
+        publish: $$("#pubNets input:checked").map((i) => i.value), caption: $("#caption")?.value.trim() || "" });
+    } else {
+      payload.videoUrl = f.videoUrl.value.trim();
+      if (!parseVideo(payload.videoUrl)) return fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak");
+    }
     if (payload.title.length < 3) return fail("Video sarlavhasini kiriting");
     if (!products.length) return fail("Kamida bitta mahsulotni belgilang yoki havola qo'shing");
     withBusy($("#submitBtn"), async () => {
       try {
         const v = await post("/api/videos", payload);
-        toast("Video joylashtirildi!");
+        toast(payload.publish?.length ? "Video joylashtirildi! Tarmoqlarga yuborilmoqda…" : "Video joylashtirildi!");
         state.feed = []; state.grid = []; state.home = [];
         navigate("/v/" + v.id);
       } catch (ex) { fail(ex.message); }

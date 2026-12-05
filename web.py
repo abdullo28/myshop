@@ -30,6 +30,12 @@ class FileResult:
         self.data, self.filename, self.ctype = data, filename, ctype
 
 
+class Redirect:
+    """a route may return this: 302 to another page (OAuth flows)"""
+    def __init__(self, url):
+        self.url = url
+
+
 class Request:
     def __init__(self, method, path, query, body, raw, c, user, cookies, headers):
         self.method = method

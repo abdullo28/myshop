@@ -134,6 +134,7 @@ const LEGAL = {
         ]],
         ["3. Kimga beriladi", [
           "Sotuvchiga yozsangiz yoki qo'ng'iroq tugmasini bossangiz, ismingiz va profilingizdagi telefon raqamingiz o'sha sotuvchining CRM'iga tushadi. Sotuvchi bu ma'lumotlardan faqat savdo uchun foydalanishi shart.",
+          "Sotuvchi o'z Telegram kanali, YouTube, Instagram yoki Facebook sahifasini ulasa, biz ulardan faqat sotuvchi tanlagan videolarni joylash uchun ruxsat (token) saqlaymiz. Sotuvchi istalgan vaqtda ulanishni uzishi mumkin.",
           "Boshqa uchinchi shaxslarga faqat qonunda nazarda tutilgan hollarda beriladi. Ma'lumotlaringiz sotilmaydi.",
         ]],
         ["4. Saqlash", [
@@ -161,6 +162,7 @@ const LEGAL = {
         ]],
         ["3. Кому передаются", [
           "Если вы пишете продавцу или нажимаете кнопку звонка, ваше имя и телефон из профиля попадают в CRM этого продавца. Продавец обязан использовать их только для продаж.",
+          "Если продавец подключает свой Telegram-канал, YouTube, Instagram или страницу Facebook, мы храним доступ (токен) только для публикации выбранных им видео. Продавец может отключить его в любой момент.",
           "Другим третьим лицам — только в случаях, предусмотренных законом. Ваши данные не продаются.",
         ]],
         ["4. Хранение", [
@@ -188,6 +190,7 @@ const LEGAL = {
         ]],
         ["3. Who receives it", [
           "If you message a seller or press the call button, your name and the phone number from your profile go to that seller's CRM. The seller may use them only for sales.",
+          "If a seller connects their Telegram channel, YouTube, Instagram or Facebook page, we store an access token only to publish the videos the seller chooses. The seller can disconnect at any time.",
           "Other third parties receive data only where the law requires it. Your data is never sold.",
         ]],
         ["4. Storage", [

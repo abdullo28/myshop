@@ -203,6 +203,7 @@ def init():
         _add_column(c, "order_items", "variant_id", "INTEGER")
         _add_column(c, "order_items", "variant", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "order_items", "variant_ru", "TEXT NOT NULL DEFAULT ''")
+        _add_column(c, "videos", "poster", "TEXT NOT NULL DEFAULT ''")   # cover of an uploaded video
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
             c.execute("""INSERT INTO products (video_id, kind, url, title)
                          SELECT video_id, kind, url, label FROM links""")

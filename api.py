@@ -7,6 +7,8 @@ import json
 import os
 import re
 import secrets
+import shutil
+import subprocess
 import time
 from urllib.parse import urlparse
 
@@ -17,6 +19,8 @@ from web import fail, money, route, s, to_int
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
+MAX_VIDEO_BYTES = int(os.environ.get("MAX_VIDEO_MB", "300")) * 1024 * 1024
+FFMPEG = shutil.which(os.environ.get("FFMPEG", "ffmpeg"))
 
 CATEGORIES = [
     "kiyim", "poyabzal", "go'zallik", "elektronika", "uy-ro'zg'or",
@@ -232,7 +236,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     out = []
     for r in rows:
         out.append({
-            "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"],
+            "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"], "poster": r["poster"],
             "title": r["title"], "description": r["description"], "author": r["author"],
             "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
             "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"],
@@ -307,13 +311,69 @@ def get_video(req, vid):
     return items[0]
 
 
+def video_kind(path):
+    """container of an uploaded video file by its first bytes"""
+    with open(path, "rb") as f:
+        head = f.read(16)
+    if head[4:8] == b"ftyp":
+        return "mov" if head[8:12] == b"qt  " else "mp4"
+    if head.startswith(b"\x1aE\xdf\xa3"):
+        return "webm"
+    return None
+
+
+@route("POST", r"/api/upload/video", role="user", raw="file")
+def upload_video(req):
+    """a video file of the seller (shown in the feed, posted to Telegram / YouTube / Instagram / Facebook).
+    With ffmpeg on the server it is converted to MP4 (H.264 + AAC, at most 1080 px wide, fast start) —
+    the format every network accepts. Without ffmpeg an MP4 / MOV is kept as it is."""
+    tmp = req.raw
+    size = os.path.getsize(tmp) if tmp and os.path.exists(tmp) else 0
+    if size < 1024:
+        fail("Video fayli bo'sh")
+    kind = video_kind(tmp)
+    if not kind:
+        fail("Faqat MP4, MOV yoki WEBM video yuklash mumkin")
+    name = secrets.token_urlsafe(12)
+    converted = False
+    if FFMPEG:
+        out = os.path.join(UPLOAD_DIR, name + ".mp4")
+        cmd = [FFMPEG, "-y", "-loglevel", "error", "-i", tmp, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+               "-vf", "scale='min(1080,iw)':-2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+               "-movflags", "+faststart", out]
+        try:
+            subprocess.run(cmd, check=True, timeout=900, capture_output=True)
+            converted = True
+        except (subprocess.SubprocessError, OSError):
+            if os.path.exists(out):
+                os.remove(out)
+            fail("Videoni o'qib bo'lmadi. Boshqa faylni sinab ko'ring")
+    else:
+        if kind == "webm":
+            fail("WEBM videoni qabul qilish uchun serverda ffmpeg o'rnatilishi kerak. MP4 yuklang")
+        os.replace(tmp, os.path.join(UPLOAD_DIR, name + ".mp4"))   # MOV (H.264) plays as MP4
+    url = f"/uploads/{name}.mp4"
+    return 201, {"url": url, "size": os.path.getsize(os.path.join(UPLOAD_DIR, name + ".mp4")), "converted": converted}
+
+
 @route("POST", r"/api/videos", role="user")
 def create_video(req):
     d = req.body
-    parsed = parse_video_url(s(d.get("videoUrl"), 500))
-    if not parsed:
-        fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak")
-    source, video_id, video_url = parsed
+    upload = str(d.get("upload") or "")
+    poster = ""
+    if upload:
+        # own video file uploaded to myshop.uz
+        if not re.fullmatch(r"/uploads/[A-Za-z0-9_-]+\.mp4", upload) or not os.path.isfile(os.path.join(UPLOAD_DIR, upload.rsplit("/", 1)[1])):
+            fail("Videoni qaytadan yuklang")
+        poster = clean_image(d.get("poster")) if d.get("poster") else ""
+        if poster and not poster.startswith("/uploads/"):
+            poster = ""
+        source, video_id, video_url = "myshop", upload.rsplit("/", 1)[1].split(".")[0], upload
+    else:
+        parsed = parse_video_url(s(d.get("videoUrl"), 500))
+        if not parsed:
+            fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak")
+        source, video_id, video_url = parsed
     title = s(d.get("title"), 120)
     if len(title) < 3:
         fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
@@ -359,11 +419,14 @@ def create_video(req):
     author = s(d.get("author"), 60) or (shop["name"] if shop else req.user["name"])
     cur = req.c.execute(
         """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
-           created_at, user_id, shop_id) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+           created_at, user_id, shop_id, poster) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
-         req.user["id"], shop["id"] if shop else None),
+         req.user["id"], shop["id"] if shop else None, poster),
     )
     vid = cur.lastrowid
+    if upload and shop and d.get("publish"):
+        import social   # cross-posting to the seller's networks (Telegram / YouTube / Instagram / Facebook)
+        social.queue(req.c, vid, shop["id"], d.get("publish"), s(d.get("caption"), 2200))
     req.c.executemany(
         """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
            VALUES (?,?,?,?,?,?,?,?,?)""", [(vid, *p) for p in products])

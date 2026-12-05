@@ -31,7 +31,11 @@ function parseVideo(url) {
   if (m) return { source: "instagram", id: m[1] };
   return null;
 }
-const thumb = (v) => v.source === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg` : null;
+const thumb = (v) => v.source === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg`
+  : v.source === "myshop" ? v.poster || null : null;
+/* an uploaded video without a cover: the browser shows its first frames */
+const framePoster = (v, cls) => `<video class="${cls}" src="${esc(v.videoUrl)}#t=0.5" muted playsinline preload="metadata"></video>`;
+const SOURCE_LABEL = { youtube: "Shorts", instagram: "Reels", myshop: "myshop" };
 function embedUrl(v) {
   const id = encodeURIComponent(v.videoId);
   if (v.source === "youtube") {
@@ -94,7 +98,7 @@ function slideHtml(v) {
   const saved = state.saved.includes(v.id);
   return `<section class="slide" data-id="${v.id}">
     <div class="vbox">
-      ${t ? `<img class="poster" src="${esc(t)}" alt="">` : `<div class="ig-poster">${I.instagram}</div>`}
+      ${t ? `<img class="poster" src="${esc(t)}" alt="">` : v.source === "myshop" ? framePoster(v, "poster") : `<div class="ig-poster">${I.instagram}</div>`}
       <div class="caption">
         <div class="t">${esc(v.title)}</div>
         <div class="v">${fmtNum(v.views)} ko'rish</div>
@@ -102,7 +106,7 @@ function slideHtml(v) {
       </div>
     </div>
     <div class="rail">
-      <button class="rbtn" data-act="sound" ${v.source !== "youtube" ? "disabled title=\"Instagram videosida ovoz video ichida boshqariladi\"" : ""} aria-label="Ovoz">${soundOn() ? I.soundOn : I.soundOff}</button>
+      <button class="rbtn" data-act="sound" ${v.source === "instagram" ? "disabled title=\"Instagram videosida ovoz video ichida boshqariladi\"" : ""} aria-label="Ovoz">${soundOn() ? I.soundOn : I.soundOff}</button>
       <div class="spacer"></div>
       <button class="rbtn ${liked ? "on-like" : ""}" data-act="like" aria-label="Yoqdi">${I.heart}</button>
       <div class="rcount" data-c="likes">${fmtNum(v.likes)}</div>
@@ -112,7 +116,7 @@ function slideHtml(v) {
       <div class="rcount" data-c="saves">${fmtNum(v.saves)}</div>
       <button class="rbtn" data-act="share" aria-label="Ulashish">${I.share}</button>
       <div class="rcount"></div>
-      <a class="rbtn" href="${esc(v.videoUrl)}" target="_blank" rel="noopener noreferrer" title="Asl videoni ochish" aria-label="Asl video">${I.more}</a>
+      <a class="rbtn" ${v.source === "myshop" ? "hidden" : ""} href="${esc(v.videoUrl)}" target="_blank" rel="noopener noreferrer" title="Asl videoni ochish" aria-label="Asl video">${I.more}</a>
       <div class="spacer"></div>
       <button class="rbtn nav-arrow" data-act="prev" aria-label="Oldingi">${I.up}</button>
       <div class="spacer nav-arrow" style="height:8px"></div>
@@ -126,12 +130,17 @@ function slideHtml(v) {
 let gestured = navigator.userActivation?.hasBeenActive ?? false;
 const soundOn = () => !state.muted && gestured;
 function applySound(f) {
+  if (f.tagName === "VIDEO") {   // a video uploaded to myshop.uz: a plain <video>
+    f.muted = !soundOn();
+    f.play?.().catch(() => { if (!f.muted) { f.muted = true; f.play().catch(() => {}); } });
+    return;
+  }
   const cmd = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
   if (soundOn()) { cmd("unMute"); cmd("setVolume", [100]); } else cmd("mute");
 }
 function applySoundAll() {
   $$('[data-act="sound"]:not([disabled])').forEach((b) => { b.innerHTML = soundOn() ? I.soundOn : I.soundOff; });
-  $$(".vbox iframe").forEach(applySound);
+  $$(".vbox iframe, .vbox video.vplay").forEach(applySound);
 }
 for (const ev of ["pointerdown", "pointerup", "touchend", "keydown", "click"]) {
   document.addEventListener(ev, (e) => {
@@ -191,7 +200,15 @@ function onSlideVisible(entries) {
       const id = Number(e.target.dataset.id);
       const v = state.feed.find((x) => x.id === id);
       if (location.pathname !== "/v/" + id) history.replaceState({}, "", "/v/" + id);
-      if (!box.querySelector("iframe")) {
+      if (v.source === "myshop") {
+        if (!box.querySelector("video.vplay")) {
+          box.querySelector(".caption").insertAdjacentHTML("beforebegin",
+            `<video class="vplay" src="${esc(v.videoUrl)}" ${v.poster ? `poster="${esc(v.poster)}"` : ""} playsinline loop muted autoplay preload="auto"></video>`);
+          const f = box.querySelector("video.vplay");
+          f.addEventListener("click", () => (f.paused ? f.play() : f.pause()));
+          applySound(f);
+        }
+      } else if (!box.querySelector("iframe")) {
         const ig = v.source === "instagram";
         box.querySelector(".caption").insertAdjacentHTML("beforebegin",
           `<iframe src="${esc(embedUrl(v))}" ${ig ? 'class="ig" scrolling="no"' : ""} allow="autoplay; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen title="Video"></iframe>`);
@@ -206,6 +223,7 @@ function onSlideVisible(entries) {
       }
     } else {
       box.querySelector("iframe")?.remove();
+      box.querySelector("video.vplay")?.remove();
       igResize.unobserve(box);
     }
   }
@@ -595,8 +613,8 @@ function cardHtml(v) {
   const t = thumb(v);
   const minPrice = Math.min(...v.products.map((p) => p.price ?? Infinity));
   return `<a class="card" href="/v/${v.id}" data-link>
-    ${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : `<div class="ph">${I.instagram}</div>`}
-    <span class="from">${v.source === "youtube" ? "Shorts" : "Reels"}</span>
+    ${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "vthumb") : `<div class="ph">${I.instagram}</div>`}
+    <span class="from" translate="no">${SOURCE_LABEL[v.source] || ""}</span>
     <span class="tag">🛍 ${v.products.length}</span>
     <div class="shade">
       ${v.shop ? `<div class="card-shop">${esc(v.shop.name)}</div>` : ""}
