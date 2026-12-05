@@ -1505,3 +1505,25 @@ a.pchip, .pchip.add { cursor: pointer; }
 .vup-info .vwarn { color: #f59e0b; }
 .vup-info .vwarn:empty { display: none; }
 .vdrop[hidden], .vup[hidden], #fileBox[hidden], #linkBox[hidden], #pubSec[hidden], .card-wrap .rbtn[hidden], .rbtn[hidden] { display: none; }
+
+/* ---------- admin panel (separate workspace) */
+.adm-mark { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
+.adm-mark svg { width: 20px; height: 20px; }
+body.admin-mode .top-btn.create { display: none; }
+.sys-sec { margin-bottom: 26px; }
+.sys-sec h2 { font-size: 18px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sys-h3 { font-size: 15px; margin: 18px 0 10px; }
+.sys-mode { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.sys-mode small { color: var(--muted); }
+.sys-list { display: grid; gap: 8px; }
+.sys-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sys-row > div { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sys-row small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.sys-row em { font-style: normal; font-size: 13px; font-weight: 600; }
+.sys-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; flex: none; }
+.sys-row.ok .sys-dot { background: rgba(34, 197, 94, .15); color: #22c55e; }
+.sys-row.ok em { color: #22c55e; }
+.sys-row.no .sys-dot { background: rgba(239, 68, 68, .15); color: var(--danger); }
+.sys-row.no em { color: var(--danger); }
+.sys-err { color: var(--danger); max-width: 360px; }
+@media (max-width: 1280px) { .adm-switch .adm-mark { width: 32px; height: 32px; } }

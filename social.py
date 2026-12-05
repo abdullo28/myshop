@@ -589,3 +589,32 @@ def default_caption(v):
 
 
 start_worker()
+
+
+# ================================================================ admin: what is set up on the server
+@route("GET", r"/api/admin/system", role="admin")
+def admin_system(req):
+    """which keys / options are set (never the values themselves) + cross-posting activity"""
+    counts = {r["status"]: r["n"] for r in req.c.execute("SELECT status, COUNT(*) n FROM social_posts GROUP BY status")}
+    errors = [{"id": r["id"], "network": r["network"], "error": r["error"], "shop": r["name"], "videoId": r["video_id"],
+               "updatedAt": r["updated_at"]}
+              for r in req.c.execute("""SELECT p.*, s.name FROM social_posts p JOIN shops s ON s.id=p.shop_id
+                                        WHERE p.status='error' ORDER BY p.updated_at DESC LIMIT 20""")]
+    connected = {r["network"]: r["n"] for r in req.c.execute("SELECT network, COUNT(*) n FROM social_accounts GROUP BY network")}
+    return {
+        "checks": [
+            {"key": "PUBLIC_URL", "ok": PUBLIC_URL.startswith("https://"), "value": PUBLIC_URL,
+             "hint": "Saytning HTTPS manzili. YouTube, Instagram va Facebook ulanishlari uchun shart"},
+            {"key": "COOKIE_SECURE", "ok": auth.COOKIE_SECURE, "hint": "HTTPS da 1 qilib qo'ying"},
+            {"key": "TELEGRAM_BOT_TOKEN", "ok": bool(auth.TELEGRAM_BOT_TOKEN), "hint": "Telegram bilan kirish, xabarnomalar, kanalga joylash"},
+            {"key": "GOOGLE_CLIENT_ID", "ok": bool(auth.GOOGLE_CLIENT_ID), "hint": "Gmail bilan kirish"},
+            {"key": "YOUTUBE_CLIENT_ID / SECRET", "ok": bool(YT_CLIENT_ID and YT_CLIENT_SECRET), "hint": "YouTube Shorts'ga joylash"},
+            {"key": "META_APP_ID / SECRET", "ok": bool(META_APP_ID and META_APP_SECRET), "hint": "Instagram Reels va Facebook Reels'ga joylash"},
+            {"key": "ffmpeg", "ok": bool(api.FFMPEG), "hint": "Videolarni MP4 ga o'girish. Bo'lmasa faqat MP4 / MOV qabul qilinadi"},
+        ],
+        "mode": "checkout" if api.CHECKOUT else "classifieds",
+        "maxVideoMb": api.MAX_VIDEO_BYTES // 1024 // 1024,
+        "networks": {n: {"name": NAMES[n], "configured": configured(n), "shops": connected.get(n, 0)} for n in NETWORKS},
+        "posts": {k: counts.get(k, 0) for k in ("queued", "running", "done", "error")},
+        "errors": errors,
+    }

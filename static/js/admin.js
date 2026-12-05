@@ -1,22 +1,53 @@
 "use strict";
 /* admin panel */
 
-const ADMIN_TABS = [
-  ["", "Statistika", "chart"], ["users", "Foydalanuvchilar", "users"], ["shops", "Do'konlar", "store"],
-  ["orders", "Buyurtmalar", "orders"], ["videos", "Videolar", "feed"], ["reports", "Shikoyatlar", "shield", "reports"],
-];
+const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
+  videos: "Videolar", reports: "Shikoyatlar", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
-  const tab = m[1] || "";
-  app.innerHTML = `<div class="page cabinet">
-    <div class="cab-head"><div class="cab-shop">${avatarHtml("A", "", "avatar")}<div><b>Admin panel</b><small>myshop.uz boshqaruvi</small></div></div></div>
-    <nav class="ptabs">${ADMIN_TABS.map(([t, l, ic, badge]) => `<a href="/admin${t ? "/" + t : ""}" data-link class="${t === tab ? "active" : ""}">${icon(ic, 18)} ${l}${badge ? `<b class="tab-badge" data-badge="${badge}" hidden></b>` : ""}</a>`).join("")}</nav>
+  const tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
+  app.innerHTML = `<div class="page cabinet seller admin">
+    <nav class="ptabs mtabs">${adminNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
+    <div class="sp-head"><h1>${ADMIN_TITLES[tab]}</h1><div class="sp-acts" id="admActs"></div></div>
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
-  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos, reports: adminReports }[tab] || adminStats;
+  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos,
+    reports: adminReports, system: adminSystem }[tab];
   paintUnread();
   fn($("#admBody")).catch((err) => { $("#admBody").innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
 }, { auth: true, role: "admin" });
+
+/* what is set up on the server: API keys (yes / no only), mode, cross-posting activity */
+async function adminSystem(box) {
+  const d = await api("/api/admin/system");
+  const st = { queued: "navbatda", running: "yuklanmoqda…", done: "joylandi", error: "xato" };
+  box.innerHTML = `
+    <section class="sys-sec">
+      <h2>Rejim</h2>
+      <div class="sys-mode"><b>${d.mode === "classifieds" ? "E'lonlar doskasi" : "Marketpleys (savat va buyurtma)"}</b>
+        <small>${d.mode === "classifieds" ? "Xaridor sotuvchi bilan chat yoki telefon orqali kelishadi. Yoqish uchun: MYSHOP_CHECKOUT=1" : "MYSHOP_CHECKOUT=1"}</small></div>
+    </section>
+    <section class="sys-sec">
+      <h2>Sozlamalar <span class="hint">muhit o'zgaruvchilari · batafsil README.md da</span></h2>
+      <div class="sys-list">${d.checks.map((c) => `<div class="sys-row ${c.ok ? "ok" : "no"}">
+        <span class="sys-dot">${c.ok ? "✓" : "✕"}</span>
+        <div><b translate="no">${esc(c.key)}</b><small>${esc(c.hint)}</small>${c.value ? `<small translate="no">${esc(c.value)}</small>` : ""}</div>
+        <em>${c.ok ? "Sozlangan" : "Sozlanmagan"}</em></div>`).join("")}</div>
+    </section>
+    <section class="sys-sec">
+      <h2>Ijtimoiy tarmoqlarga joylash <span class="hint">video ${d.maxVideoMb} MB gacha</span></h2>
+      <div class="stats">
+        ${Object.entries(d.networks).map(([k, n]) => `<div class="stat"><small translate="no">${esc(n.name)}</small><b>${n.shops}</b>
+          <em>${n.configured ? "ulangan do'konlar" : "kalit kiritilmagan"}</em></div>`).join("")}
+        ${Object.entries(d.posts).map(([k, n]) => `<div class="stat ${k === "error" && n ? "accent" : ""}"><small>Postlar: ${st[k]}</small><b>${n}</b></div>`).join("")}
+      </div>
+      ${d.errors.length ? `<h3 class="sys-h3">So'nggi xatolar</h3><div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th>Vaqt</th><th>Do'kon</th><th>Tarmoq</th><th>Video</th><th>Xato</th></tr></thead>
+        <tbody>${d.errors.map((e) => `<tr><td>${fmtDate(e.updatedAt)}</td><td translate="no">${esc(e.shop)}</td>
+          <td translate="no">${esc(d.networks[e.network]?.name || e.network)}</td><td><a href="/v/${e.videoId}" data-link>#${e.videoId}</a></td>
+          <td class="sys-err">${esc(e.error)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </section>`;
+}
 
 async function adminStats(box) {
   const s = await api("/api/admin/stats");
@@ -26,10 +57,10 @@ async function adminStats(box) {
     <a class="stat" href="/admin/shops" data-link><small>Do'konlar</small><b>${s.shops}</b></a>
     <div class="stat"><small>Mahsulotlar</small><b>${s.items}</b></div>
     <a class="stat" href="/admin/videos" data-link><small>Videolar</small><b>${s.videos}</b></a>
-    <a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
-    <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>
+    ${classifieds() ? "" : `<a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
+    <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>`}
     <a class="stat ${s.reportsNew ? "accent" : ""}" href="/admin/reports" data-link><small>Yangi shikoyatlar</small><b>${s.reportsNew}</b></a>
-    <div class="stat"><small>Aylanma (yetkazilgan)</small><b>${fmtPrice(s.revenue)}</b></div>
+    ${classifieds() ? "" : `<div class="stat"><small>Aylanma (yetkazilgan)</small><b>${fmtPrice(s.revenue)}</b></div>`}
     <div class="stat"><small>Administratorlar</small><b>${s.admins}</b></div>
     <div class="stat"><small>Bloklangan</small><b>${s.blocked}</b></div>
   </div>`;

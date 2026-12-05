@@ -426,6 +426,18 @@ const SELLER_NAV = [
 
 const sellerNav = () => SELLER_NAV.filter((n) => !n.when || n.when());
 
+/* admin panel: a separate workspace with its own menu (like the seller cabinet) */
+const ADMIN_NAV = [
+  { path: "/admin", label: "Statistika", icon: "chart" },
+  { path: "/admin/users", label: "Foydalanuvchilar", icon: "users" },
+  { path: "/admin/shops", label: "Do'konlar", icon: "store" },
+  { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() },
+  { path: "/admin/videos", label: "Videolar", icon: "feed" },
+  { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
+  { path: "/admin/system", label: "Tizim", icon: "gear" },
+];
+const adminNav = () => ADMIN_NAV.filter((n) => !n.when || n.when());
+
 function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
@@ -443,8 +455,18 @@ function renderChrome() {
   const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
   const cab = cabinetLinks();
   const sellerMode = !!(state.me?.shop && /^\/seller(\/|$)/.test(path));
-  document.body.classList.toggle("seller-mode", sellerMode);
-  if (sellerMode) {
+  const adminMode = state.me?.role === "admin" && /^\/admin(\/|$)/.test(path);
+  document.body.classList.toggle("seller-mode", sellerMode || adminMode);   // the same cabinet layout
+  document.body.classList.toggle("admin-mode", adminMode);
+  if (adminMode) {
+    const on = (p) => path === p || (p !== "/admin" && path.startsWith(p + "/"));
+    const al = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
+    $("#nav").innerHTML = `<a class="shop-switch adm-switch" href="/admin" data-link title="Admin panel">
+        <span class="adm-mark">${I.shield}</span>
+        <span class="ss-t"><b>Admin panel</b><small>myshop.uz boshqaruvi</small></span></a>`
+      + adminNav().map(al).join("")
+      + `<div class="nav-sep"></div>` + al({ path: "/", label: "Saytga qaytish", icon: "feed" });
+  } else if (sellerMode) {
     const sh = state.me.shop;
     const on = (p) => path === p || (p !== "/seller" && path.startsWith(p + "/"));
     const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
