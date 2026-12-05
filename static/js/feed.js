@@ -212,7 +212,7 @@ function renderTab() {
 function productHtml(p) {
   const shop = p.shop || shopFromUrl(p.url) || KIND_NAME[p.kind];
   const internal = p.kind === "myshop";
-  const linkAttrs = internal ? `href="${esc(p.url)}" data-link` : `href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow"`;
+  const linkAttrs = internal ? `href="${esc(p.url)}" data-link data-act="quick-view" data-item="${p.itemId}"` : `href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow"`;
   const img = p.image
     ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('kind-${p.kind}');this.outerHTML=I['${p.kind}']">`
     : I[p.kind];
@@ -256,6 +256,69 @@ function closeSheet() {
   $(".scrim")?.remove();
 }
 
+/* ---------- product quick view: slides over the info panel, the video keeps playing */
+async function quickView(itemId) {
+  const info = $("#info");
+  if (!info) return navigate("/p/" + itemId);
+  let it;
+  try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
+  closeQuickView();
+  const imgs = it.images.length ? it.images : [""];
+  const sh = it.shop;
+  const desc = L(it.description, it.descriptionRu);
+  const off = it.oldPrice ? Math.round((1 - it.price / it.oldPrice) * 100) : 0;
+  const qv = document.createElement("div");
+  qv.className = "qv";
+  qv.id = "qv";
+  qv.innerHTML = `
+    <button type="button" class="qv-x" data-qv-close aria-label="Yopish">${I.close}</button>
+    <div class="qv-scroll">
+      <div class="qv-gal">
+        <div class="qv-track">${imgs.map((u) => u
+          ? `<div class="qv-slide"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"></div>`
+          : `<div class="qv-slide noimg">${I.image}</div>`).join("")}</div>
+        ${off > 0 && !it.options.length ? `<span class="off">−${off}%</span>` : ""}
+        ${imgs.length > 1 ? `<div class="qv-dots">${imgs.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}
+      </div>
+      <div class="qv-body">
+        <div class="qv-price" data-price></div>
+        ${imgs.length > 1 ? `<div class="qv-thumbs">${imgs.map((u, i) => `<button type="button" class="${i ? "" : "on"}" data-to="${i}"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}
+        <h3 class="qv-title">${esc(itemTitle(it))}</h3>
+        <small class="stock" data-stock></small>
+        ${vOptsHtml(it)}
+        <a class="qv-shop" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo)}<div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)}</small></div></a>
+        ${desc ? `<div class="qv-desc"><h4>Tavsif</h4><p>${esc(desc)}</p></div>` : ""}
+        <a class="qv-more" href="/p/${it.id}" data-link>Mahsulot sahifasini ochish ›</a>
+      </div>
+    </div>
+    <div class="qv-foot">${it.stock > 0 ? buyRowHtml() : `<button class="btn wide" disabled>Hozircha tugagan</button>`}</div>`;
+  info.appendChild(qv);
+  void qv.offsetWidth; // start the slide-in transition
+  qv.classList.add("show");
+
+  const track = qv.querySelector(".qv-track");
+  const go = (i) => track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" });
+  track.addEventListener("scroll", () => {
+    const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+    qv.querySelectorAll(".qv-dots i").forEach((d, j) => d.classList.toggle("on", j === i));
+    qv.querySelectorAll(".qv-thumbs button").forEach((b, j) => b.classList.toggle("on", j === i));
+  }, { passive: true });
+  qv.addEventListener("click", (e) => {
+    if (e.target.closest("[data-qv-close]")) return closeQuickView();
+    const t = e.target.closest("[data-to]");
+    if (t) go(Number(t.dataset.to));
+  });
+  bindBuyBox(qv, it, closeQuickView);
+}
+function closeQuickView() {
+  const qv = $("#qv");
+  if (!qv) return;
+  qv.id = "";
+  qv.classList.remove("show");
+  setTimeout(() => qv.remove(), 250);
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#qv") && !$("dialog[open]")) closeQuickView(); });
+
 /* ---------- interactions (delegated on #app; other pages reuse some actions) */
 app.addEventListener("click", async (e) => {
   const tabBtn = e.target.closest(".info .tabs button");
@@ -271,6 +334,13 @@ app.addEventListener("click", async (e) => {
     const title = card?.querySelector(".ptitle, .ititle")?.textContent.trim();
     const image = card?.querySelector("img")?.getAttribute("src");
     cartAdd(Number(el.dataset.item), 1, false, null, title ? { title, image } : null);
+    return;
+  }
+  if (act === "quick-view") {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // let the browser open the page in a new tab
+    e.preventDefault();
+    e.stopPropagation(); // keep the router from navigating away from the feed
+    quickView(Number(el.dataset.item));
     return;
   }
   if (act === "pick-variant") { e.preventDefault(); variantSheet(Number(el.dataset.item)); return; }

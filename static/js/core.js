@@ -174,47 +174,51 @@ function variantLabel(item, v) {
   }).join(", ");
 }
 
-/* pop-up variant picker (feed, cards): choose colour / size and add to cart without leaving the page */
-async function variantSheet(itemId) {
-  let it;
-  try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
-  if (!it.options.length) return cartAdd(it.id, 1, false, null, { title: itemTitle(it), image: it.images[0] });
+/* ---------- buy box: variant picker + qty + "Savatga", shared by the pop-up sheet and the feed quick view */
+function vOptsHtml(it) {
+  if (!it.options.length) return "";
+  return `<div class="vopts">${it.options.map((o, i) => `<div class="vopt" data-i="${i}">
+      <div class="vopt-h">${esc(L(o.name.uz, o.name.ru))}: <b data-selname></b></div>
+      <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
+    </div>`).join("")}</div>`;
+}
+const buyRowHtml = () => `<div class="vs-foot">
+    <div class="qty"><button type="button" data-q="-1">−</button><input data-qty value="1" inputmode="numeric"><button type="button" data-q="1">+</button></div>
+    <button type="button" class="btn btn-primary" data-add>${icon("cartPlus", 20)} Savatga</button>
+  </div>`;
+/** wires [data-price] [data-stock] .vopt [data-qty] [data-add] inside root; onAdded() runs after the cart add */
+function bindBuyBox(root, it, onAdded) {
+  const $r = (s) => root.querySelector(s);
+  const hasV = it.options.length > 0;
   const vars = it.variants || [];
   const sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : null));
-  const d = modal(`<div class="vsheet">
-    <div class="vs-head">
-      <div class="vs-img">${it.images[0] ? `<img id="vsImg" src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : icon("image", 28)}</div>
-      <div class="vs-t"><b>${esc(itemTitle(it))}</b><div class="vs-price" id="vsPrice"></div><small class="stock" id="vsStock"></small></div>
-    </div>
-    <div class="vopts">${it.options.map((o, i) => `<div class="vopt" data-i="${i}">
-        <div class="vopt-h">${esc(L(o.name.uz, o.name.ru))}: <b data-selname></b></div>
-        <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
-      </div>`).join("")}</div>
-    <div class="vs-foot">
-      <div class="qty"><button type="button" data-q="-1">−</button><input id="vsQty" value="1" inputmode="numeric"><button type="button" data-q="1">+</button></div>
-      <button type="button" class="btn btn-primary" id="vsAdd">${icon("cartPlus", 20)} Savatga</button>
-    </div>
-  </div>`, { sheet: true });
-  const $d = (s) => d.querySelector(s);
-  const current = () => (sel.every(Boolean) ? vars.find((v) => v.values.every((x, i) => x === sel[i])) : null);
+  const current = () => (hasV && sel.every(Boolean) ? vars.find((v) => v.values.every((x, i) => x === sel[i])) : null);
   const canBuy = (v) => v && v.active && v.stock > 0;
-  const qty = $d("#vsQty");
+  const qty = $r("[data-qty]");
   const maxQty = () => Math.max(1, current()?.stock ?? it.stock);
-  const clamp = () => { qty.value = Math.max(1, Math.min(maxQty(), parseInt(String(qty.value).replace(/\D/g, "")) || 1)); };
+  const clamp = () => { if (qty) qty.value = Math.max(1, Math.min(maxQty(), parseInt(String(qty.value).replace(/\D/g, "")) || 1)); };
   const update = () => {
     const v = current();
-    const live = vars.filter((x) => x.active);
-    if (v) $d("#vsPrice").innerHTML = `${fmtPrice(v.price)}${v.oldPrice ? `<s>${fmtPrice(v.oldPrice)}</s>` : ""}`;
-    else {
-      const ps = live.map((x) => x.price);
-      const lo = ps.length ? Math.min(...ps) : it.price, hi = ps.length ? Math.max(...ps) : it.price;
-      $d("#vsPrice").textContent = lo === hi ? fmtPrice(lo) : `dan ${fmtPrice(lo)}`;
+    const price = $r("[data-price]");
+    if (price) {
+      const live = vars.filter((x) => x.active).map((x) => x.price);
+      if (v || !hasV) {
+        const p = v || it;
+        price.innerHTML = `${fmtPrice(p.price)}${p.oldPrice ? `<s>${fmtPrice(p.oldPrice)}</s>` : ""}`;
+      } else {
+        const lo = live.length ? Math.min(...live) : it.price, hi = live.length ? Math.max(...live) : it.price;
+        price.textContent = lo === hi ? fmtPrice(lo) : `dan ${fmtPrice(lo)}`;
+      }
     }
-    const st = $d("#vsStock");
-    st.className = "stock " + (!v ? "muted" : canBuy(v) ? "in" : "out");
-    st.textContent = !v ? "Variantni tanlang" : canBuy(v) ? `Sotuvda: ${v.stock} dona` : "Bu variant tugagan";
-    if (canBuy(v)) st.insertAdjacentHTML("beforeend", ` <span class="muted">· SKU ${esc(v.sku)}</span>`);
-    d.querySelectorAll(".vopt").forEach((box) => {
+    const st = $r("[data-stock]");
+    if (st) {
+      const n = v ? (v.active ? v.stock : 0) : it.stock;
+      st.className = "stock " + (hasV && !v ? "muted" : n > 0 ? "in" : "out");
+      st.textContent = hasV && !v ? (it.stock > 0 ? "Variantni tanlang" : "Hozircha tugagan")
+        : n > 0 ? `Sotuvda: ${n} dona` : (hasV ? "Bu variant tugagan" : "Hozircha tugagan");
+      if (v && canBuy(v)) st.insertAdjacentHTML("beforeend", ` <span class="muted">· SKU ${esc(v.sku)}</span>`);
+    }
+    root.querySelectorAll(".vopt").forEach((box) => {
       const i = Number(box.dataset.i);
       const o = it.options[i];
       box.querySelector("[data-selname]").textContent = sel[i] ? L(sel[i], o.values.find((x) => x.uz === sel[i])?.ru) : "";
@@ -225,10 +229,11 @@ async function variantSheet(itemId) {
         b.classList.toggle("na", !ok);
       });
     });
-    $d("#vsAdd").disabled = !!v && !canBuy(v);
+    const add = $r("[data-add]");
+    if (add) add.disabled = it.stock <= 0 || (!!v && !canBuy(v));
     clamp();
   };
-  d.addEventListener("click", (e) => {
+  root.addEventListener("click", (e) => {
     const b = e.target.closest(".vval");
     if (b) {
       const i = Number(b.closest(".vopt").dataset.i);
@@ -236,19 +241,38 @@ async function variantSheet(itemId) {
       return update();
     }
     const q = e.target.closest("[data-q]");
-    if (q) { qty.value = (parseInt(qty.value) || 1) + Number(q.dataset.q); clamp(); }
-  });
-  qty.addEventListener("change", clamp);
-  $d("#vsAdd").addEventListener("click", () => {
-    const missing = it.options.filter((o, i) => !sel[i]).map((o) => L(o.name.uz, o.name.ru));
-    if (missing.length) return toast(`Tanlang: ${missing.join(", ")}`);
-    const v = current();
-    if (!canBuy(v)) return toast("Bu variant tugagan");
+    if (q && qty) { qty.value = (parseInt(qty.value) || 1) + Number(q.dataset.q); clamp(); return; }
+    if (!e.target.closest("[data-add]")) return;
+    let v = null;
+    if (hasV) {
+      const missing = it.options.filter((o, i) => !sel[i]).map((o) => L(o.name.uz, o.name.ru));
+      if (missing.length) return toast(`Tanlang: ${missing.join(", ")}`);
+      v = current();
+      if (!canBuy(v)) return toast("Bu variant tugagan");
+    } else if (it.stock <= 0) return toast("Hozircha tugagan");
     clamp();
-    d.close();
-    cartAdd(it.id, Number(qty.value), false, v.id, { title: itemTitle(it), image: it.images[0], variant: variantLabel(it, v) });
+    onAdded?.();
+    cartAdd(it.id, Number(qty?.value || 1), false, v?.id ?? null,
+      { title: itemTitle(it), image: it.images[0], variant: v ? variantLabel(it, v) : "" });
   });
+  qty?.addEventListener("change", clamp);
   update();
+}
+
+/* pop-up variant picker (feed, cards): choose colour / size and add to cart without leaving the page */
+async function variantSheet(itemId) {
+  let it;
+  try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
+  if (!it.options.length) return cartAdd(it.id, 1, false, null, { title: itemTitle(it), image: it.images[0] });
+  const d = modal(`<div class="vsheet">
+    <div class="vs-head">
+      <div class="vs-img">${it.images[0] ? `<img src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : icon("image", 28)}</div>
+      <div class="vs-t"><b>${esc(itemTitle(it))}</b><div class="vs-price" data-price></div><small class="stock" data-stock></small></div>
+    </div>
+    ${vOptsHtml(it)}
+    ${buyRowHtml()}
+  </div>`, { sheet: true });
+  bindBuyBox(d, it, () => d.close());
 }
 
 /* ================================================================ cart */

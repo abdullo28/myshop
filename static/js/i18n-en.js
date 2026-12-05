@@ -85,6 +85,7 @@ const EN = {
   "Tugagan": "Out of stock",
   "Savatga qo'shish": "Add to cart",
   "Savatga qo'shildi": "Added to cart",
+  "Mahsulot sahifasini ochish ›": "Open product page ›",
   "Savatga o'tish": "Go to cart",
   "Do'konda ochish": "Open in store",
   "Saqlanganlardan olib tashlandi": "Removed from saved",

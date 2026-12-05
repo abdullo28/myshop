@@ -104,6 +104,7 @@ const RU = {
   "Tugagan": "Закончился",
   "Savatga qo'shish": "В корзину",
   "Savatga qo'shildi": "Добавлено в корзину",
+  "Mahsulot sahifasini ochish ›": "Открыть страницу товара ›",
   "Savatga o'tish": "Перейти в корзину",
   "Do'konda ochish": "Открыть в магазине",
   "Saqlanganlardan olib tashlandi": "Удалено из сохранённых",
