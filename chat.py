@@ -21,6 +21,8 @@ from web import fail, money, route, s, to_int
 
 MAX_TEXT = 2000
 MAX_VOICE = 300  # seconds
+EDIT_WINDOW = 48 * 3600  # a text message can be edited for 48 hours
+UNDELETABLE = ("order", "status")  # order cards and system lines stay in the history
 SIDES = ("user", "shop")
 
 SCHEMA = """
@@ -54,6 +56,10 @@ def init():
     c = db.connect()
     try:
         c.executescript(SCHEMA)
+        db._add_column(c, "messages", "edited", "INTEGER NOT NULL DEFAULT 0")
+        db._add_column(c, "messages", "deleted", "INTEGER NOT NULL DEFAULT 0")
+        db._add_column(c, "messages", "updated_at", "INTEGER NOT NULL DEFAULT 0")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_messages_upd ON messages(conv_id, updated_at)")
         c.commit()
     finally:
         c.close()
@@ -170,8 +176,12 @@ def message_json(c, m, side, orders):
         data["order"] = orders[oid]
     if m["kind"] == "status":
         data["label"] = db.EVENT_LABELS.get(data.get("status"), data.get("status", ""))
+    mine = m["sender"] == side
     return {"id": m["id"], "sender": m["sender"], "kind": m["kind"], "text": m["text"], "data": data,
-            "mine": m["sender"] == side, "createdAt": m["created_at"]}
+            "mine": mine, "createdAt": m["created_at"], "edited": bool(m["edited"]),
+            "canEdit": mine and m["kind"] == "text" and api.now() - m["created_at"] < EDIT_WINDOW,
+            "canDelete": mine and m["kind"] not in UNDELETABLE
+                         and not (m["kind"] == "receipt" and data.get("status") != "pending")}
 
 
 def peer_json(c, conv, side):
@@ -232,14 +242,20 @@ def get_chat(req, cid):
     conv, side = access(req, cid)
     after = to_int(req.q("after"))
     if after:
-        rows = req.c.execute("SELECT * FROM messages WHERE conv_id=? AND id>? ORDER BY id", (conv["id"], after)).fetchall()
+        rows = req.c.execute("SELECT * FROM messages WHERE conv_id=? AND id>? AND deleted=0 ORDER BY id",
+                             (conv["id"], after)).fetchall()
     else:
-        rows = req.c.execute("SELECT * FROM (SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 300) "
+        rows = req.c.execute("SELECT * FROM (SELECT * FROM messages WHERE conv_id=? AND deleted=0 ORDER BY id DESC LIMIT 300) "
                              "ORDER BY id", (conv["id"],)).fetchall()
     if conv[f"{side}_unread"]:
         req.c.execute(f"UPDATE conversations SET {side}_unread=0 WHERE id=?", (conv["id"],))
     orders = {}
-    out = {"messages": [message_json(req.c, m, side, orders) for m in rows]}
+    out = {"messages": [message_json(req.c, m, side, orders) for m in rows], "now": api.now()}
+    since = to_int(req.q("since"))
+    if since:
+        out["changes"] = [{"id": m["id"], "deleted": bool(m["deleted"]), "text": m["text"], "edited": bool(m["edited"])}
+                          for m in req.c.execute("SELECT id, deleted, text, edited FROM messages "
+                                                 "WHERE conv_id=? AND updated_at>=? AND id<=?", (conv["id"], since, after))]
     if req.q("full") or not after:
         out["chat"] = {"id": conv["id"], "side": side, "peer": peer_json(req.c, conv, side), "shopId": conv["shop_id"]}
     # order cards / receipts change state: give their fresh versions to an open chat
@@ -318,6 +334,52 @@ def send(req, cid):
     mid = add_message(req.c, conv, side, kind, text, data)
     m = req.c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
     return 201, message_json(req.c, m, side, {})
+
+
+def own_message(req, cid, mid):
+    conv, side = access(req, cid)
+    m = req.c.execute("SELECT * FROM messages WHERE id=? AND conv_id=? AND deleted=0", (int(mid), conv["id"])).fetchone()
+    if not m:
+        fail("Xabar topilmadi", 404)
+    if m["sender"] != side:
+        fail("Faqat o'z xabaringizni o'zgartira olasiz", 403)
+    return conv, side, m
+
+
+def refresh_last(c, conv):
+    """after an edit / deletion: the chat list shows the newest message that is still there"""
+    last = c.execute("SELECT * FROM messages WHERE conv_id=? AND deleted=0 ORDER BY id DESC LIMIT 1", (conv["id"],)).fetchone()
+    text = preview(last["kind"], last["text"], json.loads(last["data"] or "{}"))[:200] if last else ""
+    c.execute("UPDATE conversations SET last_text=? WHERE id=?", (text, conv["id"]))
+
+
+@route("PUT", r"/api/chats/(\d+)/messages/(\d+)", role="user")
+def edit_message(req, cid, mid):
+    conv, side, m = own_message(req, cid, mid)
+    if m["kind"] != "text":
+        fail("Faqat matnli xabarni tahrirlash mumkin")
+    if api.now() - m["created_at"] >= EDIT_WINDOW:
+        fail("Xabarni faqat 48 soat ichida tahrirlash mumkin")
+    text = s(req.body.get("text"), MAX_TEXT)
+    if not text:
+        fail("Xabar bo'sh")
+    if text != m["text"]:
+        req.c.execute("UPDATE messages SET text=?, edited=1, updated_at=? WHERE id=?", (text, api.now(), m["id"]))
+        refresh_last(req.c, conv)
+    return message_json(req.c, req.c.execute("SELECT * FROM messages WHERE id=?", (m["id"],)).fetchone(), side, {})
+
+
+@route("DELETE", r"/api/chats/(\d+)/messages/(\d+)", role="user")
+def delete_message(req, cid, mid):
+    """deleted for both sides; the contents are wiped, only a tombstone row stays for syncing open chats"""
+    conv, side, m = own_message(req, cid, mid)
+    if m["kind"] in UNDELETABLE:
+        fail("Buyurtma kartochkasini o'chirib bo'lmaydi")
+    if m["kind"] == "receipt" and json.loads(m["data"] or "{}").get("status") != "pending":
+        fail("Ko'rib chiqilgan to'lov chekini o'chirib bo'lmaydi")
+    req.c.execute("UPDATE messages SET deleted=1, text='', data='{}', updated_at=? WHERE id=?", (api.now(), m["id"]))
+    refresh_last(req.c, conv)
+    return {"ok": True}
 
 
 @route("POST", r"/api/chats/(\d+)/messages/(\d+)/(accept|reject)", role="user")

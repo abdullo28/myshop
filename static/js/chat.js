@@ -145,6 +145,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   try { r = await api(`/api/chats/${cid}`); } catch (err) { el.innerHTML = `<div class="chat-empty"><p>${esc(err.message)}</p></div>`; return; }
   const chat = r.chat, side = chat.side;
   let msgs = r.messages;
+  let since = r.now;   // server clock: edits / deletions after this moment come with the next poll
   const lastId = () => (msgs.length ? msgs[msgs.length - 1].id : 0);
   const peer = chat.peer;
   el.innerHTML = `
@@ -156,6 +157,11 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
     </header>
     <div class="chat-msgs" id="msgs"></div>
+    <div class="cc-edit" id="ccEdit" hidden>
+      <span class="cce-ic">${icon("edit", 18)}</span>
+      <div class="cce-t"><b>Tahrirlash</b><small id="ccEditTxt" translate="no"></small></div>
+      <button type="button" class="cc-ic" id="ccEditX" aria-label="Bekor qilish" title="Bekor qilish">${icon("close", 20)}</button>
+    </div>
     <form class="chat-compose" id="compose" autocomplete="off">
       <div class="cc-attach">
         <button type="button" class="cc-ic" id="ccPlus" aria-label="Biriktirish" title="Biriktirish">${CLIP_IC}</button>
@@ -217,10 +223,18 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   let sig = "";
   const poll = async () => {
     if (document.hidden || !box.isConnected) return;
-    const x = await api(`/api/chats/${cid}?after=${lastId()}`).catch(() => null);
+    const x = await api(`/api/chats/${cid}?after=${lastId()}&since=${since}`).catch(() => null);
     if (!x || !box.isConnected) return;
+    if (x.now) since = x.now;
+    let edited = false;
+    (x.changes || []).forEach((ch) => {
+      const i = msgs.findIndex((m) => m.id === ch.id);
+      if (i < 0) return;
+      if (ch.deleted) { msgs.splice(i, 1); edited = true; if (editing?.id === ch.id) stopEdit(); }
+      else if (msgs[i].text !== ch.text || msgs[i].edited !== ch.edited) { msgs[i].text = ch.text; msgs[i].edited = ch.edited; edited = true; }
+    });
     const s2 = JSON.stringify([x.orders, x.receipts]);
-    const changed = x.messages.length || (sig && s2 !== sig);
+    const changed = x.messages.length || edited || (sig && s2 !== sig);
     sig = s2;
     if (!changed) return;
     const stick = nearBottom();
@@ -243,10 +257,45 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#compose", el).requestSubmit(); }
   });
+  /* editing one of my text messages */
+  let editing = null;
+  const editBar = $("#ccEdit", el);
+  const startEdit = (m) => {
+    editing = m;
+    editBar.hidden = false;
+    $("#ccEditTxt", el).textContent = m.text;
+    ta.value = m.text;
+    grow();
+    syncBtns();
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+  const stopEdit = () => {
+    if (!editing) return;
+    editing = null;
+    editBar.hidden = true;
+    ta.value = "";
+    grow();
+    syncBtns();
+  };
+  $("#ccEditX", el).addEventListener("click", stopEdit);
+  ta.addEventListener("keydown", (e) => { if (e.key === "Escape" && editing) { e.preventDefault(); stopEdit(); } });
   $("#compose", el).addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
+    if (editing) {
+      const m = editing;
+      if (text === m.text) return stopEdit();
+      try {
+        const u = await api(`/api/chats/${cid}/messages/${m.id}`, { method: "PUT", body: JSON.stringify({ text }) });
+        Object.assign(m, { text: u.text, edited: u.edited });
+        stopEdit();
+        draw(nearBottom());
+        onActivity();
+      } catch (err) { toast(err.message); }
+      return;
+    }
     ta.value = "";
     grow();
     syncBtns();
@@ -318,7 +367,61 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   });
 
   /* message actions */
+  const closePop = () => $$(".cm-pop", el).forEach((p) => p.remove());
+  const openPop = (cm, x, y) => {
+    closePop();
+    const m = msgs.find((q) => q.id === Number(cm.dataset.mid));
+    if (!m) return;
+    const items = [
+      m.canEdit && `<button type="button" data-pop="edit">${icon("edit", 16)} Tahrirlash</button>`,
+      m.kind === "text" && `<button type="button" data-pop="copy">${icon("link", 16)} Nusxalash</button>`,
+      m.canDelete && `<button type="button" data-pop="delete" class="danger">${icon("trash", 16)} O'chirish</button>`,
+    ].filter(Boolean);
+    if (!items.length) return;
+    const pop = document.createElement("div");
+    pop.className = "cm-pop";
+    pop.innerHTML = items.join("");
+    el.appendChild(pop);
+    const r = el.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(x - r.left, r.width - pop.offsetWidth - 8)) + "px";
+    pop.style.top = Math.max(8, Math.min(y - r.top, r.height - pop.offsetHeight - 8)) + "px";
+    pop.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-pop]");
+      if (!b) return;
+      closePop();
+      if (b.dataset.pop === "edit") return startEdit(m);
+      if (b.dataset.pop === "copy") { copyText(m.text); return; }
+      if (!confirm("Xabar o'chirilsinmi? U ikkala tomonda ham o'chadi.")) return;
+      try {
+        await api(`/api/chats/${cid}/messages/${m.id}`, { method: "DELETE" });
+        msgs = msgs.filter((q) => q.id !== m.id);
+        if (editing?.id === m.id) stopEdit();
+        if (voice.mid === m.id) voiceStop();
+        draw(false);
+        onActivity();
+      } catch (err) { toast(err.message); }
+    });
+  };
+  el.addEventListener("click", (e) => { if (!e.target.closest(".cm-pop, [data-mmenu]")) closePop(); });
+  box.addEventListener("scroll", closePop);
+  box.addEventListener("contextmenu", (e) => {
+    const cm = e.target.closest(".cm[data-mid]");
+    if (!cm || e.target.closest("a, img")) return;
+    e.preventDefault();
+    openPop(cm, e.clientX, e.clientY);
+  });
+  let press;
+  box.addEventListener("touchstart", (e) => {
+    const cm = e.target.closest(".cm[data-mid]");
+    if (!cm) return;
+    const t = e.touches[0];
+    press = setTimeout(() => { navigator.vibrate?.(15); openPop(cm, t.clientX, t.clientY); }, 500);
+  }, { passive: true });
+  ["touchend", "touchmove", "touchcancel"].forEach((ev) => box.addEventListener(ev, () => clearTimeout(press), { passive: true }));
+
   box.addEventListener("click", async (e) => {
+    const mm = e.target.closest("[data-mmenu]");
+    if (mm) { const r = mm.getBoundingClientRect(); return openPop(mm.closest(".cm"), r.left - 150, r.bottom + 4); }
     const vp = e.target.closest("[data-vplay]");
     if (vp) return voiceToggle(vp.closest(".vmsg"));
     const vb = e.target.closest(".vbars");
@@ -505,7 +608,8 @@ function msgHtml(m, side) {
     </div>`;
   }
   const cap = m.text && m.kind !== "text" ? `<div class="cm-text" translate="no">${esc(m.text)}</div>` : "";
-  return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}">${body}${cap}<small class="cm-time">${hhmm(m.createdAt)}</small></div>`;
+  const menu = m.canEdit || m.canDelete ? `<button type="button" class="cm-more" data-mmenu aria-label="Amallar" title="Amallar">⌄</button>` : "";
+  return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}" data-mid="${m.id}">${menu}${body}${cap}<small class="cm-time">${m.edited ? "tahrirlangan · " : ""}${hhmm(m.createdAt)}</small></div>`;
 }
 
 /* ---------- attach pickers */
