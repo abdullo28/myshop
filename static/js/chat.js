@@ -158,7 +158,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     <div class="chat-msgs" id="msgs"></div>
     <form class="chat-compose" id="compose" autocomplete="off">
       <div class="cc-attach">
-        <button type="button" class="icon-btn cc-plus" id="ccPlus" aria-label="Biriktirish">+</button>
+        <button type="button" class="cc-ic" id="ccPlus" aria-label="Biriktirish" title="Biriktirish">${CLIP_IC}</button>
         <div class="dd-menu cc-menu" id="ccMenu" hidden>
           <button type="button" data-att="image">${icon("image", 18)} Rasm</button>
           <button type="button" data-att="item">${icon("bag", 18)} Mahsulot</button>
@@ -167,12 +167,16 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
         </div>
       </div>
       <textarea id="ccText" rows="1" maxlength="2000" placeholder="Xabar yozing…"></textarea>
+      <div class="cc-emo-wrap" id="ccEmoWrap">
+        <button type="button" class="cc-ic" id="ccEmo" aria-label="Emoji" title="Emoji">${SMILE_IC}</button>
+        <div class="cc-emo" id="ccEmoBox" hidden>${EMOJI.map((e) => `<button type="button" data-emo="${e}">${e}</button>`).join("")}</div>
+      </div>
       <div class="cc-rec" id="ccRec" hidden>
-        <button type="button" class="icon-btn" id="recDel" aria-label="Bekor qilish" title="Bekor qilish">${icon("trash", 18)}</button>
+        <button type="button" class="cc-ic" id="recDel" aria-label="Bekor qilish" title="Bekor qilish">${icon("trash", 20)}</button>
         <span class="rec-dot"></span><b class="rec-time" id="recTime">0:00</b><span class="rec-hint">Ovoz yozilmoqda…</span>
       </div>
-      <button type="button" class="btn btn-primary cc-send cc-mic" id="ccMic" aria-label="Ovozli xabar" title="Ovozli xabar">${MIC_IC}</button>
-      <button class="btn btn-primary cc-send" id="ccSend" aria-label="Yuborish" hidden>${SEND_IC}</button>
+      <button type="button" class="cc-ic cc-mic" id="ccMic" aria-label="Ovozli xabar" title="Ovozli xabar">${MIC_IC}</button>
+      <button class="cc-ic cc-send" id="ccSend" aria-label="Yuborish" title="Yuborish" hidden>${SEND_IC}</button>
       <input type="file" id="ccImg" accept="image/*" hidden>
     </form>`;
   const box = $("#msgs", el);
@@ -279,6 +283,19 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   sendBtn.addEventListener("click", (e) => { if (recording) { e.preventDefault(); withBusy(sendBtn, sendVoice); } });
   recAutoSend = () => { if (recording) withBusy(sendBtn, sendVoice); };
 
+  const emoBox = $("#ccEmoBox", el);
+  $("#ccEmo", el).addEventListener("click", (e) => { e.stopPropagation(); emoBox.hidden = !emoBox.hidden; });
+  emoBox.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-emo]");
+    if (!b) return;
+    e.stopPropagation();
+    const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s;
+    ta.value = ta.value.slice(0, s) + b.dataset.emo + ta.value.slice(en);
+    ta.selectionStart = ta.selectionEnd = s + b.dataset.emo.length;
+    ta.dispatchEvent(new Event("input"));
+    ta.focus();
+  });
+  el.addEventListener("click", (e) => { if (!e.target.closest("#ccEmoWrap")) emoBox.hidden = true; });
   const menu = $("#ccMenu", el);
   $("#ccPlus", el).addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
   el.addEventListener("click", (e) => { if (!e.target.closest(".cc-attach")) menu.hidden = true; });
@@ -332,7 +349,12 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
 }
 
 /* ---------- voice: recording */
-const MIC_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2a3.5 3.5 0 0 1 3.5 3.5v6a3.5 3.5 0 0 1-7 0v-6A3.5 3.5 0 0 1 12 2zM6 11a1 1 0 0 1 1 1 5 5 0 0 0 10 0 1 1 0 1 1 2 0 7 7 0 0 1-6 6.9V21h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.1A7 7 0 0 1 5 12a1 1 0 0 1 1-1z"/></svg>';
+const CLIP_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m20.5 11.4-8.3 8.3a5.4 5.4 0 0 1-7.7-7.7l8.6-8.6a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
+const SMILE_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M8.2 14.2a4.6 4.6 0 0 0 7.6 0"/><circle cx="9" cy="9.8" r=".6" fill="currentColor"/><circle cx="15" cy="9.8" r=".6" fill="currentColor"/></svg>';
+const EMOJI = ["😀", "😂", "😊", "😍", "🥰", "😘", "😉", "😎", "🤔", "😅", "😢", "😭", "😡", "😱", "🙏", "👍",
+  "👎", "👌", "👏", "🤝", "💪", "❤️", "🔥", "✨", "🎉", "🎁", "💯", "✅", "❌", "⭐", "📦", "🚚",
+  "💳", "💵", "🛍", "👗", "👟", "📱", "⏰", "📍"];
+const MIC_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2a3.5 3.5 0 0 1 3.5 3.5v6a3.5 3.5 0 0 1-7 0v-6A3.5 3.5 0 0 1 12 2zM6 11a1 1 0 0 1 1 1 5 5 0 0 0 10 0 1 1 0 1 1 2 0 7 7 0 0 1-6 6.9V21h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.1A7 7 0 0 1 5 12a1 1 0 0 1 1-1z"/></svg>';
 const PLAY_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.8l-11-6.9A1 1 0 0 0 8 5.1z"/></svg>';
 const PAUSE_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
 const VOICE_MAX = 300;   // seconds, same limit as the server
@@ -432,7 +454,7 @@ function voiceSeek(v, ratio) {
   voicePaint();
 }
 
-const SEND_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3.4 20.4 21 12.9a1 1 0 0 0 0-1.8L3.4 3.6a.8.8 0 0 0-1.1.9L4 11l9 1-9 1-1.7 6.5a.8.8 0 0 0 1.1.9z"/></svg>';
+const SEND_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.4 20.4 21 12.9a1 1 0 0 0 0-1.8L3.4 3.6a.8.8 0 0 0-1.1.9L4 11l9 1-9 1-1.7 6.5a.8.8 0 0 0 1.1.9z"/></svg>';
 const RECEIPT_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 2h12a2 2 0 0 1 2 2v17.3a.7.7 0 0 1-1.1.6L16.5 20l-2.3 1.9a.7.7 0 0 1-.9 0L12 20.4l-1.3 1.5a.7.7 0 0 1-.9 0L7.5 20l-2.4 1.9a.7.7 0 0 1-1.1-.6V4a2 2 0 0 1 2-2zm2 5a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h4a1 1 0 0 0 0-2z"/></svg>';
 const PAY_LABEL = { pending: "Tekshirilmoqda", accepted: "To'lov tasdiqlandi", rejected: "Chek rad etildi" };
 
