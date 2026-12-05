@@ -432,7 +432,7 @@ page(/^\/checkout$/, async () => {
         </section>
         <section class="fsec">
           <h2>Yetkazib berish manzili</h2>
-          <div class="field"><label>Viloyat *</label><select name="region" required><option value="">Tanlang…</option>${cfg.regions.map((r) => `<option ${r === last.region ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div>
+          <div class="field"><label>Viloyat *</label><select name="region" required><option value="">Tanlang…</option>${cfg.regions.map((r) => `<option value="${esc(r)}" ${r === last.region ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div>
           <div class="field"><label>Manzil *</label><textarea name="address" maxlength="300" placeholder="Tuman, ko'cha, uy, xonadon, mo'ljal" required>${esc(last.address || "")}</textarea></div>
         </section>
         <section class="fsec">

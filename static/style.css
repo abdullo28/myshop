@@ -1104,3 +1104,4 @@ dialog.modal.sheet { width: min(480px, calc(100vw - 24px)); padding: 22px; }
 .split-btn .dd-menu button { white-space: nowrap; }
 @keyframes ddPop { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
 #newItemMore[aria-expanded="true"] { filter: brightness(1.12); }
+.split-btn .dd-menu[hidden] { display: none; }
