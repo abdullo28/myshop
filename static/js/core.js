@@ -83,9 +83,9 @@ function copyText(text) {
 }
 
 /* simple modal on <dialog> */
-function modal(html, { wide = false, drawer = false } = {}) {
+function modal(html, { wide = false, drawer = false, sheet = false } = {}) {
   const d = document.createElement("dialog");
-  d.className = "modal" + (wide ? " wide" : "") + (drawer ? " drawer" : "");
+  d.className = "modal" + (wide ? " wide" : "") + (drawer ? " drawer" : "") + (sheet ? " sheet" : "");
   d.innerHTML = `<button class="modal-x" aria-label="Yopish" value="close">${I.close}</button>${html}`;
   document.body.appendChild(d);
   d.querySelector(".modal-x").addEventListener("click", () => d.close());
@@ -172,6 +172,83 @@ function variantLabel(item, v) {
     const hit = o?.values.find((x) => x.uz === val);
     return hit ? L(hit.uz, hit.ru) : val;
   }).join(", ");
+}
+
+/* pop-up variant picker (feed, cards): choose colour / size and add to cart without leaving the page */
+async function variantSheet(itemId) {
+  let it;
+  try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
+  if (!it.options.length) return cartAdd(it.id);
+  const vars = it.variants || [];
+  const sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : null));
+  const d = modal(`<div class="vsheet">
+    <div class="vs-head">
+      <div class="vs-img">${it.images[0] ? `<img id="vsImg" src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : icon("image", 28)}</div>
+      <div class="vs-t"><b>${esc(itemTitle(it))}</b><div class="vs-price" id="vsPrice"></div><small class="stock" id="vsStock"></small></div>
+    </div>
+    <div class="vopts">${it.options.map((o, i) => `<div class="vopt" data-i="${i}">
+        <div class="vopt-h">${esc(L(o.name.uz, o.name.ru))}: <b data-selname></b></div>
+        <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
+      </div>`).join("")}</div>
+    <div class="vs-foot">
+      <div class="qty"><button type="button" data-q="-1">−</button><input id="vsQty" value="1" inputmode="numeric"><button type="button" data-q="1">+</button></div>
+      <button type="button" class="btn btn-primary" id="vsAdd">${icon("cartPlus", 20)} Savatga</button>
+    </div>
+  </div>`, { sheet: true });
+  const $d = (s) => d.querySelector(s);
+  const current = () => (sel.every(Boolean) ? vars.find((v) => v.values.every((x, i) => x === sel[i])) : null);
+  const canBuy = (v) => v && v.active && v.stock > 0;
+  const qty = $d("#vsQty");
+  const maxQty = () => Math.max(1, current()?.stock ?? it.stock);
+  const clamp = () => { qty.value = Math.max(1, Math.min(maxQty(), parseInt(String(qty.value).replace(/\D/g, "")) || 1)); };
+  const update = () => {
+    const v = current();
+    const live = vars.filter((x) => x.active);
+    if (v) $d("#vsPrice").innerHTML = `${fmtPrice(v.price)}${v.oldPrice ? `<s>${fmtPrice(v.oldPrice)}</s>` : ""}`;
+    else {
+      const ps = live.map((x) => x.price);
+      const lo = ps.length ? Math.min(...ps) : it.price, hi = ps.length ? Math.max(...ps) : it.price;
+      $d("#vsPrice").textContent = lo === hi ? fmtPrice(lo) : `dan ${fmtPrice(lo)}`;
+    }
+    const st = $d("#vsStock");
+    st.className = "stock " + (!v ? "muted" : canBuy(v) ? "in" : "out");
+    st.textContent = !v ? "Variantni tanlang" : canBuy(v) ? `Sotuvda: ${v.stock} dona` : "Bu variant tugagan";
+    if (canBuy(v)) st.insertAdjacentHTML("beforeend", ` <span class="muted">· SKU ${esc(v.sku)}</span>`);
+    d.querySelectorAll(".vopt").forEach((box) => {
+      const i = Number(box.dataset.i);
+      const o = it.options[i];
+      box.querySelector("[data-selname]").textContent = sel[i] ? L(sel[i], o.values.find((x) => x.uz === sel[i])?.ru) : "";
+      box.querySelectorAll(".vval").forEach((b) => {
+        const val = b.dataset.v;
+        const ok = vars.some((x) => canBuy(x) && x.values[i] === val && x.values.every((y, j) => j === i || !sel[j] || sel[j] === y));
+        b.classList.toggle("on", sel[i] === val);
+        b.classList.toggle("na", !ok);
+      });
+    });
+    $d("#vsAdd").disabled = !!v && !canBuy(v);
+    clamp();
+  };
+  d.addEventListener("click", (e) => {
+    const b = e.target.closest(".vval");
+    if (b) {
+      const i = Number(b.closest(".vopt").dataset.i);
+      sel[i] = sel[i] === b.dataset.v ? null : b.dataset.v;
+      return update();
+    }
+    const q = e.target.closest("[data-q]");
+    if (q) { qty.value = (parseInt(qty.value) || 1) + Number(q.dataset.q); clamp(); }
+  });
+  qty.addEventListener("change", clamp);
+  $d("#vsAdd").addEventListener("click", () => {
+    const missing = it.options.filter((o, i) => !sel[i]).map((o) => L(o.name.uz, o.name.ru));
+    if (missing.length) return toast(`Tanlang: ${missing.join(", ")}`);
+    const v = current();
+    if (!canBuy(v)) return toast("Bu variant tugagan");
+    clamp();
+    cartAdd(it.id, Number(qty.value), false, v.id);
+    d.close();
+  });
+  update();
 }
 
 /* ================================================================ cart */

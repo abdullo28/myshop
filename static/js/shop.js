@@ -128,7 +128,7 @@ function itemCardHtml(it) {
       <div class="price">${it.options?.length ? "dan " : ""}${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtMoney(it.oldPrice)}</s>` : ""}</div>
       <a class="ititle" href="/p/${it.id}" data-link>${esc(itemTitle(it))}</a>
       ${it.stock <= 0 ? `<button class="btn sm" disabled>Tugagan</button>`
-        : it.options?.length ? `<a class="btn btn-primary sm" href="/p/${it.id}" data-link>${icon("cartPlus", 18)} Tanlash</a>`
+        : it.options?.length ? `<button class="btn btn-primary sm" data-act="pick-variant" data-item="${it.id}">${icon("cartPlus", 18)} Tanlash</button>`
         : `<button class="btn btn-primary sm" data-act="add-cart" data-item="${it.id}">${icon("cartPlus", 18)} Savatga</button>`}
     </div>
   </div>`;

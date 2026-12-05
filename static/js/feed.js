@@ -226,7 +226,7 @@ function productHtml(p) {
     </a>
     ${internal
       ? (soldOut ? `<span class="soldout">Tugagan</span>`
-        : p.hasVariants ? `<a class="cart" href="/p/${p.itemId}" data-link title="Variantni tanlang" aria-label="Variantni tanlang">${I.cartPlus}</a>`
+        : p.hasVariants ? `<button class="cart" data-act="pick-variant" data-item="${p.itemId}" title="Variantni tanlang" aria-label="Variantni tanlang">${I.cartPlus}</button>`
         : `<button class="cart" data-act="add-cart" data-item="${p.itemId}" title="Savatga qo'shish" aria-label="Savatga qo'shish">${I.cartPlus}</button>`)
       : `<a class="cart ext" ${linkAttrs} title="${esc(KIND_NAME[p.kind])}da ochish" aria-label="Do'konda ochish">${I.ext}</a>`}
   </div>`;
@@ -266,6 +266,7 @@ app.addEventListener("click", async (e) => {
   const act = el.dataset.act;
 
   if (act === "add-cart") { cartAdd(Number(el.dataset.item)); return; }
+  if (act === "pick-variant") { e.preventDefault(); variantSheet(Number(el.dataset.item)); return; }
   if (act === "subscribe") {
     e.preventDefault();
     e.stopPropagation(); // the button may sit inside a data-link card
