@@ -437,6 +437,7 @@ const ADMIN_NAV = [
   { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() && isAdmin() },
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
   { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
+  { path: "/admin/log", label: "Jurnal", icon: "clock", when: isAdmin },
   { path: "/admin/system", label: "Tizim", icon: "gear", when: isAdmin },
 ];
 const adminNav = () => ADMIN_NAV.filter((n) => !n.when || n.when());

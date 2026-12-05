@@ -15,6 +15,7 @@ import json
 import re
 
 import api
+import audit
 import auth
 import crm
 import db
@@ -572,8 +573,10 @@ def admin_report_action(req, rid):
         if who["type"] == "shop":
             req.c.execute("UPDATE shops SET status='blocked' WHERE id=?", (who["shopId"],))
         else:
-            req.c.execute("UPDATE users SET blocked=1 WHERE id=?", (who["userId"],))
-            req.c.execute("DELETE FROM sessions WHERE user_id=?", (who["userId"],))
+            req.c.execute("UPDATE users SET blocked=1, block_reason=? WHERE id=?", ("Shikoyat: " + REPORT_REASONS.get(r["reason"], r["reason"]), who["userId"]))
+            req.c.execute("UPDATE sessions SET expires_at=? WHERE user_id=? AND expires_at > ?", (api.now(), who["userId"], api.now()))
+    audit.log(req, "report." + action, "report", r["id"], (who or {}).get("name", ""), reason=r["reason"],
+              sender=who and {"type": who["type"], "userId": who.get("userId"), "shopId": who.get("shopId")})
     status = "dismissed" if action == "dismiss" else "resolved"
     # one decision closes every open report about the same message
     req.c.execute("""UPDATE reports SET status=?, action=?, resolved_at=?, resolved_by=?

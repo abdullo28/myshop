@@ -12,6 +12,7 @@ import subprocess
 import time
 from urllib.parse import urlparse
 
+import audit
 import auth
 import db
 
@@ -441,6 +442,9 @@ def delete_video(req, vid):
         fail("Video topilmadi", 404)
     if v["user_id"] != req.user["id"] and req.user["role"] not in ("admin", "moderator"):
         fail("Ruxsat yo'q", 403)
+    if v["user_id"] != req.user["id"]:
+        t = req.c.execute("SELECT title FROM videos WHERE id=?", (int(vid),)).fetchone()
+        audit.log(req, "video.delete", "video", int(vid), t["title"] if t else "")
     req.c.execute("DELETE FROM videos WHERE id=?", (int(vid),))
     return {"ok": True}
 
@@ -479,7 +483,7 @@ def create_comment(req, vid):
 
 # ================================================================ auth / profile
 def login_response(req, user):
-    token = auth.create_session(req.c, user["id"])
+    token = auth.create_session(req.c, user["id"], req.ip, req.headers.get("User-Agent") or "")
     req.set_cookies.append(auth.session_cookie(token))
     return {"user": user_json(req.c, user)}
 
@@ -1248,8 +1252,8 @@ def admin_users(req):
     return [user_json(req.c, u) for u in rows]
 
 
-def change_user(req, u, role=None, blocked=None):
-    """the rules for an admin / moderator changing a user. Returns an error text or None"""
+def change_user(req, u, role=None, blocked=None, reason="", bulk=False):
+    """the rules for an admin / moderator changing a user (each change goes to the log). Returns an error text or None"""
     if u["id"] == req.user["id"]:
         return "O'z rolingizni yoki holatingizni o'zgartira olmaysiz"
     me_admin = req.user["role"] == "admin"
@@ -1261,10 +1265,14 @@ def change_user(req, u, role=None, blocked=None):
         if role not in db.ROLES:
             return "Noto'g'ri rol"
         req.c.execute("UPDATE users SET role=? WHERE id=?", (role, u["id"]))
-    if blocked is not None:
-        req.c.execute("UPDATE users SET blocked=? WHERE id=?", (1 if blocked else 0, u["id"]))
-        if blocked:
-            req.c.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+        audit.log(req, "user.role", "user", u["id"], u["name"] or u["email"] or "", old=u["role"], new=role, bulk=bulk)
+    if blocked is not None and bool(blocked) != bool(u["blocked"]):
+        reason = (reason or "").strip()[:300]
+        req.c.execute("UPDATE users SET blocked=?, block_reason=? WHERE id=?", (1 if blocked else 0, reason if blocked else "", u["id"]))
+        if blocked:   # signed out everywhere (sessions are kept as history)
+            req.c.execute("UPDATE sessions SET expires_at=? WHERE user_id=? AND expires_at > ?", (now(), u["id"], now()))
+        audit.log(req, "user.block" if blocked else "user.unblock", "user", u["id"], u["name"] or u["email"] or "",
+                  reason=reason, bulk=bulk)
     return None
 
 
@@ -1274,10 +1282,67 @@ def admin_update_user(req, uid):
     u = req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     if not u:
         fail("Foydalanuvchi topilmadi", 404)
-    err = change_user(req, u, req.body.get("role"), req.body.get("blocked"))
+    err = change_user(req, u, req.body.get("role"), req.body.get("blocked"), s(req.body.get("reason"), 300))
     if err:
         fail(err, 403)
     return user_json(req.c, req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+
+
+@route("GET", r"/api/admin/users/(\d+)/card", role="staff")
+def admin_user_card(req, uid):
+    """everything about one user on one screen: profile, shop, activity, devices / IPs (and who else used them),
+    complaints, and the admin log about them"""
+    c = req.c
+    u = c.execute("SELECT * FROM users WHERE id=?", (to_int(uid),)).fetchone()
+    if not u:
+        fail("Foydalanuvchi topilmadi", 404)
+    uid = u["id"]
+    one = lambda sql, *p: c.execute(sql, p).fetchone()[0]
+    out = user_json(c, u)
+    out.update(blockReason=u["block_reason"], lastLogin=u["last_login"])
+    t = now()
+    sessions = c.execute("""SELECT ip, ua, created_at, last_seen, expires_at FROM sessions WHERE user_id=?
+                            ORDER BY COALESCE(last_seen, created_at) DESC LIMIT 20""", (uid,)).fetchall()
+    out["sessions"] = [{"ip": x["ip"], "ua": x["ua"], "createdAt": x["created_at"], "lastSeen": x["last_seen"],
+                        "active": x["expires_at"] > t} for x in sessions]
+    ips = sorted({x["ip"] for x in c.execute("SELECT DISTINCT ip FROM sessions WHERE user_id=? AND ip != ''", (uid,))})
+    same = []
+    if ips:
+        qs = ",".join("?" * len(ips))
+        for r in c.execute(f"""SELECT u.id, u.name, u.email, u.role, u.blocked, GROUP_CONCAT(DISTINCT s.ip) AS ips
+                               FROM sessions s JOIN users u ON u.id = s.user_id
+                               WHERE s.ip IN ({qs}) AND s.user_id != ? GROUP BY u.id ORDER BY u.id DESC LIMIT 20""", (*ips, uid)):
+            same.append({"id": r["id"], "name": r["name"], "email": r["email"], "role": r["role"],
+                         "blocked": bool(r["blocked"]), "ips": r["ips"].split(",")})
+    out["ips"], out["sameIp"] = ips, same
+    shop = c.execute("SELECT * FROM shops WHERE owner_id=?", (uid,)).fetchone()
+    sid = shop["id"] if shop else -1
+    out["stats"] = {
+        "videos": one("SELECT COUNT(*) FROM videos WHERE user_id=?", uid),
+        "comments": one("SELECT COUNT(*) FROM comments WHERE user_id=?", uid),
+        "chats": one("SELECT COUNT(*) FROM conversations WHERE user_id=?", uid),
+        "reportsBy": one("SELECT COUNT(*) FROM reports WHERE reporter_id=?", uid),
+    }
+    if shop:
+        out["shopInfo"] = {**shop_json(c, shop),
+                           "items": one("SELECT COUNT(*) FROM items WHERE shop_id=?", sid),
+                           "chats": one("SELECT COUNT(*) FROM conversations WHERE shop_id=?", sid),
+                           "deals": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=?", sid),
+                           "won": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='won'", sid)}
+    out["videos"] = fetch_videos(c, ["v.user_id = ?"], (uid,), limit=6, public=False)
+    # complaints about this person's messages (as a buyer or as the shop)
+    rep = c.execute("""SELECT r.* FROM reports r JOIN conversations cv ON cv.id = r.conv_id
+                       WHERE (cv.user_id = ? AND json_extract(r.snapshot, '$.sender') = 'user')
+                          OR (cv.shop_id = ? AND json_extract(r.snapshot, '$.sender') = 'shop')
+                       ORDER BY r.id DESC LIMIT 20""", (uid, sid)).fetchall()
+    out["stats"]["reportsAgainst"] = len(rep)
+    out["reports"] = [{"id": r["id"], "reason": r["reason"], "status": r["status"], "action": r["action"],
+                       "text": (json.loads(r["snapshot"] or "{}").get("text") or "")[:200], "createdAt": r["created_at"]}
+                      for r in rep]
+    out["log"] = audit.entries(c, ["((target_type='user' AND target_id=?) OR (target_type='shop' AND target_id=?))"], (uid, sid), limit=30)
+    if u["role"] in ("admin", "moderator") and req.user["role"] == "admin":
+        out["actions"] = audit.entries(c, ["actor_id = ?"], (uid,), limit=20)   # what this staff member did
+    return out
 
 
 def bulk_ids(req):
@@ -1302,7 +1367,7 @@ def admin_bulk_users(req):
         u = req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
         if not u:
             continue
-        err = change_user(req, u, role, {"block": True, "unblock": False}.get(action))
+        err = change_user(req, u, role, {"block": True, "unblock": False}.get(action), s(req.body.get("reason"), 300), bulk=True)
         if err:
             skipped.append({"id": uid, "name": u["name"], "error": err})
         else:
@@ -1332,8 +1397,12 @@ def admin_update_shop(req, sid):
     status = req.body.get("status")
     if status not in ("active", "blocked"):
         fail("Noto'g'ri holat")
-    if not req.c.execute("UPDATE shops SET status=? WHERE id=?", (status, int(sid))).rowcount:
+    sh = req.c.execute("SELECT * FROM shops WHERE id=?", (int(sid),)).fetchone()
+    if not sh:
         fail("Do'kon topilmadi", 404)
+    if sh["status"] != status:
+        req.c.execute("UPDATE shops SET status=? WHERE id=?", (status, sh["id"]))
+        audit.log(req, "shop.block" if status == "blocked" else "shop.activate", "shop", sh["id"], sh["name"])
     return {"ok": True, "status": status}
 
 
@@ -1344,8 +1413,11 @@ def admin_bulk_shops(req):
     if not status:
         fail("Noto'g'ri amal")
     ids = bulk_ids(req)
-    n = req.c.execute(f"UPDATE shops SET status=? WHERE id IN ({','.join('?' * len(ids))})", (status, *ids)).rowcount
-    return {"done": n, "skipped": []}
+    rows = req.c.execute(f"SELECT id, name FROM shops WHERE status != ? AND id IN ({','.join('?' * len(ids))})", (status, *ids)).fetchall()
+    for sh in rows:
+        req.c.execute("UPDATE shops SET status=? WHERE id=?", (status, sh["id"]))
+        audit.log(req, "shop.block" if status == "blocked" else "shop.activate", "shop", sh["id"], sh["name"], bulk=True)
+    return {"done": len(rows), "skipped": []}
 
 
 @route("GET", r"/api/admin/videos", role="staff")
@@ -1366,10 +1438,14 @@ def admin_edit_video(req, vid):
     category = s(d.get("category"), 40) if "category" in d else v["category"]
     if category not in CATEGORIES:
         fail("Noto'g'ri kategoriya")
-    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, hidden=? WHERE id=?", (
-        title, s(d.get("description"), 1000) if "description" in d else v["description"],
-        s(d.get("author"), 60) if "author" in d else v["author"], category,
-        (1 if d.get("hidden") else 0) if "hidden" in d else v["hidden"], v["id"]))
+    new = {"title": title, "description": s(d.get("description"), 1000) if "description" in d else v["description"],
+           "author": s(d.get("author"), 60) if "author" in d else v["author"], "category": category,
+           "hidden": (1 if d.get("hidden") else 0) if "hidden" in d else v["hidden"]}
+    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, hidden=? WHERE id=?",
+                  (*new.values(), v["id"]))
+    changes = {k: [v[k], val] for k, val in new.items() if v[k] != val}
+    if changes:
+        audit.log(req, "video.edit", "video", v["id"], title, changes=changes)
     return fetch_videos(req.c, ["v.id = ?"], (v["id"],), limit=1, public=False)[0]
 
 
@@ -1379,6 +1455,10 @@ def admin_bulk_videos(req):
     action = req.body.get("action")
     ids = bulk_ids(req)
     qs = ",".join("?" * len(ids))
+    for r in req.c.execute(f"SELECT id, title FROM videos WHERE id IN ({qs})", ids).fetchall():
+        if action in ("hide", "show", "delete", "category"):
+            audit.log(req, "video." + action, "video", r["id"], r["title"], bulk=True,
+                      **({"category": req.body.get("category")} if action == "category" else {}))
     if action in ("hide", "show"):
         n = req.c.execute(f"UPDATE videos SET hidden=? WHERE id IN ({qs})", (1 if action == "hide" else 0, *ids)).rowcount
     elif action == "category":
@@ -1408,7 +1488,10 @@ def admin_order_status(req, oid):
     o = req.c.execute("SELECT * FROM orders WHERE id=?", (int(oid),)).fetchone()
     if not o:
         fail("Buyurtma topilmadi", 404)
-    return set_order_status(req, o, s(req.body.get("status"), 20), "admin")
+    st = s(req.body.get("status"), 20)
+    out = set_order_status(req, o, st, "admin")
+    audit.log(req, "order.status", "order", o["id"], f"#{o['id']}", old=o["status"], new=st)
+    return out
 
 
 import chat  # noqa: E402  (at the end: chat.py imports this module)

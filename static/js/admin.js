@@ -2,7 +2,7 @@
 /* admin panel */
 
 const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
-  videos: "Videolar", reports: "Shikoyatlar", system: "Tizim sozlamalari" };
+  videos: "Videolar", reports: "Shikoyatlar", log: "Amallar jurnali", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   let tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
@@ -13,7 +13,8 @@ page(/^\/admin(?:\/(\w+))?$/, (m) => {
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
   const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos,
-    reports: adminReports, system: adminSystem }[tab];
+    reports: adminReports, log: adminLog, system: adminSystem }[tab];
+  adminReload = null;
   paintUnread();
   fn($("#admBody")).catch((err) => { $("#admBody").innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
 }, { auth: true, role: "staff" });
@@ -128,6 +129,200 @@ async function adminStats(box) {
   </div>`;
 }
 
+/* ================================================================ admin actions log */
+let adminReload = null;   // the open list reloads after a change made in a user card
+const LOG_ACTION = {
+  "user.block": "Foydalanuvchini blokladi", "user.unblock": "Blokdan chiqardi", "user.role": "Rolini o'zgartirdi",
+  "shop.block": "Do'konni blokladi", "shop.activate": "Do'konni faollashtirdi",
+  "video.edit": "Videoni tahrirladi", "video.hide": "Videoni yashirdi", "video.show": "Videoni ko'rsatdi",
+  "video.category": "Video kategoriyasini o'zgartirdi", "video.delete": "Videoni o'chirdi",
+  "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
+  "settings.update": "API kalitlarini o'zgartirdi", "order.status": "Buyurtma statusini o'zgartirdi",
+};
+const LOG_GROUPS = [["", "Barcha amallar"], ["user.*", "Foydalanuvchilar"], ["shop.*", "Do'konlar"], ["video.*", "Videolar"],
+  ["report.*", "Shikoyatlar"], ["settings.*", "Sozlamalar"], ["order.*", "Buyurtmalar"]];
+const VIDEO_FIELD = { title: "Sarlavha", description: "Tavsif", author: "Muallif", category: "Kategoriya", hidden: "Yashirin" };
+const cut = (v, n = 60) => { v = String(v ?? ""); return v.length > n ? v.slice(0, n) + "…" : v; };
+
+function logTarget(e) {
+  const t = e.target, name = esc(t.name || (t.id ? "#" + t.id : ""));
+  if (t.type === "user" && t.id) return `<button type="button" class="ucard-link" data-card="${t.id}" translate="no">${name}</button>`;
+  if (t.type === "video" && t.id && e.action !== "video.delete") return `<a href="/v/${t.id}" data-link translate="no">${name}</a>`;
+  if (t.type === "report") return `<a href="/admin/reports?status=all" data-link translate="no">${name || "—"}</a>`;
+  return `<span translate="no">${name}</span>`;
+}
+function logDetails(e) {
+  const d = e.details || {}, out = [];
+  if (d.old !== undefined && e.action === "user.role") out.push(`${ROLE_NAME[d.old] || d.old} → ${ROLE_NAME[d.new] || d.new}`);
+  if (d.old !== undefined && e.action === "order.status") out.push(`${state.config.statuses[d.old] || d.old} → ${state.config.statuses[d.new] || d.new}`);
+  if (d.reason) out.push(`<span class="lg-reason">${esc(cut(d.reason, 120))}</span>`);
+  if (d.category) out.push(esc(d.category));
+  if (d.changes) out.push(...Object.entries(d.changes).map(([k, [a, b]]) => k === "hidden"
+    ? (b ? tr("yashirildi") : tr("ko'rsatildi"))
+    : `${tr(VIDEO_FIELD[k] || k)}: <s>${esc(cut(a, 40))}</s> → ${esc(cut(b, 40))}`));
+  if (d.changed?.length) out.push(`<span translate="no">${esc(d.changed.join(", "))}</span>`);
+  if (d.removed?.length) out.push(`${tr("o'chirildi")}: <span translate="no">${esc(d.removed.join(", "))}</span>`);
+  if (d.bulk) out.push(`<span class="lg-tag">${tr("ommaviy")}</span>`);
+  return out.join(" · ");
+}
+function logRowsHtml(items, { actor = true } = {}) {
+  return items.map((e) => `<tr>
+    <td class="lg-time">${fmtDate(e.createdAt)}</td>
+    ${actor ? `<td>${e.actor.id ? `<button type="button" class="ucard-link" data-card="${e.actor.id}" translate="no">${esc(e.actor.name || "#" + e.actor.id)}</button>` : "—"}
+      <small class="role-tag r-${e.actor.role}">${ROLE_NAME[e.actor.role] || ""}</small></td>` : ""}
+    <td><b class="lg-act a-${e.action.split(".")[0]}">${LOG_ACTION[e.action] || e.action}</b></td>
+    <td>${logTarget(e)}</td>
+    <td class="lg-det">${logDetails(e)}</td>
+  </tr>`).join("");
+}
+
+async function adminLog(box) {
+  const params = new URLSearchParams(location.search);
+  box.innerHTML = `<div class="bar">
+      <input class="bar-search" id="lq" placeholder="Kim yoki nima ustida, sabab…" value="${esc(params.get("q") || "")}">
+      <select id="lact">${LOG_GROUPS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+      <select id="lactor"><option value="">Barcha xodimlar</option></select>
+    </div><div id="lList"></div>`;
+  let items = [], more = false, actorsDone = false;
+  const query = (before) => {
+    const q = new URLSearchParams();
+    if ($("#lq").value.trim()) q.set("q", $("#lq").value.trim());
+    if ($("#lact").value) q.set("action", $("#lact").value);
+    if ($("#lactor").value) q.set("actor", $("#lactor").value);
+    if (before) q.set("before", before);
+    return api("/api/admin/log?" + q);
+  };
+  const draw = () => {
+    $("#lList").innerHTML = items.length ? `<div class="tbl-wrap"><table class="tbl lg-tbl">
+      <thead><tr><th>Vaqt</th><th>Kim</th><th>Amal</th><th>Nima ustida</th><th>Tafsilot</th></tr></thead>
+      <tbody>${logRowsHtml(items)}</tbody></table></div>
+      ${more ? '<div class="more"><button type="button" class="btn" id="lMore">Yana ko\'rsatish</button></div>' : ""}`
+      : '<div class="empty"><div class="big">📜</div><p>Jurnalda hali yozuv yo\'q</p></div>';
+  };
+  const load = async () => {
+    const r = await query();
+    items = r.items; more = r.more;
+    if (!actorsDone) {
+      actorsDone = true;
+      $("#lactor").insertAdjacentHTML("beforeend", r.actors.map((a) => `<option value="${a.id}">${esc(a.name || "#" + a.id)} · ${tr(ROLE_NAME[a.role] || "")}</option>`).join(""));
+    }
+    draw();
+  };
+  await load();
+  let t;
+  $("#lq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
+  $("#lact").addEventListener("change", load);
+  $("#lactor").addEventListener("change", load);
+  box.addEventListener("click", async (e) => {
+    if (!e.target.closest("#lMore")) return;
+    const r = await query(items[items.length - 1].id);
+    items = items.concat(r.items); more = r.more;
+    draw();
+  });
+}
+
+/* ================================================================ user card */
+function uaShort(ua) {
+  if (!ua) return "—";
+  const os = /iPhone|iPad/.test(ua) ? "iPhone / iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+  const br = /Telegram/.test(ua) ? "Telegram" : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /YaBrowser/.test(ua) ? "Yandex"
+    : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return [br, os].filter(Boolean).join(" · ") || cut(ua, 40);
+}
+const REPORT_REASON = { spam: "Spam", insult: "Haqorat", fraud: "Firibgarlik", other: "Boshqa" };
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-card]");
+  if (!b || !isStaff()) return;
+  e.preventDefault();
+  userCard(Number(b.dataset.card));
+});
+
+async function userCard(id) {
+  const dlg = modal(`<div class="ucard" id="ucBody"><div class="skeleton" style="height:240px;border-radius:16px"></div></div>`, { drawer: true });
+  const body = dlg.querySelector("#ucBody");
+  const draw = async () => {
+    let u;
+    try { u = await api(`/api/admin/users/${id}/card`); } catch (ex) { body.innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; return; }
+    const me = u.id === state.me.id;
+    const locked = me || (!isAdmin() && (u.role === "admin" || u.role === "moderator"));
+    const st = u.stats, sh = u.shopInfo;
+    body.innerHTML = `
+      <div class="uc-head">${avatarHtml(u.name, u.avatar, "avatar")}
+        <div><h2 translate="no">${esc(u.name || "—")}</h2>
+          <div class="uc-tags"><span class="role-tag r-${u.role}">${ROLE_NAME[u.role]}</span>
+            ${u.blocked ? '<span class="role-tag r-blocked">Bloklangan</span>' : ""}<small>#${u.id}</small></div></div></div>
+      ${u.blocked && u.blockReason ? `<div class="uc-reason"><b>Bloklash sababi:</b> <span translate="no">${esc(u.blockReason)}</span></div>` : ""}
+      <dl class="uc-dl">
+        ${u.email ? `<dt>Pochta</dt><dd translate="no">${esc(u.email)}</dd>` : ""}
+        ${u.phone ? `<dt>Telefon</dt><dd translate="no"><a href="tel:${esc(u.phone)}">${esc(u.phone)}</a></dd>` : ""}
+        ${u.hasTelegram ? `<dt>Telegram</dt><dd translate="no">${u.tgUsername ? `<a href="https://t.me/${esc(u.tgUsername)}" target="_blank" rel="noopener noreferrer">@${esc(u.tgUsername)}</a>` : "✓"}</dd>` : ""}
+        <dt>Ro'yxatdan o'tgan</dt><dd>${fmtDate(u.createdAt)}</dd>
+        <dt>Oxirgi kirish</dt><dd>${u.lastLogin ? fmtDate(u.lastLogin) : "—"}</dd>
+      </dl>
+      ${locked ? "" : `<div class="uc-acts">
+        <button type="button" class="btn sm ${u.blocked ? "" : "danger"}" data-uc="block">${u.blocked ? "Blokdan chiqarish" : "Bloklash"}</button>
+        ${isAdmin() ? `<select data-uc="role">${Object.entries(ROLE_NAME).map(([k, l]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+      </div>`}
+      <div class="uc-stats">
+        <div><b>${st.videos}</b><small>Videolar</small></div><div><b>${st.chats}</b><small>Chatlar</small></div>
+        <div><b>${st.comments}</b><small>Izohlar</small></div>
+        <div class="${st.reportsAgainst ? "warn" : ""}"><b>${st.reportsAgainst}</b><small>Unga shikoyatlar</small></div>
+        <div><b>${st.reportsBy}</b><small>U yuborgan shikoyatlar</small></div>
+      </div>
+      ${sh ? `<section class="uc-sec"><h3>Do'kon</h3>
+        <a class="uc-shop" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo, "avatar sm")}
+          <span><b translate="no">${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${sh.status === "active" ? tr("Faol") : tr("Bloklangan")}</small></span></a>
+        <div class="uc-mini"><span>${tr("Mahsulotlar")}: <b>${sh.items}</b></span><span>${tr("Chatlar")}: <b>${sh.chats}</b></span>
+          <span>${tr("Kelishuvlar")}: <b>${sh.deals}</b></span><span>${tr("Sotildi")}: <b>${sh.won}</b></span><span>${tr("Obunachi")}: <b>${sh.subscribers}</b></span></div>
+      </section>` : ""}
+      ${u.videos.length ? `<section class="uc-sec"><h3>So'nggi videolar</h3><div class="uc-vids">${u.videos.map((v) => {
+        const t = thumb(v);
+        return `<a class="vthumb-sm big ${v.hidden ? "is-hidden" : ""}" href="/v/${v.id}" data-link title="${esc(v.title)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>`;
+      }).join("")}</div></section>` : ""}
+      ${u.reports.length ? `<section class="uc-sec"><h3>Unga kelgan shikoyatlar</h3><div class="uc-list">${u.reports.map((r) => `<div class="uc-rep">
+        <b>${tr(REPORT_REASON[r.reason] || r.reason)}</b> <small>${fmtDate(r.createdAt)} · ${r.status === "new" ? tr("Yangi") : tr(REPORT_ACTION[r.action] || r.status)}</small>
+        ${r.text ? `<div class="uc-q" translate="no">${esc(r.text)}</div>` : ""}</div>`).join("")}</div></section>` : ""}
+      <section class="uc-sec"><h3>Qurilmalar va IP</h3>
+        ${u.sessions.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Qurilma</th><th>IP</th><th>Kirgan</th><th>Oxirgi faollik</th></tr></thead>
+          <tbody>${u.sessions.map((x) => `<tr><td title="${esc(x.ua)}"><span class="dot-st ${x.active ? "on" : ""}"></span> ${esc(uaShort(x.ua))}</td>
+            <td translate="no">${esc(x.ip || "—")}</td><td>${fmtDate(x.createdAt)}</td><td>${x.lastSeen ? timeAgo(x.lastSeen) : "—"}</td></tr>`).join("")}</tbody></table></div>`
+          : '<div class="hint">Ma\'lumot yo\'q</div>'}
+        ${u.sameIp.length ? `<div class="uc-same"><b>⚠ Shu IP manzillardan kirgan boshqa akkauntlar</b>
+          ${u.sameIp.map((x) => `<button type="button" class="uc-acc" data-card="${x.id}">
+            <span translate="no">${esc(x.name || x.email || "#" + x.id)}</span> <small>#${x.id} · ${ROLE_NAME[x.role]}${x.blocked ? " · " + tr("Bloklangan") : ""} · <span translate="no">${esc(x.ips.join(", "))}</span></small></button>`).join("")}
+          <small class="hint">Bir oila yoki bitta Wi-Fi ham bo'lishi mumkin — faqat qo'shimcha belgi sifatida qarang.</small></div>` : ""}
+      </section>
+      <section class="uc-sec"><h3>Jurnal: u bilan bog'liq amallar</h3>
+        ${u.log.length ? `<div class="tbl-wrap"><table class="tbl lg-tbl"><tbody>${logRowsHtml(u.log)}</tbody></table></div>` : '<div class="hint">Hali amal bajarilmagan</div>'}
+      </section>
+      ${u.actions ? `<section class="uc-sec"><h3>Uning boshqaruv amallari</h3>
+        ${u.actions.length ? `<div class="tbl-wrap"><table class="tbl lg-tbl"><tbody>${logRowsHtml(u.actions, { actor: false })}</tbody></table></div>` : '<div class="hint">Hali amal bajarmagan</div>'}
+      </section>` : ""}`;
+  };
+  await draw();
+  const changed = async (msg) => { toast(msg); await draw(); adminReload?.(); };
+  body.addEventListener("click", async (e) => {
+    const b = e.target.closest('[data-uc="block"]');
+    if (!b) return;
+    const blocking = b.classList.contains("danger");
+    let reason = "";
+    if (blocking) {
+      reason = prompt(tr("Bloklash sababi (jurnalga yoziladi, ixtiyoriy):"), "");
+      if (reason === null) return;
+    }
+    try { await post(`/api/admin/users/${id}`, { blocked: blocking, reason }); await changed(blocking ? "Bloklandi" : "Blokdan chiqarildi"); }
+    catch (ex) { toast(ex.message); }
+  });
+  body.addEventListener("change", async (e) => {
+    if (e.target.dataset.uc !== "role") return;
+    if (!confirm(`«${tr(ROLE_NAME[e.target.value])}» roli berilsinmi?`)) return draw();
+    try { await post(`/api/admin/users/${id}`, { role: e.target.value }); await changed("Rol o'zgartirildi"); }
+    catch (ex) { toast(ex.message); draw(); }
+  });
+}
+
 /* ---------- bulk selection: a checkbox per row + "select all"; a bar with actions appears when something is chosen */
 function bulkSelect(root, barHtml, onAction) {
   const bar = document.createElement("div");
@@ -189,7 +384,7 @@ async function adminUsers(box) {
       <thead><tr>${chkHead}<th>Foydalanuvchi</th><th>Kirish</th><th>Telefon</th><th>Do'kon</th><th>Rol</th><th>Holat</th></tr></thead>
       <tbody>${users.map((u) => `<tr data-id="${u.id}" class="${u.blocked ? "is-blocked" : ""}">
         ${locked(u) ? '<td class="chk"></td>' : chkCell(u.id)}
-        <td><div class="ucell">${avatarHtml(u.name, u.avatar, "avatar sm")}<div><b>${esc(u.name || "—")}</b><small>#${u.id} · ${fmtDate(u.createdAt).split(",")[0]}</small></div></div></td>
+        <td><button type="button" class="ucell ucard-link" data-card="${u.id}">${avatarHtml(u.name, u.avatar, "avatar sm")}<div><b>${esc(u.name || "—")}</b><small>#${u.id} · ${fmtDate(u.createdAt).split(",")[0]}</small></div></button></td>
         <td>${u.email ? `<div>${esc(u.email)}</div>` : ""}${u.hasTelegram ? `<div class="muted">Telegram${u.tgUsername ? " @" + esc(u.tgUsername) : ""}</div>` : ""}</td>
         <td>${esc(u.phone || "—")}</td>
         <td>${u.shop ? `<a href="/s/${esc(u.shop.slug)}" data-link>${esc(u.shop.name)}</a>` : "—"}</td>
@@ -207,11 +402,17 @@ async function adminUsers(box) {
       ${canRole ? `<span class="bulk-sep"></span><select data-bulk-arg="role">${Object.entries(ROLE_NAME).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
       <button type="button" class="btn sm" data-bulk="role">Rolni berish</button>` : ""}`,
     async (action, ids, extra) => {
-      if (action === "block" && !confirm(`${ids.length} ta foydalanuvchi bloklansinmi? Ular tizimdan chiqariladi.`)) return;
+      let reason = "";
+      if (action === "block") {
+        if (!confirm(`${ids.length} ta foydalanuvchi bloklansinmi? Ular tizimdan chiqariladi.`)) return;
+        reason = prompt(tr("Bloklash sababi (jurnalga yoziladi, ixtiyoriy):"), "");
+        if (reason === null) return;
+      }
       if (action === "role" && !confirm(`${ids.length} ta foydalanuvchiga «${ROLE_NAME[extra.role]}» roli berilsinmi?`)) return;
-      if (await runBulk("/api/admin/users/bulk", { ids, action, role: extra.role })) await load();
+      if (await runBulk("/api/admin/users/bulk", { ids, action, role: extra.role, reason })) await load();
     });
   await load();
+  adminReload = load;
   let t;
   $("#uq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
   $("#urole").addEventListener("change", load);
@@ -226,8 +427,12 @@ async function adminUsers(box) {
     if (!b) return;
     const id = Number(b.closest("tr").dataset.id);
     const u = users.find((x) => x.id === id);
-    if (!u.blocked && !confirm(`${u.name} bloklansinmi? U tizimdan chiqariladi.`)) return;
-    try { await post(`/api/admin/users/${id}`, { blocked: !u.blocked }); toast(u.blocked ? "Blokdan chiqarildi" : "Bloklandi"); await load(); }
+    let reason = "";
+    if (!u.blocked) {
+      reason = prompt(tr("Bloklash sababi (jurnalga yoziladi, ixtiyoriy):"), "");
+      if (reason === null) return;
+    }
+    try { await post(`/api/admin/users/${id}`, { blocked: !u.blocked, reason }); toast(u.blocked ? "Blokdan chiqarildi" : "Bloklandi"); await load(); }
     catch (err) { toast(err.message); }
   });
 }
@@ -245,13 +450,14 @@ async function adminShops(box) {
       <thead><tr>${chkHead}<th>Do'kon</th><th>Egasi</th><th>Mahsulot</th>${classifieds() ? "" : "<th>Buyurtma</th><th>Aylanma</th>"}<th>Obunachi</th><th>Holat</th></tr></thead>
       <tbody>${list.map((sh) => `<tr data-id="${sh.id}" class="${sh.status === "active" ? "" : "is-blocked"}">${chkCell(sh.id)}
         <td><a class="ucell" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo, "avatar sm")}<div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${esc(sh.phone || "")}</small></div></a></td>
-        <td>${esc(sh.owner.name)}<small class="muted" style="display:block">${esc(sh.owner.email || (sh.owner.tg ? "@" + sh.owner.tg : ""))}</small></td>
+        <td><button type="button" class="ucard-link" data-card="${sh.owner.id}"><b>${esc(sh.owner.name)}</b></button><small class="muted" style="display:block">${esc(sh.owner.email || (sh.owner.tg ? "@" + sh.owner.tg : ""))}</small></td>
         <td>${sh.items}</td>${classifieds() ? "" : `<td>${sh.orders}</td><td>${fmtPrice(sh.revenue)}</td>`}<td>${sh.subscribers}</td>
         <td><button class="btn sm ${sh.status === "active" ? "danger" : ""}" data-do="toggle" data-st="${sh.status}">${sh.status === "active" ? "Bloklash" : "Faollashtirish"}</button></td>
       </tr>`).join("")}</tbody></table></div>` : '<div class="empty"><div class="big">🏪</div><p>Do\'konlar topilmadi</p></div>';
     sel.sync();
   };
   const load = async () => { shops = await api("/api/admin/shops"); draw(); };
+  adminReload = load;
   const sel = bulkSelect($("#shList"), () => `
       <button type="button" class="btn sm danger" data-bulk="block">Bloklash</button>
       <button type="button" class="btn sm" data-bulk="activate">Faollashtirish</button>`,

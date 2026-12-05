@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 import api
+import audit
 import auth
 import db
 import social
@@ -151,5 +152,7 @@ def save_settings(req):
                              updated_by=excluded.updated_by""", (k, v, api.now(), req.user["id"]))
         else:
             req.c.execute("DELETE FROM app_settings WHERE key=?", (k,))
+    audit.log(req, "settings.update", "settings", None, ", ".join(vals),
+              changed=[k for k, v in vals.items() if v], removed=[k for k, v in vals.items() if not v])   # names only, never values
     apply(req.c)
     return get_settings(req)

@@ -49,6 +49,7 @@ class Request:
         self.headers = headers
         self.set_cookies = []     # Set-Cookie header values
         self.shop = None          # owner's shop for 'seller' routes
+        self.ip = ""              # client address (set by the server)
 
     def q(self, name, default=""):
         return self.query.get(name, default)

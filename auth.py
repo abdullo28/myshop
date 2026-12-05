@@ -36,11 +36,11 @@ class AuthError(Exception):
 
 
 # ---------------------------------------------------------------- sessions
-def create_session(c, user_id):
+def create_session(c, user_id, ip="", ua=""):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
-    c.execute("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?,?,?,?)",
-              (token, user_id, now, now + SESSION_DAYS * 86400))
+    c.execute("INSERT INTO sessions (token, user_id, created_at, expires_at, ip, ua, last_seen) VALUES (?,?,?,?,?,?,?)",
+              (token, user_id, now, now + SESSION_DAYS * 86400, ip[:64], ua[:300], now))
     c.execute("UPDATE users SET last_login=? WHERE id=?", (now, user_id))
     return token
 
@@ -63,7 +63,8 @@ def user_from_token(c, token):
 
 
 def destroy_session(c, token):
-    c.execute("DELETE FROM sessions WHERE token=?", (token,))
+    # expired, not deleted: the admin's user card keeps the sign-in history
+    c.execute("UPDATE sessions SET expires_at=? WHERE token=?", (int(time.time()), token))
 
 
 # ---------------------------------------------------------------- users

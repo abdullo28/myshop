@@ -22,6 +22,7 @@ import chat  # noqa: F401  (buyer <-> seller chat)
 import crm  # noqa: F401  (seller CRM: clients, deals)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import settings  # noqa: F401  (API keys entered in the admin panel)
+import audit  # noqa: F401  (admin actions log)
 import auth
 import db
 from web import ROUTES, FileResult, HttpError, Redirect, Request
@@ -200,6 +201,10 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             user = auth.user_from_token(c, cookies.get(auth.SESSION_COOKIE))
             req = Request(method, u.path, query, body, data if raw else None, c, user, cookies, self.headers)
+            req.ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
+            if user:   # "last seen" of the session, at most once in 5 minutes
+                c.execute("UPDATE sessions SET last_seen=?, ip=? WHERE token=? AND (last_seen IS NULL OR last_seen < ?)",
+                          (int(time.time()), req.ip[:64], cookies.get(auth.SESSION_COOKIE), int(time.time()) - 300))
             if role:
                 if not user:
                     raise HttpError(401, "Avval tizimga kiring")

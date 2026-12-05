@@ -40,6 +40,12 @@ Foydalanuvchilar kiritgan matnlar (video nomi, mahsulot nomi va h.k.) tarjima qi
 Admin panelda foydalanuvchilar, do'konlar va videolar ro'yxatida bir nechtasini belgilab, birdaniga amal
 bajarish mumkin (bloklash, rol berish, faollashtirish, yashirish, kategoriya berish, o'chirish).
 
+**Amallar jurnali** (Admin panel → Jurnal, faqat admin): har bir boshqaruv amali — kim, qachon, kimni yoki
+nimani, sabab va nima o'zgargani (eski → yangi). Yozuvlarni o'chirib bo'lmaydi; API kalitlarining faqat nomi yoziladi.
+
+**Foydalanuvchi kartochkasi** (ro'yxatda ismni bosing): profil, do'kon, faollik, unga kelgan shikoyatlar,
+qurilmalar va IP manzillar (shu IP'dan kirgan boshqa akkauntlar bilan), u haqidagi jurnal yozuvlari.
+
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
 
@@ -136,6 +142,7 @@ Bot API cheklovi: video 50 MB gacha.
 - `api.py` — barcha API: videolar, do'konlar, mahsulotlar, buyurtmalar, admin
 - `social.py` — videoni Telegram / YouTube / Instagram / Facebook'ga joylash (OAuth, navbat)
 - `settings.py` — admin panelda kiritiladigan API kalitlari
+- `audit.py` — admin amallari jurnali
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)
