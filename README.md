@@ -90,6 +90,13 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   yo'lga chiqarish, yetkazildi, bekor qilish (sabab bilan), vozvrat (sabab bilan), pulni qaytarish. Har bir buyruq
   CRM'dagi kelishuvni o'zgartiradi, tarixga yoziladi va xaridorga chatda xabar bo'lib boradi (izoh qo'shish mumkin).
   Xaridor chat tepasida buyurtmasi qayerdaligini ko'radi. Yopilgan kelishuvdan keyin yangi buyurtma — yangi kelishuv.
+  Bir xaridorning bir nechta kelishuvi bo'lsa, chat panelidagi 📋 tugmasi bilan istalganiga o'tiladi; chatdagi
+  status kartasini bosish ham o'sha kelishuvni ochadi.
+- **Buyurtmalar tarixi** (e'lonlar rejimida): xaridor «Buyurtmalarim» (`/orders`) bo'limida barcha buyurtmalarini
+  — holati, bosqichlar chizig'i, to'lov va to'liq tarixi bilan — ko'radi. Sotuvchi kabinetida alohida
+  «Buyurtmalar» (`/seller/orders`) bo'limi: Jarayonda / Yetkazilgan / Bekor qilingan / Qaytarilgan filtrlari,
+  qidiruv, «Yo'lga chiqarish» va «Yetkazildi» tugmalari (xaridorga chatda xabar boradi). Buyurtma deb
+  qabul qilingan yoki xaridor taklif yuborgan kelishuvlar hisoblanadi (`ordered_at`).
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).

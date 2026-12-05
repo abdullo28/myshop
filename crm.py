@@ -109,6 +109,14 @@ def init():
         db._add_column(c, "crm_deals", "paid_at", "INTEGER")
         db._add_column(c, "crm_deals", "refund_amount", "INTEGER NOT NULL DEFAULT 0")
         db._add_column(c, "crm_deals", "return_reason", "TEXT NOT NULL DEFAULT ''")
+        # when the deal became an order (the seller accepted it): from then on it is in "Buyurtmalar" on both sides
+        if "ordered_at" not in db._columns(c, "crm_deals"):
+            db._add_column(c, "crm_deals", "ordered_at", "INTEGER")
+            c.execute("""UPDATE crm_deals SET ordered_at = (SELECT MIN(e.created_at) FROM crm_events e WHERE e.deal_id = crm_deals.id
+                             AND e.kind = 'stage' AND json_extract(e.data, '$.new') IN ('agreed', 'shipping', 'won'))
+                         WHERE ordered_at IS NULL""")
+            c.execute("UPDATE crm_deals SET ordered_at = COALESCE(stage_at, updated_at) WHERE ordered_at IS NULL "
+                      "AND stage IN ('agreed', 'shipping', 'won', 'returned')")
         c.execute("UPDATE crm_deals SET stage_at = updated_at WHERE stage_at IS NULL")
         c.execute("UPDATE crm_deals SET activity_at = updated_at WHERE activity_at IS NULL")
         c.commit()
@@ -226,7 +234,7 @@ def deal_json(c, d, client=None, tasks=None, full=False):
            "deliveryDate": d["delivery_date"], "note": d["note"], "source": d["source"],
            "createdAt": d["created_at"], "updatedAt": d["updated_at"], "closedAt": d["closed_at"],
            "stageAt": d["stage_at"] or d["updated_at"], "activityAt": d["activity_at"] or d["updated_at"],
-           "lostReason": d["lost_reason"], "returnReason": d["return_reason"],
+           "lostReason": d["lost_reason"], "returnReason": d["return_reason"], "orderedAt": d["ordered_at"],
            "payment": d["payment"], "paidAmount": d["paid_amount"], "paidAt": d["paid_at"], "refundAmount": d["refund_amount"],
            "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks),
            "client": {"id": client["id"], "name": client["name"], "phone": client["phone"], "tags": [t for t in client["tags"].split(",") if t],
@@ -339,6 +347,15 @@ def move(c, shop_id, deal, stage, reason=""):
                  lost_reason=CASE WHEN ?='lost' THEN ? ELSE lost_reason END,
                  return_reason=CASE WHEN ?='returned' THEN ? ELSE return_reason END WHERE id=?""",
               (stage, closed, stage_at, api.now(), stage, reason, stage, reason, deal["id"]))
+    mark_ordered(c, deal["id"])
+
+
+ORDER_STAGES = ("agreed", "shipping", "won")
+
+
+def mark_ordered(c, deal_id):
+    c.execute(f"UPDATE crm_deals SET ordered_at=? WHERE id=? AND ordered_at IS NULL AND stage IN {ORDER_STAGES}",
+              (api.now(), deal_id))
 
 
 # ================================================================ routes: buyer side
@@ -453,6 +470,7 @@ def create_deal(req):
                          d.get("source") if d.get("source") in SOURCES else "manual", t, t,
                          t if stage in CLOSED else None, t, t)).lastrowid
     event(req.c, req.shop["id"], did, cl["id"], "created", "")
+    mark_ordered(req.c, did)
     task = d.get("task")
     if isinstance(task, dict) and task.get("dueAt") and stage not in CLOSED:
         add_task(req.c, req.shop["id"], did, cl["id"], task.get("kind") if task.get("kind") in TASK_KINDS else "call",
@@ -479,6 +497,7 @@ def update_deal(req, did):
                    s(d.get("note"), 2000) if "note" in d else deal["note"], t, closed, stage_at,
                    reason if stage == "lost" else "", reason if stage == "returned" else deal["return_reason"], deal["id"]))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, deal["client_id"]))
+    mark_ordered(req.c, deal["id"])
     fresh = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone()
     notified = d.get("notify", True) is not False and notify_stage(req.c, fresh, deal["stage"])
     return {**deal_json(req.c, fresh, full=True), "notified": notified}
@@ -661,13 +680,29 @@ BUYER_STAGE = {"new": "Yangi", "talking": "Yangi", "agreed": "Qabul qilindi", "s
                "won": "Yetkazildi", "lost": "Bekor qilindi", "returned": "Qaytarildi"}
 
 
-def chat_deal(c, shop_id, user_id):
-    """the deal a chat is about: the open one, otherwise the latest"""
+def chat_deal(c, shop_id, user_id, deal_id=None):
+    """the deal a chat is about: the one picked in the chat, else the open one, else the latest"""
     cl = c.execute("SELECT id FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
     if not cl:
         return None
+    if deal_id:
+        d = c.execute("SELECT * FROM crm_deals WHERE id=? AND client_id=?", (to_int(deal_id), cl["id"])).fetchone()
+        if not d:
+            fail("Buyurtma topilmadi", 404)
+        return d
     return c.execute(f"SELECT * FROM crm_deals WHERE client_id=? ORDER BY stage IN {CLOSED}, id DESC LIMIT 1",
                      (cl["id"],)).fetchone()
+
+
+def chat_deal_list(c, shop_id, user_id):
+    """all deals of this buyer in this shop, newest first: the chat can switch between them"""
+    cl = c.execute("SELECT id FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
+    if not cl:
+        return []
+    return [{"id": d["id"], "stage": d["stage"], "stageLabel": STAGE_NAME.get(d["stage"], ""),
+             "buyerLabel": BUYER_STAGE.get(d["stage"], ""), "total": d["total"], "payment": d["payment"],
+             "createdAt": d["created_at"], "items": [i["title"] for i in json.loads(d["items"])][:3]}
+            for d in c.execute("SELECT * FROM crm_deals WHERE client_id=? ORDER BY id DESC LIMIT 50", (cl["id"],))]
 
 
 def chat_actions(d):
@@ -711,11 +746,11 @@ def chat_deal_json(c, d, side):
     return out
 
 
-def chat_action(c, shop_id, user_id, action, reason="", amount=None):
+def chat_action(c, shop_id, user_id, action, reason="", amount=None, deal_id=None):
     """run a chat command on the client's deal -> (fresh deal row, data for the chat status line)"""
     if action not in CHAT_ACTIONS:
         fail("Noto'g'ri amal")
-    d = chat_deal(c, shop_id, user_id)
+    d = chat_deal(c, shop_id, user_id, deal_id)
     if action not in chat_actions(d):
         fail("Bu amalni hozir bajarib bo'lmaydi")
     t = api.now()
@@ -790,6 +825,75 @@ def notify_stage(c, deal, old_stage):
     import chat   # chat imports crm: load it only when needed
     chat.add_message(c, conv, "shop", "crm", "", data)
     return True
+
+
+# ================================================================ orders: deals the seller accepted (or the buyer offered)
+ORDER_FILTER = {"active": "d.stage IN ('new', 'talking', 'agreed', 'shipping')", "won": "d.stage = 'won'",
+                "lost": "d.stage = 'lost'", "returned": "d.stage = 'returned'"}
+IS_ORDER = "(d.ordered_at IS NOT NULL OR EXISTS (SELECT 1 FROM crm_events e WHERE e.deal_id = d.id AND e.kind = 'offer'))"
+
+
+def order_history(c, did):
+    """what the buyer may see of the deal's history"""
+    out = []
+    for e in c.execute("SELECT * FROM crm_events WHERE deal_id=? AND kind IN ('stage', 'payment', 'offer') ORDER BY id", (did,)):
+        dt = json.loads(e["data"] or "{}")
+        if e["kind"] == "offer":
+            out.append({"key": "offer", "at": e["created_at"]})
+        elif e["kind"] == "payment":
+            out.append({"key": "paid" if dt.get("status") == "paid" else "refunded", "amount": dt.get("amount"), "at": e["created_at"]})
+        elif dt.get("new") in STAGE_ACTION and not (dt["new"] == "agreed" and dt.get("old") not in ("new", "talking")):
+            out.append({"key": STAGE_ACTION[dt["new"]], "at": e["created_at"],
+                        "reason": RETURN_REASONS.get(dt.get("reason"), "") if dt["new"] == "returned" else ""})
+    return out
+
+
+def order_json(c, d, for_buyer):
+    out = {"id": d["id"], "stage": d["stage"], "stageLabel": STAGE_NAME.get(d["stage"], ""),
+           "buyerLabel": "Ko'rib chiqilmoqda" if d["stage"] in ("new", "talking") else BUYER_STAGE.get(d["stage"], ""),
+           "items": json.loads(d["items"]), "total": d["total"], "payment": d["payment"], "paidAmount": d["paid_amount"],
+           "refundAmount": d["refund_amount"], "createdAt": d["created_at"], "orderedAt": d["ordered_at"],
+           "updatedAt": d["updated_at"], "returnReason": RETURN_REASONS.get(d["return_reason"], ""),
+           "history": order_history(c, d["id"])}
+    if for_buyer:
+        sh = c.execute("SELECT id, slug, name, logo, phone FROM shops WHERE id=?", (d["shop_id"],)).fetchone()
+        out["shop"] = dict(sh) if sh else None
+        out["convId"] = conv_id(c, d["shop_id"], d["user_id"])
+    else:
+        out.update(client={"id": d["client_id"], "name": d["cname"], "phone": d["cphone"], "convId": conv_id(c, d["shop_id"], d["user_id"])},
+                   note=d["note"], deliveryDate=d["delivery_date"], lostReason=LOST_REASONS.get(d["lost_reason"], ""),
+                   nextActions=[a for a in ("shipping", "delivered") if a in chat_actions(d)])
+    return out
+
+
+@route("GET", r"/api/my/deals", role="user")
+def my_deals(req):
+    """buyer: "Buyurtmalarim" when the site works as classifieds"""
+    rows = req.c.execute(f"""SELECT d.*, cl.user_id FROM crm_deals d JOIN crm_clients cl ON cl.id = d.client_id
+                             WHERE cl.user_id=? AND {IS_ORDER} ORDER BY COALESCE(d.ordered_at, d.created_at) DESC LIMIT 200""",
+                         (req.user["id"],)).fetchall()
+    return [order_json(req.c, d, True) for d in rows]
+
+
+@route("GET", r"/api/crm/orders", role="seller")
+def seller_deal_orders(req):
+    """seller: "Buyurtmalar" — accepted deals and buyers' offers, by status"""
+    st = req.q("status")
+    where = ORDER_FILTER.get(st, "1")
+    q = req.q("q").strip()[:60]
+    params = [req.shop["id"]]
+    extra = ""
+    if q:
+        digits = "".join(ch for ch in q if ch.isdigit())
+        extra = " AND (cl.name LIKE ? OR d.items LIKE ?" + (" OR REPLACE(cl.phone, ' ', '') LIKE ? OR d.id = ?" if digits else "") + ")"
+        params += [f"%{q}%", f"%{q}%"] + ([f"%{digits}%", int(digits)] if digits else [])
+    rows = req.c.execute(f"""SELECT d.*, cl.user_id, cl.name AS cname, cl.phone AS cphone FROM crm_deals d
+                             JOIN crm_clients cl ON cl.id = d.client_id
+                             WHERE d.shop_id=? AND {IS_ORDER} AND {where}{extra}
+                             ORDER BY COALESCE(d.ordered_at, d.created_at) DESC LIMIT 300""", params).fetchall()
+    counts = {k: req.c.execute(f"SELECT COUNT(*) FROM crm_deals d WHERE d.shop_id=? AND {IS_ORDER} AND {w}",
+                               (req.shop["id"],)).fetchone()[0] for k, w in ORDER_FILTER.items()}
+    return {"orders": [order_json(req.c, d, False) for d in rows], "counts": counts}
 
 
 # ================================================================ Telegram reminders

@@ -1963,3 +1963,22 @@ button.ck:hover { border-color: var(--accent); }
 .cm-crmc.ca-delivered b, .cm-crmc.ca-paid b { color: #4ade80; }
 .cm.mine .cm-crmc.ca-cancel b, .cm.mine .cm-crmc.ca-delivered b, .cm.mine .cm-crmc.ca-paid b { color: inherit; }
 .dv-hint { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+/* orders built from CRM deals (classifieds mode) */
+[data-theme] .dbar-st, .dbar-st { color: #fff; }
+.dord .order-head b { font-size: 16px; }
+.dord-who { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; }
+.dord-who .order-shop { font-weight: 700; }
+.dord-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dord-steps span { font-size: 12px; color: var(--muted); padding-top: 8px; border-top: 4px solid var(--line); border-radius: 2px; }
+.dord-steps span.done { border-top-color: #22c55e; color: var(--text); }
+.dord-steps span.now { font-weight: 700; }
+.dord-items { display: flex; flex-direction: column; gap: 8px; }
+.dord-items small { color: var(--muted); white-space: nowrap; }
+.dord .order-total { margin-right: auto; }
+.dord-hist .feed { margin: 10px 0 0; }
+.so-hint { font-size: 13px; margin: 4px 0 12px; }
+.chip .cnt { font-weight: 700; margin-left: 2px; opacity: .8; }
+#soTabs .chip, #bdTabs .chip { text-transform: none; }
+.so-q { margin-top: 12px; }
+.dord-who .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }

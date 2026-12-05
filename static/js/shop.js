@@ -90,7 +90,7 @@ page(/^\/profile$/, () => {
     </form>
     <section class="fsec" style="margin-top:18px">
       <div class="quick-links">
-        ${classifieds() ? "" : `<a class="btn" href="/orders" data-link>${icon("orders")} Buyurtmalarim</a>`}
+        <a class="btn" href="/orders" data-link>${icon("orders")} Buyurtmalarim</a>
         <a class="btn" href="/subscriptions" data-link>${icon("users")} Obunalarim</a>
         ${me.shop ? `<a class="btn" href="/seller" data-link>${icon("store")} Sotuvchi kabineti</a>` : `<a class="btn" href="/open-shop" data-link>${icon("store")} Do'kon ochish</a>`}
         ${me.role === "admin" ? `<a class="btn" href="/admin" data-link>${icon("shield")} Admin panel</a>` : ""}
@@ -509,6 +509,7 @@ function orderItemsHtml(o) {
 }
 
 page(/^\/orders$/, async (m, params) => {
+  if (classifieds()) return buyerDeals();   // orders are the deals agreed in the chat
   const fresh = new Set((params.get("new") || "").split(",").map(Number));
   app.innerHTML = '<div class="page narrow"><h1>Buyurtmalarim</h1><div id="ordersBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div></div>';
   const load = async () => {

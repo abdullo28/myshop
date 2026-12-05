@@ -126,7 +126,7 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
 

@@ -471,6 +471,7 @@ const SELLER_NAV = [
   { path: "/seller", label: "Bosh sahifa", icon: "chart" },
   { path: "/seller/crm", label: "Mijozlar (CRM)", icon: "users", badge: "orders", when: () => classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
+  { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
@@ -499,7 +500,7 @@ function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
   const out = [{ path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
-  if (!classifieds()) out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
+  out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
   if (isStaff()) out.push({ path: "/admin", label: isAdmin() ? "Admin panel" : "Moderator paneli", icon: "shield", badge: "staff" });

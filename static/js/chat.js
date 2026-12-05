@@ -377,26 +377,41 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
   });
   /* the CRM deal of this chat: the seller runs it from here, the buyer sees where the order is */
   const bar = $("#chDealBar", el);
-  let dealInfo = null;
+  let dealInfo = null, pickedDeal = 0;   // pickedDeal: an older order chosen in the bar (0 = the current one)
   const loadBar = async () => {
     if (!bar || !bar.isConnected) return;
-    dealInfo = await api(`/api/chats/${cid}/deal`).catch(() => null);
+    dealInfo = await api(`/api/chats/${cid}/deal${pickedDeal ? "?dealId=" + pickedDeal : ""}`).catch(() => null);
     paintDealBar(bar, dealInfo, side);
   };
   loadBar();
+  const pickDeal = (id) => {
+    if (!bar) return;
+    pickedDeal = id === dealInfo?.deals?.[0]?.id ? 0 : id;
+    loadBar();
+  };
   const runAction = async (action, body = {}) => {
-    const r = await post(`/api/chats/${cid}/deal`, { action, ...body });
+    const dealId = action === "accept" && dealInfo.deal && CRM_CLOSED.includes(dealInfo.deal.stage) ? null : dealInfo.deal?.id;
+    const r = await post(`/api/chats/${cid}/deal`, { action, dealId, ...body });
     if (!msgs.some((x) => x.id === r.message.id)) msgs.push(r.message);
     draw();
     onActivity();
     dealInfo.deal = r.deal;
-    dealInfo.canStart = false;
+    dealInfo.deals = r.deals;
+    pickedDeal = r.deal.id === r.deals[0]?.id ? 0 : r.deal.id;
     paintDealBar(bar, dealInfo, side);
     toast(CHAT_ACTION[action][1]);
   };
+  /* a status card in the chat -> show that order in the bar */
+  box.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-crm-deal]");
+    if (!c) return;
+    if (side === "shop") pickDeal(Number(c.dataset.crmDeal));
+    else navigate("/orders#d" + c.dataset.crmDeal);
+  });
   bar?.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-ca], [data-ca-menu], [data-deal-open]");
+    const b = e.target.closest("[data-ca], [data-ca-menu], [data-deal-open], [data-deal-list]");
     if (!b || !dealInfo) return;
+    if (b.dataset.dealList !== undefined) return dealListMenu(dealInfo, side, pickDeal);
     if (b.dataset.dealOpen !== undefined) return dealView(Number(b.dataset.dealOpen), loadBar);
     if (b.dataset.caMenu !== undefined) return dealActionsMenu(dealInfo, (a) => dealActionForm(a, dealInfo, runAction));
     const a = b.dataset.ca;
@@ -831,7 +846,7 @@ function msgHtml(m, side, peerName = "") {
     </div>`;
   } else if (m.kind === "crm") {
     const [ic, label] = CHAT_ACTION[d.action] || ["•", ""];
-    body = `<div class="cm-card cm-crmc ca-${esc(d.action)}"><span class="cmc-ic">${ic}</span>
+    body = `<div class="cm-card cm-crmc ca-${esc(d.action)}" data-crm-deal="${d.dealId}" role="button" tabindex="0" title="Buyurtmani ko'rish"><span class="cmc-ic">${ic}</span>
       <div class="cmc-t"><b>${label}</b>
         ${d.amount ? `<span class="cmi-p">${fmtPrice(d.amount)}</span>` : ""}
         ${d.reasonLabel ? `<small>Sabab: ${esc(d.reasonLabel)}</small>` : ""}
@@ -938,10 +953,13 @@ function paintDealBar(bar, info, side) {
   const d = info?.deal;
   if (!info?.enabled || (side === "user" && (!d || ["new", "talking"].includes(d.stage) && !d.payment))) { bar.hidden = true; return; }
   bar.hidden = false;
+  const n = info.deals?.length || 0;
+  const list = n > 1 ? `<button type="button" class="btn sm dbar-list" data-deal-list title="Barcha buyurtmalar">📋 <span>${n}</span></button>` : "";
   if (side === "user") {   // the buyer: just where the order is
     bar.innerHTML = `<div class="dbar dbar-user"><span class="dbar-st st-${esc(d.stage)}">${esc(d.stageLabel)}</span>
       <span class="dbar-t">Buyurtma #${d.id}${d.total ? ` · <b>${fmtPrice(d.total)}</b>` : ""}</span>
-      ${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}</div>`;
+      ${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}
+      <a class="btn sm" href="/orders#d${d.id}" data-link>Buyurtmalarim</a></div>`;
     return;
   }
   if (!d) {
@@ -956,9 +974,25 @@ function paintDealBar(bar, info, side) {
       <span class="dbar-l1"><span class="dbar-st st-${esc(d.stage)}">${esc(info.stages[d.stage] || d.stage)}</span>
         <b>${fmtPrice(d.total)}</b>${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}</span>
       <small><span>#${d.id}</span> · <span translate="no">${esc(what)}</span></small></button>
-    ${p ? `<button type="button" class="btn sm btn-primary dbar-next" data-ca="${p}">${CHAT_ACTION[p][0]} <span>${CHAT_ACTION[p][2]}</span></button>` : ""}
+    ${list}${p ? `<button type="button" class="btn sm btn-primary dbar-next" data-ca="${p}">${CHAT_ACTION[p][0]} <span>${CHAT_ACTION[p][2]}</span></button>` : ""}
     <button type="button" class="icon-btn dbar-more" data-ca-menu aria-label="Barcha amallar" title="Barcha amallar">⚡</button>
   </div>`;
+}
+
+function dealListMenu(info, side, pick) {
+  const cur = info.deal?.id;
+  const m = modal(`<h2>Buyurtmalar</h2>
+    <p class="sub">Shu xaridorning barcha kelishuvlari. Tanlang — panel va buyruqlar o'sha buyurtma uchun ishlaydi.</p>
+    <div class="ca-list">${info.deals.map((x) => `<button type="button" class="ca-row dl-row ${x.id === cur ? "on" : ""}" data-id="${x.id}">
+      <span class="dbar-st st-${esc(x.stage)}">${esc(side === "shop" ? x.stageLabel : x.buyerLabel)}</span>
+      <span class="dl-t"><b>#${x.id} · ${fmtPrice(x.total)}</b>${PAY_BADGE[x.payment] ? ` <span class="dbar-pay ${PAY_BADGE[x.payment][0]}">${PAY_BADGE[x.payment][1]}</span>` : ""}
+        <small translate="no">${esc(x.items.join(", ") || "—")}</small><small>${fmtDate(x.createdAt)}</small></span></button>`).join("")}</div>`);
+  $(".ca-list", m).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    m.close();
+    pick(Number(b.dataset.id));
+  });
 }
 
 function dealActionsMenu(info, pick) {

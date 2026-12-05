@@ -300,8 +300,9 @@ def chat_deal(req, cid):
     conv, side = access(req, cid)
     if api.CHECKOUT:
         return {"deal": None, "enabled": False}
-    d = crm.chat_deal(req.c, conv["shop_id"], conv["user_id"])
-    out = {"enabled": True, "deal": crm.chat_deal_json(req.c, d, side)}
+    d = crm.chat_deal(req.c, conv["shop_id"], conv["user_id"], req.q("dealId"))
+    out = {"enabled": True, "deal": crm.chat_deal_json(req.c, d, side),
+           "deals": crm.chat_deal_list(req.c, conv["shop_id"], conv["user_id"])}
     if side == "shop":
         out.update(actions={k: {"icon": i, "label": l} for k, (i, l) in crm.CHAT_ACTIONS.items()},
                    lostReasons=crm.LOST_REASONS, returnReasons=crm.RETURN_REASONS,
@@ -326,10 +327,12 @@ def chat_deal_action(req, cid):
     if note:
         import moderation
         moderation.guard(req, note)
-    deal, data = crm.chat_action(req.c, conv["shop_id"], conv["user_id"], d.get("action"), s(d.get("reason"), 20), amount)
+    deal, data = crm.chat_action(req.c, conv["shop_id"], conv["user_id"], d.get("action"), s(d.get("reason"), 20), amount,
+                                 d.get("dealId"))
     mid = add_message(req.c, conv, "shop", "crm", note, data)
     m = req.c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
-    return {"deal": crm.chat_deal_json(req.c, deal, "shop"), "message": message_json(req.c, m, "shop", {})}
+    return {"deal": crm.chat_deal_json(req.c, deal, "shop"), "message": message_json(req.c, m, "shop", {}),
+            "deals": crm.chat_deal_list(req.c, conv["shop_id"], conv["user_id"])}
 
 
 @route("GET", r"/api/chats/(\d+)", role="user")
