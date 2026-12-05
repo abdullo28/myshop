@@ -297,7 +297,9 @@ function productHtml(p) {
       <div class="shop"><span class="dot kind-${p.kind}">${I[p.kind]}</span>${esc(shop)}</div>
       <div class="ptitle">${esc(L(p.title, p.titleRu) || KIND_NAME[p.kind] + " sahifasida ko'rish")}</div>
     </a>
-    ${internal
+    ${internal && classifieds()
+      ? `<button class="cart" data-chat-item="${p.itemId}" title="Sotuvchiga yozish" aria-label="Sotuvchiga yozish">${I.chat}</button>`
+      : internal
       ? (soldOut ? `<span class="soldout">Tugagan</span>`
         : p.hasVariants ? `<button class="cart" data-act="pick-variant" data-item="${p.itemId}" title="Variantni tanlang" aria-label="Variantni tanlang">${I.cartPlus}</button>`
         : `<button class="cart" data-act="add-cart" data-item="${p.itemId}" title="Savatga qo'shish" aria-label="Savatga qo'shish">${I.cartPlus}</button>`)
@@ -368,7 +370,7 @@ async function quickView(itemId) {
         <a class="qv-more" href="/p/${it.id}" data-link>Mahsulot sahifasini ochish ›</a>
       </div>
     </div>
-    <div class="qv-foot">${it.stock > 0 ? buyRowHtml() : `<button class="btn wide" disabled>Hozircha tugagan</button>`}</div>`;
+    <div class="qv-foot">${it.stock > 0 || classifieds() ? buyRowHtml(it) : `<button class="btn wide" disabled>Hozircha tugagan</button>`}</div>`;
   info.appendChild(qv);
   void qv.offsetWidth; // start the slide-in transition
   qv.classList.add("show");

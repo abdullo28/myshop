@@ -243,12 +243,17 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     return out
 
 
+# E'lonlar doskasi rejimi (standart): savat, checkout va buyurtmalar o'chiq, xaridor sotuvchi bilan
+# chat / telefon orqali bog'lanadi, sotuvchi savdoni CRM'da yuritadi. MYSHOP_CHECKOUT=1 — eski marketpleys rejimi.
+CHECKOUT = os.environ.get("MYSHOP_CHECKOUT") == "1"
+
+
 @route("GET", r"/api/config")
 def config(req):
     return {
         "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
         "devLogin": auth.DEV_LOGIN, "categories": CATEGORIES, "regions": REGIONS,
-        "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES,
+        "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES, "checkout": CHECKOUT,
     }
 
 
@@ -905,6 +910,8 @@ def add_event(c, order_id, status, actor, note=""):
 
 @route("POST", r"/api/orders", role="user")
 def create_order(req):
+    if not CHECKOUT:
+        fail("Saytda buyurtma berish o'chirilgan. Sotuvchi bilan chat yoki telefon orqali bog'laning.")
     d = req.body
     name = s(d.get("name"), 60)
     if len(name) < 2:
@@ -1132,6 +1139,7 @@ def seller_stats(req):
         "ordersDone": one("SELECT COUNT(*) FROM orders WHERE shop_id=? AND status='delivered'", sid),
         "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE shop_id=? AND status='delivered'", sid),
         "lowStock": one("SELECT COUNT(*) FROM items WHERE shop_id=? AND active=1 AND stock <= 3", sid),
+        "leadsNew": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='new'", sid),
     }
 
 

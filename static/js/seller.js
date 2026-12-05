@@ -87,13 +87,17 @@ page(/^\/open-shop$/, () => {
   if (state.me.shop) return navigate("/seller", true);
   app.innerHTML = `<div class="form-wrap">
     <h1>Do'kon ochish</h1>
-    <p>Do'kon oching, mahsulotlaringizni qo'shing va videolar orqali soting. Buyurtmalar kabinetingizga tushadi.</p>
-    <div class="steps"><span>1. Do'kon</span><span>2. Mahsulotlar</span><span>3. Video</span><span>4. Buyurtmalar</span></div>
+    <p>${classifieds() ? "Do'kon oching, mahsulotlaringizni qo'shing va videolar orqali soting. Xaridorlar chat yoki telefon orqali bog'lanadi, ular CRM'ingizga tushadi."
+      : "Do'kon oching, mahsulotlaringizni qo'shing va videolar orqali soting. Buyurtmalar kabinetingizga tushadi."}</p>
+    <div class="steps"><span>1. Do'kon</span><span>2. Mahsulotlar</span><span>3. Video</span><span>${classifieds() ? "4. Mijozlar" : "4. Buyurtmalar"}</span></div>
     <form class="form" id="shopForm" novalidate>
       ${shopFormHtml({}, true)}
+      <label class="agree"><input type="checkbox" name="agree" required> <span>Men <a href="/terms" target="_blank">Foydalanuvchi shartnomasi</a> va
+        <a href="/privacy" target="_blank">Maxfiylik siyosati</a> bilan tanishdim va roziman. Mahsulotlarim, narxlar va savdo uchun o'zim javob beraman.</span></label>
       <button type="submit" class="btn btn-primary big">Do'konni ochish</button>
     </form></div>`;
   bindShopForm($("#shopForm"), async (data) => {
+    if (!data.agree) throw new Error("Shartnomaga rozilik belgisini qo'ying");
     const r = await post("/api/shops", data);
     state.me = r.user;
     toast("Do'kon ochildi! Endi mahsulot qo'shing.");
@@ -102,13 +106,13 @@ page(/^\/open-shop$/, () => {
 }, { auth: true });
 
 /* ================================================================ seller cabinet */
-const SELLER_TITLES = { "": "Bosh sahifa", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari" };
+const SELLER_TITLES = { "": "Bosh sahifa", crm: "Mijozlar (CRM)", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari" };
 const ACTION_LABEL = { confirmed: "Tasdiqlash", shipping: "Yo'lga chiqarish", delivered: "Yetkazildi", cancelled: "Bekor qilish" };
 const SEARCH_IC = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 function refreshSellerBadge() {
   api("/api/seller/stats").then((s) => {
-    state.sellerNew = s.ordersNew;
+    state.sellerNew = classifieds() ? s.leadsNew : s.ordersNew;
     paintUnread();
   }).catch(() => {});
 }
@@ -117,12 +121,12 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
   const sh = state.me.shop;
   app.innerHTML = `<div class="page cabinet seller">
-    <nav class="ptabs mtabs">${SELLER_NAV.map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
+    <nav class="ptabs mtabs">${sellerNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
     <div class="sp-head"><h1>${SELLER_TITLES[tab] ?? SELLER_TITLES[""]}</h1><div class="sp-acts" id="spActs"></div></div>
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
 
@@ -130,6 +134,7 @@ const videoBtn = () => `<a class="btn btn-primary" href="/add" data-link>${icon(
 
 async function sellerOverview(box) {
   $("#spActs").innerHTML = videoBtn();
+  if (classifieds()) return crmOverview(box);
   const s = await api("/api/seller/stats");
   box.innerHTML = `
     <div class="stats">

@@ -16,6 +16,7 @@ import re
 
 import api
 import auth
+import crm
 import db
 from web import fail, money, route, s, to_int
 
@@ -127,6 +128,9 @@ def add_message(c, conv, sender, kind, text="", data=None, notify=True):
     sets = ", ".join(f"{side}_unread = {side}_unread + 1" for side in targets)
     c.execute(f"UPDATE conversations SET {sets}, last_text=?, updated_at=? WHERE id=?",
               (preview(kind, text, data)[:200], t, conv["id"]))
+    if sender == "user" and kind not in ("order", "receipt", "status"):
+        # the buyer wrote -> lead in the seller's CRM
+        crm.lead(c, conv["shop_id"], conv["user_id"], "chat", data.get("itemId") if kind == "item" else None)
     if notify and sender in SIDES:
         side = targets[0]
         if conv[f"{side}_unread"] == 0:  # don't spam: only the first unread message
@@ -352,6 +356,8 @@ def send(req, cid):
         imgs = json.loads(it["images"] or "[]")
         data = {"itemId": it["id"], "title": it["title"], "titleRu": it["title_ru"], "price": it["price"],
                 "oldPrice": it["old_price"], "image": imgs[0] if imgs else "", "sku": it["sku"]}
+    elif kind in ("order", "receipt") and not api.CHECKOUT:
+        fail("Saytda buyurtma va to'lov o'chirilgan")
     elif kind == "order":
         data = {"orderId": own_order(req, conv, d.get("orderId"))["id"]}
     elif kind == "receipt":

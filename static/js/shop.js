@@ -22,7 +22,7 @@ page(/^\/login$/, (m, params) => {
         <button class="btn btn-primary">Kirish</button>
       </form>` : ""}
     ${none ? `<p class="form-error show">Kirish usullari hali sozlanmagan. Administrator README.md bo'yicha GOOGLE_CLIENT_ID va TELEGRAM_BOT_TOKEN ni o'rnatishi kerak.</p>` : ""}
-    <p class="fine">Kirish orqali siz foydalanish shartlariga rozilik bildirasiz.</p>
+    <p class="fine">Kirish orqali siz <a href="/terms" data-link>Foydalanuvchi shartnomasi</a> va <a href="/privacy" data-link>Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>
   </div></div>`;
 
   const done = (r) => {
@@ -90,7 +90,7 @@ page(/^\/profile$/, () => {
     </form>
     <section class="fsec" style="margin-top:18px">
       <div class="quick-links">
-        <a class="btn" href="/orders" data-link>${icon("orders")} Buyurtmalarim</a>
+        ${classifieds() ? "" : `<a class="btn" href="/orders" data-link>${icon("orders")} Buyurtmalarim</a>`}
         <a class="btn" href="/subscriptions" data-link>${icon("users")} Obunalarim</a>
         ${me.shop ? `<a class="btn" href="/seller" data-link>${icon("store")} Sotuvchi kabineti</a>` : `<a class="btn" href="/open-shop" data-link>${icon("store")} Do'kon ochish</a>`}
         ${me.role === "admin" ? `<a class="btn" href="/admin" data-link>${icon("shield")} Admin panel</a>` : ""}
@@ -127,7 +127,8 @@ function itemCardHtml(it) {
     <div class="icard-body">
       <div class="price">${it.options?.length ? "dan " : ""}${fmtPrice(it.price)}${it.oldPrice ? `<s>${fmtMoney(it.oldPrice)}</s>` : ""}</div>
       <a class="ititle" href="/p/${it.id}" data-link>${esc(itemTitle(it))}</a>
-      ${it.stock <= 0 ? `<button class="btn sm" disabled>Tugagan</button>`
+      ${classifieds() ? `<button class="btn btn-primary sm" data-chat-item="${it.id}">${icon("chat", 18)} Yozish</button>`
+        : it.stock <= 0 ? `<button class="btn sm" disabled>Tugagan</button>`
         : it.options?.length ? `<button class="btn btn-primary sm" data-act="pick-variant" data-item="${it.id}">${icon("cartPlus", 18)} Tanlash</button>`
         : `<button class="btn btn-primary sm" data-act="add-cart" data-item="${it.id}">${icon("cartPlus", 18)} Savatga</button>`}
     </div>
@@ -208,19 +209,22 @@ page(/^\/p\/(\d+)$/, async (m) => {
             <div class="vopt-h">${esc(L(o.name.uz, o.name.ru))}: <b data-selname></b></div>
             <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
           </div>`).join("")}</div>` : ""}
-        ${it.stock > 0 ? `
+        ${classifieds() ? `${contactBtns(sh, it.id)}
+        <div class="deliv">${icon("clock", 18)} Narx, yetkazib berish va to'lovni sotuvchi bilan o'zingiz kelishasiz</div>` : ""}
+        ${!classifieds() && it.stock > 0 ? `
         <div class="buy-row">
           <div class="qty"><button data-q="-1">−</button><input id="qty" value="1" inputmode="numeric"><button data-q="1">+</button></div>
           <button class="btn btn-primary" id="addBtn">${icon("cartPlus", 20)} Savatga</button>
           <button class="btn btn-light" id="buyBtn">Hoziroq xarid</button>
         </div>` : ""}
-        <div class="deliv">${icon("clock", 18)} Yetkazib berish sana va vaqtini buyurtmada tanlaysiz · To'lov qabul qilganda</div>
+        ${classifieds() ? "" : `<div class="deliv">${icon("clock", 18)} Yetkazib berish sana va vaqtini buyurtmada tanlaysiz · To'lov qabul qilganda</div>`}
         <a class="seller-card" href="/s/${esc(sh.slug)}" data-link>
           ${avatarHtml(sh.name, sh.logo)}
           <div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${fmtNum(sh.subscribers)} obunachi</small></div>
           ${sh.isOwner ? "" : `<button class="follow ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`}
         </a>
-        ${sh.isOwner ? "" : `<button class="btn chat-ask" data-chat-shop="${sh.id}" data-chat-item="${it.id}">${icon("chat", 18)} Sotuvchiga savol berish</button>`}
+        ${sh.isOwner || classifieds() ? "" : `<button class="btn chat-ask" data-chat-shop="${sh.id}" data-chat-item="${it.id}">${icon("chat", 18)} Sotuvchiga savol berish</button>`}
+        ${classifieds() && !sh.isOwner ? SAFETY_NOTE : ""}
         ${desc ? `<h3>Tavsif</h3><p class="item-desc">${esc(desc)}</p>` : ""}
       </div>
     </div>
@@ -300,6 +304,7 @@ page(/^\/p\/(\d+)$/, async (m) => {
 
 /* ================================================================ cart */
 page(/^\/cart$/, async () => {
+  if (classifieds()) return navigate("/", true);
   app.innerHTML = '<div class="page narrow"><h1>Savat</h1><div id="cartBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div></div>';
   await renderCart();
 });
@@ -414,6 +419,7 @@ async function renderCart() {
 
 /* ================================================================ checkout */
 page(/^\/checkout$/, async () => {
+  if (classifieds()) return navigate("/", true);
   const lines = (await loadCartItems().catch(() => [])).filter((l) => l.available && l.stock >= l.qty);
   if (!lines.length) return navigate("/cart", true);
   const cfg = state.config, me = state.me;

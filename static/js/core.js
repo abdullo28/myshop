@@ -175,6 +175,29 @@ function variantLabel(item, v) {
   }).join(", ");
 }
 
+/* classifieds board mode (default): no cart / checkout, the buyer contacts the seller (chat, phone, Telegram) */
+const classifieds = () => !state.config?.checkout;
+const tgUser = (t) => String(t || "").trim().replace(/^@/, "").replace(/^(https?:\/\/)?(t\.me|telegram\.me)\//i, "").replace(/[^\w]/g, "");
+/** "Yozish" / "Qo'ng'iroq" / Telegram buttons of a shop (itemId: the product the buyer asks about) */
+function contactBtns(shop, itemId = 0) {
+  if (!shop || shop.isOwner) return "";
+  const tel = (shop.phone || "").replace(/[^\d+]/g, "");
+  const tg = tgUser(shop.telegram);
+  const meta = `data-shop="${shop.id}" data-item="${itemId || ""}"`;
+  return `<div class="contact-row">
+    <button type="button" class="btn btn-primary" data-chat-shop="${shop.id}" ${itemId ? `data-chat-item="${itemId}"` : ""}>${icon("chat", 18)} Yozish</button>
+    ${tel ? `<a class="btn" href="tel:${esc(tel)}" data-contact="call" ${meta}>${icon("phone", 18)} Qo'ng'iroq</a>` : ""}
+    ${tg ? `<a class="btn tg" href="https://t.me/${esc(tg)}" target="_blank" rel="noopener" data-contact="telegram" ${meta} title="Telegram">${I.telegram}<span>Telegram</span></a>` : ""}
+  </div>`;
+}
+/* a call / Telegram click becomes a lead in the shop's CRM (only for signed-in buyers) */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-contact]");
+  if (!a || !state.me) return;
+  post("/api/crm/contact", { kind: a.dataset.contact, shopId: Number(a.dataset.shop), itemId: Number(a.dataset.item) || 0 }).catch(() => {});
+});
+const SAFETY_NOTE = `<div class="safety">${icon("shield", 18)}<span><b>Xavfsizlik:</b> mahsulotni ko'rmasdan oldindan pul o'tkazmang. Shubhali xabar bo'lsa, chatda «Shikoyat qilish» tugmasini bosing.</span></div>`;
+
 /* ---------- buy box: variant picker + qty + "Savatga", shared by the pop-up sheet and the feed quick view */
 function vOptsHtml(it) {
   if (!it.options.length) return "";
@@ -183,7 +206,7 @@ function vOptsHtml(it) {
       <div class="vvals">${o.values.map((v) => `<button type="button" class="vval" data-v="${esc(v.uz)}">${esc(L(v.uz, v.ru))}</button>`).join("")}</div>
     </div>`).join("")}</div>`;
 }
-const buyRowHtml = () => `<div class="vs-foot">
+const buyRowHtml = (it) => classifieds() ? contactBtns(it?.shop, it?.id) : `<div class="vs-foot">
     <div class="qty"><button type="button" data-q="-1">−</button><input data-qty value="1" inputmode="numeric"><button type="button" data-q="1">+</button></div>
     <button type="button" class="btn btn-primary" data-add>${icon("cartPlus", 20)} Savatga</button>
   </div>`;
@@ -390,17 +413,21 @@ const NAV = [
 
 const SELLER_NAV = [
   { path: "/seller", label: "Bosh sahifa", icon: "chart" },
-  { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders" },
+  { path: "/seller/crm", label: "Mijozlar (CRM)", icon: "users", badge: "orders", when: () => classifieds() },
+  { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
 ];
 
+const sellerNav = () => SELLER_NAV.filter((n) => !n.when || n.when());
+
 function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
-  const out = [{ path: "/orders", label: "Buyurtmalarim", icon: "orders" }, { path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
+  const out = [{ path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
+  if (!classifieds()) out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
   if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield", badge: "reports" });
@@ -420,28 +447,30 @@ function renderChrome() {
     const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
     $("#nav").innerHTML = `<a class="shop-switch" href="/s/${esc(sh.slug)}" data-link title="Do'konni ko'rish">${avatarHtml(sh.name, sh.logo, "avatar sm")}
         <span class="ss-t"><b>${esc(sh.name)}</b><small>Do'konni ko'rish</small></span>${I.ext}</a>`
-      + SELLER_NAV.map(sl).join("")
+      + sellerNav().map(sl).join("")
       + `<div class="nav-sep"></div>` + sl({ path: "/", label: "Saytga qaytish", icon: "feed" });
   } else {
     $("#nav").innerHTML = NAV.map(link).join("") + (cab.length ? `<div class="nav-sep"></div>` + cab.map(link).join("") : "");
   }
   $("#sideCats").innerHTML = "<h4>Kategoriyalar</h4>" + state.categories.map((c) =>
-    `<a href="/explore?c=${encodeURIComponent(c)}" data-link class="${path === "/explore" && state.category === c ? "active" : ""}">${esc(c)}</a>`).join("");
+    `<a href="/explore?c=${encodeURIComponent(c)}" data-link class="${path === "/explore" && state.category === c ? "active" : ""}">${esc(c)}</a>`).join("")
+    + `<div class="legal-links"><a href="/terms" data-link>Foydalanuvchi shartnomasi</a><a href="/privacy" data-link>Maxfiylik siyosati</a></div>`;
 
   const cartN = state.cart.reduce((a, l) => a + l.qty, 0);
   const me = state.me;
   $("#topRight").innerHTML = `
     <a class="top-btn create" href="/add" data-link>${I.plus}<span>Yaratish</span></a>
     ${me ? `<a class="top-btn icon chat-btn" href="${me.shop && (state.unread?.shop || 0) > (state.unread?.user || 0) ? "/seller/chats" : "/chats"}" data-link aria-label="Xabarlar" title="Xabarlar">${I.chat}<b class="cart-badge" data-badge="allchats" hidden></b></a>` : ""}
-    <a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>
+    ${classifieds() ? "" : `<a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>`}
     <button class="top-btn lang-btn" id="langBtn" translate="no" title="${{ uz: "Tilni almashtirish", ru: "Сменить язык", en: "Change language" }[LANG]}">${LANGS.find(([c]) => c === LANG)[1]}</button>
     <button class="top-btn icon" id="themeBtn" aria-label="Mavzuni almashtirish">${document.documentElement.dataset.theme === "light" ? I.moon : I.sun}</button>
     ${me ? `<button class="me-btn" id="meBtn" aria-label="Profil">${avatarHtml(me.name, me.avatar, "avatar sm")}</button>`
          : `<a class="btn btn-light login-btn" href="/login" data-link>Kirish</a>`}`;
 
   const bottom = [NAV[0], NAV[1], { path: "/add", label: "Yaratish", icon: "plus" },
-    { path: "/cart", label: "Savat", icon: "cart" }, { path: me ? "/profile" : "/login", label: me ? "Profil" : "Kirish", icon: "user" }];
-  $("#bottomNav").innerHTML = bottom.map((n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}">${I[n.icon]}<span>${n.label}</span>${n.path === "/cart" ? `<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b>` : ""}</a>`).join("");
+    classifieds() ? { path: "/chats", label: "Xabarlar", icon: "chat", badge: "allchats" } : { path: "/cart", label: "Savat", icon: "cart" },
+    { path: me ? "/profile" : "/login", label: me ? "Profil" : "Kirish", icon: "user" }];
+  $("#bottomNav").innerHTML = bottom.map((n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}">${I[n.icon]}<span>${n.label}</span>${n.path === "/cart" ? `<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b>` : ""}${n.badge ? `<b class="cart-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("");
   if (typeof paintUnread === "function") paintUnread();
 }
 

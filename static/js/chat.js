@@ -102,12 +102,17 @@ document.addEventListener("click", async (e) => {
 
 /* ---------- "write to the seller" / "write to the buyer" buttons anywhere on the site */
 document.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-chat-shop], [data-chat-order]");
+  const b = e.target.closest("[data-chat-shop], [data-chat-order], [data-chat-item]");
   if (!b) return;
   e.preventDefault();
   e.stopPropagation();
   if (!state.me) return loginRedirect();
   try {
+    if (!b.dataset.chatShop && b.dataset.chatItem && !b.dataset.chatOrder) {   // a product card: find its shop
+      const it = await api("/api/items/" + b.dataset.chatItem);
+      if (it.shop.isOwner) return toast("Bu sizning mahsulotingiz");
+      b.dataset.chatShop = it.shop.id;
+    }
     if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
       const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
       document.querySelector("dialog[open]")?.close();
@@ -239,8 +244,8 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
         <div class="dd-menu cc-menu" id="ccMenu" hidden>
           <button type="button" data-att="image">${icon("image", 18)} Rasm</button>
           <button type="button" data-att="item">${icon("bag", 18)} Mahsulot</button>
-          <button type="button" data-att="order">${icon("orders", 18)} Buyurtma</button>
-          ${side === "user" ? `<button type="button" data-att="receipt">${RECEIPT_IC} To'lov cheki</button>` : ""}
+          ${classifieds() ? "" : `<button type="button" data-att="order">${icon("orders", 18)} Buyurtma</button>`}
+          ${side === "user" && !classifieds() ? `<button type="button" data-att="receipt">${RECEIPT_IC} To'lov cheki</button>` : ""}
         </div>
       </div>
       <textarea id="ccText" rows="1" maxlength="2000" placeholder="Xabar yozing…"></textarea>
@@ -741,7 +746,7 @@ function msgHtml(m, side, peerName = "") {
     body = `<div class="cm-card cm-item">
       <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
         <div><b>${esc(L(d.title, d.titleRu))}</b><span class="cmi-p">${fmtPrice(d.price)}${d.oldPrice ? ` <s>${fmtPrice(d.oldPrice)}</s>` : ""}</span>${d.sku ? `<small>SKU: ${esc(d.sku)}</small>` : ""}</div></a>
-      ${side === "user" ? `<button class="btn btn-primary sm" data-pick="${d.itemId}">${icon("cartPlus", 16)} Savatga</button>` : ""}
+      ${side === "user" && !classifieds() ? `<button class="btn btn-primary sm" data-pick="${d.itemId}">${icon("cartPlus", 16)} Savatga</button>` : ""}
     </div>`;
   } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
   else if (m.kind === "receipt") {

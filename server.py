@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import api  # noqa: F401  (registers routes)
 import bulk  # noqa: F401  (Excel import / export routes)
 import chat  # noqa: F401  (buyer <-> seller chat)
+import crm  # noqa: F401  (seller CRM: clients, deals)
 import auth
 import db
 from web import ROUTES, FileResult, HttpError, Request
