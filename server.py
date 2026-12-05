@@ -27,6 +27,8 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_JSON = 64 * 1024
 MAX_RAW = 5 * 1024 * 1024 + 1024
+UPLOAD_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif",
+                "webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg"}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -72,7 +74,7 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path.startswith("/api/"):
             return self.handle_api("GET")
-        m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif))", u.path)
+        m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif|webm|ogg|m4a|mp3))", u.path)
         if m:
             return self.send_upload(m.group(1))
         last = u.path.rsplit("/", 1)[-1]
@@ -84,10 +86,29 @@ class Handler(SimpleHTTPRequestHandler):
         path = os.path.join(api.UPLOAD_DIR, name)
         if not os.path.isfile(path):
             return self.send_json({"error": "Topilmadi"}, 404)
-        ctype = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}[name.rsplit(".", 1)[1]]
+        ctype = UPLOAD_TYPES[name.rsplit(".", 1)[1]]
         with open(path, "rb") as f:
             data = f.read()
-        self.send_response(200)
+        # byte ranges: Safari plays audio only when the server supports them
+        rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        start, end = 0, len(data) - 1
+        if rng and (rng.group(1) or rng.group(2)):
+            if rng.group(1):
+                start = int(rng.group(1))
+                end = min(int(rng.group(2)), end) if rng.group(2) else end
+            else:  # last N bytes
+                start = max(0, len(data) - int(rng.group(2)))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+            data = data[start:end + 1]
+        else:
+            self.send_response(200)
+        self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "public, max-age=31536000, immutable")

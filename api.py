@@ -495,6 +495,36 @@ def upload(req):
     return 201, {"url": f"/uploads/{name}"}
 
 
+def audio_ext(data):
+    if data.startswith(b"\x1aE\xdf\xa3"):
+        return "webm"
+    if data.startswith(b"OggS"):
+        return "ogg"
+    if data[4:8] == b"ftyp":
+        return "m4a"
+    if data.startswith(b"ID3") or data[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "mp3"
+    return None
+
+
+@route("POST", r"/api/upload/audio", role="user", raw=True)
+def upload_audio(req):
+    """voice messages recorded in the browser (webm / ogg / mp4 / mp3)"""
+    data = req.raw or b""
+    if len(data) < 100:
+        fail("Ovozli xabar juda qisqa")
+    if len(data) > 5 * 1024 * 1024:
+        fail("Ovozli xabar 5 MB dan oshmasin")
+    ext = audio_ext(data)
+    if not ext:
+        fail("Bu formatdagi ovozli xabarni yuklab bo'lmaydi")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    name = f"{secrets.token_urlsafe(12)}.{ext}"
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
+        f.write(data)
+    return 201, {"url": f"/uploads/{name}"}
+
+
 # ================================================================ shops
 def validate_shop(d, creating):
     out = {

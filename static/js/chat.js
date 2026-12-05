@@ -9,6 +9,8 @@ const UNREAD_POLL_MS = 20000;
 let chatTimers = [];
 
 function teardownChat() {
+  voiceStop();
+  recCancel?.();
   chatTimers.forEach(clearInterval);
   chatTimers = [];
 }
@@ -165,7 +167,12 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
         </div>
       </div>
       <textarea id="ccText" rows="1" maxlength="2000" placeholder="Xabar yozing…"></textarea>
-      <button class="btn btn-primary cc-send" aria-label="Yuborish">${SEND_IC}</button>
+      <div class="cc-rec" id="ccRec" hidden>
+        <button type="button" class="icon-btn" id="recDel" aria-label="Bekor qilish" title="Bekor qilish">${icon("trash", 18)}</button>
+        <span class="rec-dot"></span><b class="rec-time" id="recTime">0:00</b><span class="rec-hint">Ovoz yozilmoqda…</span>
+      </div>
+      <button type="button" class="btn btn-primary cc-send cc-mic" id="ccMic" aria-label="Ovozli xabar" title="Ovozli xabar">${MIC_IC}</button>
+      <button class="btn btn-primary cc-send" id="ccSend" aria-label="Yuborish" hidden>${SEND_IC}</button>
       <input type="file" id="ccImg" accept="image/*" hidden>
     </form>`;
   const box = $("#msgs", el);
@@ -181,6 +188,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       ? "Sotuvchiga savolingizni yozing: mahsulot, o'lcham, yetkazib berish yoki to'lov haqida."
       : "Xaridorga birinchi bo'lib yozing."}</p></div>`;
     if (stick) box.scrollTop = box.scrollHeight;
+    voicePaint();
   };
   draw();
   $$("img", box).forEach((im) => im.addEventListener("load", () => { box.scrollTop = box.scrollHeight; }, { once: true }));
@@ -225,7 +233,9 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   /* composer */
   const ta = $("#ccText", el);
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + "px"; ta.style.overflowY = ta.scrollHeight > 140 ? "auto" : "hidden"; };
-  ta.addEventListener("input", grow);
+  const micBtn = $("#ccMic", el), sendBtn = $("#ccSend", el);
+  const syncBtns = () => { const typed = !!ta.value.trim(); micBtn.hidden = typed || recording; sendBtn.hidden = !typed && !recording; };
+  ta.addEventListener("input", () => { grow(); syncBtns(); });
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#compose", el).requestSubmit(); }
   });
@@ -235,9 +245,39 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     if (!text) return;
     ta.value = "";
     grow();
-    try { await send({ kind: "text", text }); } catch (err) { ta.value = text; toast(err.message); }
+    syncBtns();
+    try { await send({ kind: "text", text }); } catch (err) { ta.value = text; syncBtns(); toast(err.message); }
     ta.focus();
   });
+
+  /* voice messages: tap the mic -> recording; trash cancels, the send button sends */
+  let recording = false;
+  const recUi = (on) => {
+    recording = on;
+    $("#compose", el).classList.toggle("recording", on);
+    $("#ccRec", el).hidden = !on;
+    ta.hidden = on;
+    syncBtns();
+  };
+  micBtn.addEventListener("click", async () => {
+    try {
+      await recStart((sec) => { const t = $("#recTime", el); if (t) t.textContent = fmtDur(sec); });
+      recUi(true);
+    } catch (err) { toast(err.message); }
+  });
+  $("#recDel", el).addEventListener("click", () => { recCancel?.(); recUi(false); });
+  const sendVoice = async () => {
+    const r = await recFinish();
+    recUi(false);
+    if (!r) return;
+    if (r.duration < 1) return toast("Ovozli xabar juda qisqa");
+    try {
+      const up = await api("/api/upload/audio", { method: "POST", body: r.blob, headers: { "Content-Type": "application/octet-stream" } });
+      await send({ kind: "voice", audio: up.url, duration: r.duration });
+    } catch (err) { toast(err.message); }
+  };
+  sendBtn.addEventListener("click", (e) => { if (recording) { e.preventDefault(); withBusy(sendBtn, sendVoice); } });
+  recAutoSend = () => { if (recording) withBusy(sendBtn, sendVoice); };
 
   const menu = $("#ccMenu", el);
   $("#ccPlus", el).addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
@@ -262,6 +302,10 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
 
   /* message actions */
   box.addEventListener("click", async (e) => {
+    const vp = e.target.closest("[data-vplay]");
+    if (vp) return voiceToggle(vp.closest(".vmsg"));
+    const vb = e.target.closest(".vbars");
+    if (vb) return voiceSeek(vb.closest(".vmsg"), (e.clientX - vb.getBoundingClientRect().left) / vb.offsetWidth);
     const img = e.target.closest("[data-full]");
     if (img) return modal(`<img class="chat-full" src="${esc(img.dataset.full)}" alt="">`, { wide: true });
     const pick = e.target.closest("[data-pick]");
@@ -285,6 +329,107 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   });
   el.addEventListener("click", (e) => { if (e.target.closest("[data-back]")) onBack(); });
   if (matchMedia("(min-width: 901px)").matches) ta.focus();
+}
+
+/* ---------- voice: recording */
+const MIC_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2a3.5 3.5 0 0 1 3.5 3.5v6a3.5 3.5 0 0 1-7 0v-6A3.5 3.5 0 0 1 12 2zM6 11a1 1 0 0 1 1 1 5 5 0 0 0 10 0 1 1 0 1 1 2 0 7 7 0 0 1-6 6.9V21h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.1A7 7 0 0 1 5 12a1 1 0 0 1 1-1z"/></svg>';
+const PLAY_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.8l-11-6.9A1 1 0 0 0 8 5.1z"/></svg>';
+const PAUSE_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
+const VOICE_MAX = 300;   // seconds, same limit as the server
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+let recCancel = null, recFinish = null, recAutoSend = null;
+
+async function recStart(onTick) {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
+    throw new Error("Brauzeringiz ovoz yozishni qo'llab-quvvatlamaydi");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { throw new Error("Mikrofonga ruxsat berilmadi. Brauzer sozlamalarida mikrofonni yoqing"); }
+  voiceStop();
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported?.(t));
+  const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  const t0 = Date.now();
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.start(250);
+  const timer = setInterval(() => {
+    const sec = (Date.now() - t0) / 1000;
+    onTick(sec);
+    if (sec >= VOICE_MAX) recAutoSend?.();
+  }, 250);
+  const stop = () => new Promise((res) => {
+    clearInterval(timer);
+    recCancel = recFinish = null;
+    if (rec.state === "inactive") return res();
+    rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); res(); };
+    rec.stop();
+  });
+  recCancel = () => { stop(); };
+  recFinish = async () => {
+    const duration = Math.min(VOICE_MAX, Math.round((Date.now() - t0) / 1000));
+    await stop();
+    return { blob: new Blob(chunks, { type: rec.mimeType || type || "audio/webm" }), duration };
+  };
+}
+
+/* ---------- voice: player (one shared <audio>, works across re-renders) */
+const voice = { audio: null, mid: 0 };
+function voiceBars(id) {   // decorative waveform, stable per message
+  let x = id * 9301 + 49297;
+  return Array.from({ length: 32 }, (_, i) => {
+    x = (x * 9301 + 49297) % 233280;
+    const h = 22 + Math.round((x / 233280) * 70 * (0.55 + 0.45 * Math.sin(i / 3)));
+    return `<i style="height:${Math.max(18, h)}%"></i>`;
+  }).join("");
+}
+function voiceHtml(m) {
+  const playing = voice.mid === m.id && voice.audio && !voice.audio.paused;
+  return `<div class="vmsg" data-mid="${m.id}" data-src="${esc(m.data.audio)}" data-dur="${m.data.duration || 0}">
+    <button type="button" class="vplay" data-vplay aria-label="Tinglash">${playing ? PAUSE_IC : PLAY_IC}</button>
+    <div class="vbars">${voiceBars(m.id)}</div>
+    <small class="vtime">${fmtDur(m.data.duration || 0)}</small>
+  </div>`;
+}
+const voiceEl = (mid) => document.querySelector(`.vmsg[data-mid="${mid}"]`);
+function voicePaint() {
+  const v = voiceEl(voice.mid), a = voice.audio;
+  if (!v || !a) return;
+  const dur = Number(v.dataset.dur) || a.duration || 1;
+  const p = Math.min(1, a.currentTime / dur);
+  const bars = $$(".vbars i", v);
+  bars.forEach((b, i) => b.classList.toggle("on", i / bars.length < p));
+  $(".vtime", v).textContent = fmtDur(a.paused && !a.currentTime ? dur : a.currentTime);
+  $(".vplay", v).innerHTML = a.paused ? PLAY_IC : PAUSE_IC;
+}
+function voiceStop() {
+  if (!voice.audio) return;
+  const old = voice.mid;
+  voice.audio.pause();
+  voice.audio.currentTime = 0;
+  voicePaint();
+  const v = voiceEl(old);
+  if (v) { $$(".vbars i", v).forEach((b) => b.classList.remove("on")); $(".vtime", v).textContent = fmtDur(Number(v.dataset.dur)); }
+}
+function voiceToggle(v) {
+  const mid = Number(v.dataset.mid);
+  if (voice.mid !== mid || !voice.audio) {
+    voiceStop();
+    voice.audio = new Audio(v.dataset.src);
+    voice.mid = mid;
+    voice.audio.addEventListener("timeupdate", voicePaint);
+    voice.audio.addEventListener("play", voicePaint);
+    voice.audio.addEventListener("pause", voicePaint);
+    voice.audio.addEventListener("ended", () => { voice.audio.currentTime = 0; voicePaint(); const e = voiceEl(mid); if (e) $$(".vbars i", e).forEach((b) => b.classList.remove("on")); });
+    voice.audio.addEventListener("error", () => toast("Ovozli xabarni ochib bo'lmadi"));
+  }
+  if (voice.audio.paused) voice.audio.play().catch(() => {});
+  else voice.audio.pause();
+}
+function voiceSeek(v, ratio) {
+  if (voice.mid !== Number(v.dataset.mid) || !voice.audio) voiceToggle(v);
+  const dur = Number(v.dataset.dur) || voice.audio.duration;
+  if (dur && isFinite(dur)) voice.audio.currentTime = Math.max(0, Math.min(1, ratio)) * dur;
+  voicePaint();
 }
 
 const SEND_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3.4 20.4 21 12.9a1 1 0 0 0 0-1.8L3.4 3.6a.8.8 0 0 0-1.1.9L4 11l9 1-9 1-1.7 6.5a.8.8 0 0 0 1.1.9z"/></svg>';
@@ -317,6 +462,7 @@ function msgHtml(m, side) {
   }
   let body = "";
   if (m.kind === "text") body = `<div class="cm-text" translate="no">${esc(m.text)}</div>`;
+  else if (m.kind === "voice") body = voiceHtml(m);
   else if (m.kind === "image") body = `<img class="cm-img" src="${esc(d.image)}" data-full="${esc(d.image)}" alt="" loading="lazy">`;
   else if (m.kind === "item") {
     body = `<div class="cm-card cm-item">

@@ -2,6 +2,7 @@
 
 Har bir (xaridor, do'kon) juftligi uchun bitta suhbat. Xabar turlari:
   text     — oddiy matn
+  voice    — ovozli xabar (brauzerda yozib olinadi)
   image    — rasm
   item     — mahsulot kartochkasi (narx va rasm yuborilgan paytdagi holatda saqlanadi)
   order    — buyurtma kartochkasi (holati har safar jonli ko'rsatiladi; sotuvchi shu yerda qabul qiladi)
@@ -11,6 +12,7 @@ Har bir (xaridor, do'kon) juftligi uchun bitta suhbat. Xabar turlari:
 
 import html
 import json
+import re
 
 import api
 import auth
@@ -18,6 +20,7 @@ import db
 from web import fail, money, route, s, to_int
 
 MAX_TEXT = 2000
+MAX_VOICE = 300  # seconds
 SIDES = ("user", "shop")
 
 SCHEMA = """
@@ -71,7 +74,7 @@ def conversation(c, user_id, shop_id):
     return c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
 
 
-PREVIEW = {"image": "📷 Rasm", "item": "🛍 Mahsulot", "order": "📦 Buyurtma", "receipt": "🧾 To'lov cheki"}
+PREVIEW = {"voice": "🎤 Ovozli xabar", "image": "📷 Rasm", "item": "🛍 Mahsulot", "order": "📦 Buyurtma", "receipt": "🧾 To'lov cheki"}
 
 
 def preview(kind, text, data):
@@ -283,6 +286,11 @@ def send(req, cid):
         if not img or not img.startswith("/uploads/"):
             fail("Rasmni yuklang")
         data = {"image": img}
+    elif kind == "voice":
+        audio = str(d.get("audio") or "")
+        if not re.fullmatch(r"/uploads/[A-Za-z0-9_-]+\.(webm|ogg|m4a|mp3)", audio):
+            fail("Ovozli xabarni yuklang")
+        data = {"audio": audio, "duration": to_int(d.get("duration"), 1, 1, MAX_VOICE)}
     elif kind == "item":
         it = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=?", (to_int(d.get("itemId")), conv["shop_id"])).fetchone()
         if not it:

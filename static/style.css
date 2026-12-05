@@ -1215,3 +1215,22 @@ dialog.modal.sheet { width: min(480px, calc(100vw - 24px)); padding: 22px; }
 .cm-card { min-width: min(240px, 100%); }
 .cm-card { grid-template-columns: minmax(0, 1fr); }
 .cm-card.cm-order, .cm-card.cm-receipt { width: 300px; max-width: 100%; }
+
+/* chat: voice messages */
+.cc-mic svg, .cc-send svg { display: block; }
+.cc-send[hidden] { display: none; }
+.cc-rec { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; }
+.cc-rec[hidden] { display: none; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: recBlink 1s infinite; flex: none; }
+.rec-time { font-variant-numeric: tabular-nums; }
+.rec-hint { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-compose.recording .cc-attach { display: none; }
+@keyframes recBlink { 50% { opacity: .25; } }
+.vmsg { display: flex; align-items: center; gap: 10px; width: 240px; max-width: 100%; padding: 2px 0; }
+.vplay { width: 40px; height: 40px; border-radius: 50%; border: 0; display: grid; place-items: center; flex: none; cursor: pointer;
+  background: var(--accent); color: #fff; }
+.cm.mine .vplay { background: #fff; color: var(--accent); }
+.vbars { flex: 1; height: 30px; display: flex; align-items: center; gap: 2px; cursor: pointer; }
+.vbars i { flex: 1; border-radius: 2px; background: currentColor; opacity: .35; min-width: 2px; transition: opacity .1s; }
+.vbars i.on { opacity: 1; }
+.vtime { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; min-width: 32px; text-align: right; }
