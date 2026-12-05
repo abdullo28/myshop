@@ -6,7 +6,7 @@ import sqlite3
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "myshop.db"))
 
-ROLES = ("user", "seller", "admin")
+ROLES = ("user", "seller", "moderator", "admin")   # moderator: admin panel without roles / system
 ORDER_STATUSES = {
     "new": "Yangi",
     "confirmed": "Tasdiqlandi",
@@ -204,6 +204,7 @@ def init():
         _add_column(c, "order_items", "variant", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "order_items", "variant_ru", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "videos", "poster", "TEXT NOT NULL DEFAULT ''")   # cover of an uploaded video
+        _add_column(c, "videos", "hidden", "INTEGER NOT NULL DEFAULT 0")   # hidden by a moderator
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
             c.execute("""INSERT INTO products (video_id, kind, url, title)
                          SELECT video_id, kind, url, label FROM links""")

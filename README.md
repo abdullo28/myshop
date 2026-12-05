@@ -34,7 +34,11 @@ Foydalanuvchilar kiritgan matnlar (video nomi, mahsulot nomi va h.k.) tarjima qi
 |---|---|
 | **Foydalanuvchi** | Video ko'rish, like/saqlash, izoh, do'konga obuna, savat, buyurtma berish, «Buyurtmalarim» (status va tarix, yangi buyurtmani bekor qilish) |
 | **Sotuvchi** | «Do'kon ochish» tugmasi orqali avtomatik bo'ladi. Kabinet: mahsulotlar (rasm yuklash, narx, eski narx, ombor), videolar, buyurtmalar (xaridor ismi, telefoni, viloyat/manzil, yetkazish sanasi va vaqti, izoh), statusni o'zgartirish, do'kon sozlamalari, statistika |
-| **Admin** | Statistika, foydalanuvchilar (rolni o'zgartirish, bloklash), do'konlar (bloklash), barcha buyurtmalar, videolarni o'chirish |
+| **Moderator** | Admin paneli (moderator paneli): statistika, foydalanuvchilarni bloklash (admin va moderatorlardan tashqari), do'konlar, videolarni tahrirlash / yashirish / o'chirish, shikoyatlar. Rollarni, buyurtmalarni va «Tizim»ni ko'rmaydi |
+| **Admin** | Hammasi: rollarni berish (moderator ham), buyurtmalar, «Tizim» — API kalitlarini kiritish va holat |
+
+Admin panelda foydalanuvchilar, do'konlar va videolar ro'yxatida bir nechtasini belgilab, birdaniga amal
+bajarish mumkin (bloklash, rol berish, faollashtirish, yashirish, kategoriya berish, o'chirish).
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
@@ -90,7 +94,9 @@ YouTube Shorts, Instagram Reels va Facebook Reels'ga joylaydi. Har bir tarmoqni 
 holati **Kabinet → Videolar**da ko'rinadi (xato bo'lsa — qayta urinish tugmasi).
 
 Kalit kiritilmagan tarmoq kabinetda «Administrator hali API kalitini sozlamagan» deb ko'rinadi.
-Quyidagilarni bir marta olib, muhit o'zgaruvchilariga yozing:
+Quyidagilarni bir marta oling va **Admin panel → Tizim → API kalitlari**ga kiriting (yoki muhit
+o'zgaruvchilariga yozing — panelda kiritilgani ustun turadi). Kalitlar bazada (`app_settings`) saqlanadi,
+brauzerga faqat oxirgi 4 belgisi chiqadi — baza faylini begonalarga bermang:
 
 **Umumiy**
 - `PUBLIC_URL=https://myshop.uz` — HTTPS bo'lishi shart (OAuth va Instagram shuni talab qiladi).
@@ -129,6 +135,7 @@ Bot API cheklovi: video 50 MB gacha.
 - `auth.py` — Telegram/Google tekshiruvi, sessiyalar, Telegram xabarnomalari
 - `api.py` — barcha API: videolar, do'konlar, mahsulotlar, buyurtmalar, admin
 - `social.py` — videoni Telegram / YouTube / Instagram / Facebook'ga joylash (OAuth, navbat)
+- `settings.py` — admin panelda kiritiladigan API kalitlari
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)

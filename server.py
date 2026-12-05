@@ -21,6 +21,7 @@ import bulk  # noqa: F401  (Excel import / export routes)
 import chat  # noqa: F401  (buyer <-> seller chat)
 import crm  # noqa: F401  (seller CRM: clients, deals)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
+import settings  # noqa: F401  (API keys entered in the admin panel)
 import auth
 import db
 from web import ROUTES, FileResult, HttpError, Redirect, Request
@@ -204,6 +205,8 @@ class Handler(SimpleHTTPRequestHandler):
                     raise HttpError(401, "Avval tizimga kiring")
                 if role == "admin" and user["role"] != "admin":
                     raise HttpError(403, "Faqat administrator uchun")
+                if role == "staff" and user["role"] not in ("admin", "moderator"):
+                    raise HttpError(403, "Faqat administrator yoki moderator uchun")
                 if role == "seller":
                     req.shop = c.execute("SELECT * FROM shops WHERE owner_id=?", (user["id"],)).fetchone()
                     if not req.shop:

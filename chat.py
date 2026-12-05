@@ -241,7 +241,7 @@ def unread(req):
     if row:
         out["latest"] = {"id": row["id"], "side": row["side"], "name": peer_json(req.c, row, row["side"])["name"],
                          "text": row["last_text"], "at": row["updated_at"]}
-    if req.user["role"] == "admin":
+    if req.user["role"] in ("admin", "moderator"):
         out["reports"] = req.c.execute("SELECT COUNT(*) FROM reports WHERE status='new'").fetchone()[0]
     return out
 
@@ -543,7 +543,7 @@ def report_json(c, r):
                         for x in reversed(ctx)]}
 
 
-@route("GET", r"/api/admin/reports", role="admin")
+@route("GET", r"/api/admin/reports", role="staff")
 def admin_reports(req):
     st = req.q("status") or "new"
     where = "WHERE status='new'" if st == "new" else "WHERE status!='new'" if st == "done" else ""
@@ -551,7 +551,7 @@ def admin_reports(req):
     return [report_json(req.c, r) for r in rows]
 
 
-@route("POST", r"/api/admin/reports/(\d+)", role="admin")
+@route("POST", r"/api/admin/reports/(\d+)", role="staff")
 def admin_report_action(req, rid):
     """dismiss: nothing wrong; delete: remove the message; block: remove it and block the sender (user or shop)"""
     r = req.c.execute("SELECT * FROM reports WHERE id=?", (int(rid),)).fetchone()

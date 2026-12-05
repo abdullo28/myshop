@@ -199,6 +199,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     where = list(where)
     if public:
         where.append("(v.shop_id IS NULL OR s.status = 'active')")
+        where.append("v.hidden = 0")
     w = ("WHERE " + " AND ".join(where)) if where else ""
     rows = c.execute(
         f"""SELECT v.*, s.slug AS s_slug, s.name AS s_name, s.logo AS s_logo,
@@ -239,7 +240,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
             "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"], "poster": r["poster"],
             "title": r["title"], "description": r["description"], "author": r["author"],
             "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
-            "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"],
+            "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"], "hidden": bool(r["hidden"]),
             "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"],
                      "subscribers": r["s_subs"], "subscribed": r["shop_id"] in subscribed} if r["shop_id"] else None,
             "products": prods.get(r["id"], []),
@@ -438,7 +439,7 @@ def delete_video(req, vid):
     v = req.c.execute("SELECT user_id FROM videos WHERE id=?", (int(vid),)).fetchone()
     if not v:
         fail("Video topilmadi", 404)
-    if v["user_id"] != req.user["id"] and req.user["role"] != "admin":
+    if v["user_id"] != req.user["id"] and req.user["role"] not in ("admin", "moderator"):
         fail("Ruxsat yo'q", 403)
     req.c.execute("DELETE FROM videos WHERE id=?", (int(vid),))
     return {"ok": True}
@@ -1212,13 +1213,15 @@ def seller_videos(req):
 
 
 # ================================================================ admin
-@route("GET", r"/api/admin/stats", role="admin")
+@route("GET", r"/api/admin/stats", role="staff")
 def admin_stats(req):
     one = lambda sql, *p: req.c.execute(sql, p).fetchone()[0]
     return {
         "users": one("SELECT COUNT(*) FROM users"),
         "sellers": one("SELECT COUNT(*) FROM users WHERE role='seller'"),
         "admins": one("SELECT COUNT(*) FROM users WHERE role='admin'"),
+        "moderators": one("SELECT COUNT(*) FROM users WHERE role='moderator'"),
+        "hiddenVideos": one("SELECT COUNT(*) FROM videos WHERE hidden=1"),
         "blocked": one("SELECT COUNT(*) FROM users WHERE blocked=1"),
         "shops": one("SELECT COUNT(*) FROM shops"),
         "items": one("SELECT COUNT(*) FROM items"),
@@ -1231,7 +1234,7 @@ def admin_stats(req):
     }
 
 
-@route("GET", r"/api/admin/users", role="admin")
+@route("GET", r"/api/admin/users", role="staff")
 def admin_users(req):
     q = req.q("q").strip()[:60]
     where, params = "", []
@@ -1245,25 +1248,69 @@ def admin_users(req):
     return [user_json(req.c, u) for u in rows]
 
 
-@route("POST", r"/api/admin/users/(\d+)", role="admin")
+def change_user(req, u, role=None, blocked=None):
+    """the rules for an admin / moderator changing a user. Returns an error text or None"""
+    if u["id"] == req.user["id"]:
+        return "O'z rolingizni yoki holatingizni o'zgartira olmaysiz"
+    me_admin = req.user["role"] == "admin"
+    if not me_admin and u["role"] in ("admin", "moderator"):
+        return "Moderator administrator va moderatorlarni o'zgartira olmaydi"
+    if role is not None and role != u["role"]:
+        if not me_admin:
+            return "Rolni faqat administrator o'zgartiradi"
+        if role not in db.ROLES:
+            return "Noto'g'ri rol"
+        req.c.execute("UPDATE users SET role=? WHERE id=?", (role, u["id"]))
+    if blocked is not None:
+        req.c.execute("UPDATE users SET blocked=? WHERE id=?", (1 if blocked else 0, u["id"]))
+        if blocked:
+            req.c.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+    return None
+
+
+@route("POST", r"/api/admin/users/(\d+)", role="staff")
 def admin_update_user(req, uid):
     uid = int(uid)
     u = req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     if not u:
         fail("Foydalanuvchi topilmadi", 404)
-    if uid == req.user["id"]:
-        fail("O'z rolingizni yoki holatingizni o'zgartira olmaysiz")
-    role = req.body.get("role", u["role"])
-    if role not in db.ROLES:
-        fail("Noto'g'ri rol")
-    blocked = 1 if req.body.get("blocked", bool(u["blocked"])) else 0
-    req.c.execute("UPDATE users SET role=?, blocked=? WHERE id=?", (role, blocked, uid))
-    if blocked:
-        req.c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    err = change_user(req, u, req.body.get("role"), req.body.get("blocked"))
+    if err:
+        fail(err, 403)
     return user_json(req.c, req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
 
 
-@route("GET", r"/api/admin/shops", role="admin")
+def bulk_ids(req):
+    ids = req.body.get("ids")
+    if not isinstance(ids, list) or not ids:
+        fail("Hech narsa tanlanmagan")
+    ids = list(dict.fromkeys(to_int(i) for i in ids[:500]))
+    return [i for i in ids if i > 0]
+
+
+@route("POST", r"/api/admin/users/bulk", role="staff")
+def admin_bulk_users(req):
+    """{ids, action: block | unblock | role, role} -> {done, skipped: [{id, name, error}]}"""
+    action = req.body.get("action")
+    if action not in ("block", "unblock", "role"):
+        fail("Noto'g'ri amal")
+    role = req.body.get("role") if action == "role" else None
+    if action == "role" and role not in db.ROLES:
+        fail("Noto'g'ri rol")
+    done, skipped = 0, []
+    for uid in bulk_ids(req):
+        u = req.c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not u:
+            continue
+        err = change_user(req, u, role, {"block": True, "unblock": False}.get(action))
+        if err:
+            skipped.append({"id": uid, "name": u["name"], "error": err})
+        else:
+            done += 1
+    return {"done": done, "skipped": skipped}
+
+
+@route("GET", r"/api/admin/shops", role="staff")
 def admin_shops(req):
     rows = req.c.execute(
         """SELECT sh.*, u.name AS owner_name, u.email AS owner_email, u.tg_username AS owner_tg,
@@ -1280,7 +1327,7 @@ def admin_shops(req):
     return out
 
 
-@route("POST", r"/api/admin/shops/(\d+)", role="admin")
+@route("POST", r"/api/admin/shops/(\d+)", role="staff")
 def admin_update_shop(req, sid):
     status = req.body.get("status")
     if status not in ("active", "blocked"):
@@ -1290,9 +1337,60 @@ def admin_update_shop(req, sid):
     return {"ok": True, "status": status}
 
 
-@route("GET", r"/api/admin/videos", role="admin")
+@route("POST", r"/api/admin/shops/bulk", role="staff")
+def admin_bulk_shops(req):
+    """{ids, action: block | activate}"""
+    status = {"block": "blocked", "activate": "active"}.get(req.body.get("action"))
+    if not status:
+        fail("Noto'g'ri amal")
+    ids = bulk_ids(req)
+    n = req.c.execute(f"UPDATE shops SET status=? WHERE id IN ({','.join('?' * len(ids))})", (status, *ids)).rowcount
+    return {"done": n, "skipped": []}
+
+
+@route("GET", r"/api/admin/videos", role="staff")
 def admin_videos(req):
-    return fetch_videos(req.c, limit=300, public=False)
+    return fetch_videos(req.c, limit=500, public=False)
+
+
+@route("PUT", r"/api/admin/videos/(\d+)", role="staff")
+def admin_edit_video(req, vid):
+    """moderator edit: title, description, author, category, hidden"""
+    v = req.c.execute("SELECT * FROM videos WHERE id=?", (to_int(vid),)).fetchone()
+    if not v:
+        fail("Video topilmadi", 404)
+    d = req.body
+    title = s(d.get("title"), 120) if "title" in d else v["title"]
+    if len(title) < 3:
+        fail("Video sarlavhasini kiriting")
+    category = s(d.get("category"), 40) if "category" in d else v["category"]
+    if category not in CATEGORIES:
+        fail("Noto'g'ri kategoriya")
+    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, hidden=? WHERE id=?", (
+        title, s(d.get("description"), 1000) if "description" in d else v["description"],
+        s(d.get("author"), 60) if "author" in d else v["author"], category,
+        (1 if d.get("hidden") else 0) if "hidden" in d else v["hidden"], v["id"]))
+    return fetch_videos(req.c, ["v.id = ?"], (v["id"],), limit=1, public=False)[0]
+
+
+@route("POST", r"/api/admin/videos/bulk", role="staff")
+def admin_bulk_videos(req):
+    """{ids, action: hide | show | delete | category, category}"""
+    action = req.body.get("action")
+    ids = bulk_ids(req)
+    qs = ",".join("?" * len(ids))
+    if action in ("hide", "show"):
+        n = req.c.execute(f"UPDATE videos SET hidden=? WHERE id IN ({qs})", (1 if action == "hide" else 0, *ids)).rowcount
+    elif action == "category":
+        cat = s(req.body.get("category"), 40)
+        if cat not in CATEGORIES:
+            fail("Noto'g'ri kategoriya")
+        n = req.c.execute(f"UPDATE videos SET category=? WHERE id IN ({qs})", (cat, *ids)).rowcount
+    elif action == "delete":
+        n = req.c.execute(f"DELETE FROM videos WHERE id IN ({qs})", ids).rowcount
+    else:
+        fail("Noto'g'ri amal")
+    return {"done": n, "skipped": []}
 
 
 @route("GET", r"/api/admin/orders", role="admin")

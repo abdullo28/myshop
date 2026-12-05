@@ -17,7 +17,7 @@ def fail(message, status=400):
 
 
 def route(method, pattern, role=None, raw=False):
-    """role: None (ochiq), 'user' (kirgan), 'seller' (do'koni bor), 'admin'."""
+    """role: None (ochiq), 'user' (kirgan), 'seller' (do'koni bor), 'staff' (admin yoki moderator), 'admin'."""
     def deco(fn):
         ROUTES.append((method, re.compile(pattern), fn, role, raw))
         return fn

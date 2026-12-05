@@ -147,7 +147,9 @@ const I = {
   google: '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2-1.9 3.2-4.7 3.2-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>',
 };
 const KIND_NAME = { myshop: "myshop.uz", uzum: "Uzum Market", instagram: "Instagram", telegram: "Telegram", website: "Sayt" };
-const ROLE_NAME = { user: "Foydalanuvchi", seller: "Sotuvchi", admin: "Administrator" };
+const ROLE_NAME = { user: "Foydalanuvchi", seller: "Sotuvchi", moderator: "Moderator", admin: "Administrator" };
+const isAdmin = () => state.me?.role === "admin";
+const isStaff = () => state.me?.role === "admin" || state.me?.role === "moderator";   // admin panel access
 const icon = (name, size = 20) => I[name].replace("<svg", `<svg width="${size}" height="${size}"`);
 
 /* ================================================================ state */
@@ -395,6 +397,7 @@ async function route() {
     if (!m) continue;
     if (p.auth && !state.me) return loginRedirect();
     if (p.role === "admin" && state.me?.role !== "admin") return renderMessage("🔒", "Bu sahifa faqat administratorlar uchun.");
+    if (p.role === "staff" && !isStaff()) return renderMessage("🔒", "Bu sahifa faqat administrator va moderatorlar uchun.");
     if (p.role === "seller" && !state.me?.shop) return navigate("/open-shop", true);
     return p.fn(m, params);
   }
@@ -431,10 +434,10 @@ const ADMIN_NAV = [
   { path: "/admin", label: "Statistika", icon: "chart" },
   { path: "/admin/users", label: "Foydalanuvchilar", icon: "users" },
   { path: "/admin/shops", label: "Do'konlar", icon: "store" },
-  { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() },
+  { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() && isAdmin() },
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
   { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
-  { path: "/admin/system", label: "Tizim", icon: "gear" },
+  { path: "/admin/system", label: "Tizim", icon: "gear", when: isAdmin },
 ];
 const adminNav = () => ADMIN_NAV.filter((n) => !n.when || n.when());
 
@@ -445,7 +448,7 @@ function cabinetLinks() {
   if (!classifieds()) out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
-  if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield", badge: "reports" });
+  if (isStaff()) out.push({ path: "/admin", label: isAdmin() ? "Admin panel" : "Moderator paneli", icon: "shield", badge: "reports" });
   return out;
 }
 
@@ -455,7 +458,7 @@ function renderChrome() {
   const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
   const cab = cabinetLinks();
   const sellerMode = !!(state.me?.shop && /^\/seller(\/|$)/.test(path));
-  const adminMode = state.me?.role === "admin" && /^\/admin(\/|$)/.test(path);
+  const adminMode = isStaff() && /^\/admin(\/|$)/.test(path);
   document.body.classList.toggle("seller-mode", sellerMode || adminMode);   // the same cabinet layout
   document.body.classList.toggle("admin-mode", adminMode);
   if (adminMode) {
@@ -463,7 +466,7 @@ function renderChrome() {
     const al = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
     $("#nav").innerHTML = `<a class="shop-switch adm-switch" href="/admin" data-link title="Admin panel">
         <span class="adm-mark">${I.shield}</span>
-        <span class="ss-t"><b>Admin panel</b><small>myshop.uz boshqaruvi</small></span></a>`
+        <span class="ss-t"><b>${isAdmin() ? "Admin panel" : "Moderator paneli"}</b><small>myshop.uz boshqaruvi</small></span></a>`
       + adminNav().map(al).join("")
       + `<div class="nav-sep"></div>` + al({ path: "/", label: "Saytga qaytish", icon: "feed" });
   } else if (sellerMode) {
