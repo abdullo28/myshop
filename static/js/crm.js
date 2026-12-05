@@ -306,7 +306,7 @@ async function moveStage(d, stage, done) {
   }
   try {
     const nd = await api(`/api/crm/deals/${d.id}`, { method: "PUT", body: JSON.stringify({ stage, lostReason, returnReason }) });
-    toast(stage === "won" ? "🎉 Sotildi!" : CRM_STAGE[stage]);
+    toast(nd.notified ? "Xaridorga chatda xabar yuborildi" : stage === "won" ? "🎉 Sotildi!" : CRM_STAGE[stage]);
     done?.(nd);
     return true;
   } catch (err) { toast(err.message); return false; }
@@ -428,6 +428,7 @@ async function dealView(id, onChange) {
           : deal.stage === "returned" ? `<span class="dv-res lost">↩ Qaytarildi: ${CRM_RETURN[deal.returnReason] || "—"}</span> <button type="button" class="btn sm" data-stage="won">Qayta ochish</button>`
           : deal.stage === "lost" ? `<span class="dv-res lost">✕ Bekor qilindi: ${CRM_LOST[deal.lostReason] || "—"}</span> <button type="button" class="btn sm" data-stage="talking">Qayta ochish</button>`
           : `<button type="button" class="btn sm won" data-stage="won">✓ Sotildi</button><button type="button" class="btn sm lost" data-stage="lost">✕ Bekor qilindi</button>`}</div>
+        ${c.convId ? `<small class="dv-hint">💬 Bosqich o'zgarsa, xaridorga chatda xabar boradi</small>` : ""}
       </section>
       ${open ? `<section class="dr-sec dv-next ${deal.tasks.length ? "" : "empty"}">
         <h3>Keyingi qadam ${deal.tasks.length ? "" : '<span class="warn-t">⚠ belgilanmagan</span>'}</h3>

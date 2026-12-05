@@ -1962,3 +1962,4 @@ button.ck:hover { border-color: var(--accent); }
 .cm-crmc.ca-cancel b { color: #f87171; }
 .cm-crmc.ca-delivered b, .cm-crmc.ca-paid b { color: #4ade80; }
 .cm.mine .cm-crmc.ca-cancel b, .cm.mine .cm-crmc.ca-delivered b, .cm.mine .cm-crmc.ca-paid b { color: inherit; }
+.dv-hint { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }

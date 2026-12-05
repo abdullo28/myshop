@@ -479,7 +479,9 @@ def update_deal(req, did):
                    s(d.get("note"), 2000) if "note" in d else deal["note"], t, closed, stage_at,
                    reason if stage == "lost" else "", reason if stage == "returned" else deal["return_reason"], deal["id"]))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, deal["client_id"]))
-    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone(), full=True)
+    fresh = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone()
+    notified = d.get("notify", True) is not False and notify_stage(req.c, fresh, deal["stage"])
+    return {**deal_json(req.c, fresh, full=True), "notified": notified}
 
 
 @route("DELETE", r"/api/crm/deals/(\d+)", role="seller")
@@ -757,8 +759,37 @@ def chat_action(c, shop_id, user_id, action, reason="", amount=None):
         event(c, shop_id, d["id"], d["client_id"], "payment", "", status="refunded", amount=amt)
         data["amount"] = amt
     d = c.execute("SELECT * FROM crm_deals WHERE id=?", (d["id"],)).fetchone()
-    data.update(total=d["total"], items=[{"title": i["title"], "qty": i["qty"]} for i in json.loads(d["items"])][:5])
+    data.update(deal_brief(d))
     return d, data
+
+
+def deal_brief(d):
+    return {"total": d["total"], "items": [{"title": i["title"], "qty": i["qty"]} for i in json.loads(d["items"])][:5]}
+
+
+# a stage set on the CRM page -> the same status line in the buyer's chat
+STAGE_ACTION = {"agreed": "accept", "shipping": "shipping", "won": "delivered", "lost": "cancel", "returned": "returned"}
+
+
+def notify_stage(c, deal, old_stage):
+    """tell the buyer (a site user with a chat) that their order moved. Returns True if a message was sent"""
+    action = STAGE_ACTION.get(deal["stage"])
+    if not action or deal["stage"] == old_stage:
+        return False
+    if action == "accept" and old_stage not in ("new", "talking"):
+        return False   # back from "shipping" to "agreed" is the seller's own correction, not news for the buyer
+    cl = c.execute("SELECT user_id FROM crm_clients WHERE id=?", (deal["client_id"],)).fetchone()
+    if not cl or not cl["user_id"]:
+        return False
+    conv = c.execute("SELECT * FROM conversations WHERE shop_id=? AND user_id=?", (deal["shop_id"], cl["user_id"])).fetchone()
+    if not conv:
+        return False
+    data = {"dealId": deal["id"], "action": action, **deal_brief(deal)}
+    if action == "returned" and deal["return_reason"] in RETURN_REASONS:
+        data.update(reason=deal["return_reason"], reasonLabel=RETURN_REASONS[deal["return_reason"]])
+    import chat   # chat imports crm: load it only when needed
+    chat.add_message(c, conv, "shop", "crm", "", data)
+    return True
 
 
 # ================================================================ Telegram reminders
