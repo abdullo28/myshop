@@ -264,5 +264,5 @@ def items_import(req):
     if errors:
         return report(errors)
     for v in ready:
-        api.insert_item(req, v)
+        api.insert_item(req, v, strict=False)
     return report([], created=len(ready), rows=len(rows))

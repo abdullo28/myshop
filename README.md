@@ -46,6 +46,16 @@ nimani, sabab va nima o'zgargani (eski → yangi). Yozuvlarni o'chirib bo'lmaydi
 **Foydalanuvchi kartochkasi** (ro'yxatda ismni bosing): profil, do'kon, faollik, unga kelgan shikoyatlar,
 qurilmalar va IP manzillar (shu IP'dan kirgan boshqa akkauntlar bilan), u haqidagi jurnal yozuvlari.
 
+**Moderatsiya** (Admin panel → Moderatsiya, admin va moderator): yangi video va mahsulotlar matni
+taqiqlangan so'zlar ro'yxati bo'yicha tekshiriladi.
+- *Shubhali* so'z (yoki karta raqami) topilsa — e'lon navbatga tushadi va tasdiqlanguncha xaridorlarga ko'rinmaydi.
+- *Bloklanadigan* so'z bo'lsa — e'lon, izoh va chat xabari umuman qabul qilinmaydi (Excel importda — rad etilgan bo'lib saqlanadi).
+- Rejim (faqat admin, «Filtr sozlamalari»): *O'chiq* — hammasi darhol chiqadi; *Shubhalilar* (standart);
+  *Hammasi* — har bir yangi e'lon tekshiruvdan o'tadi.
+- Moderator tasdiqlaydi yoki sabab bilan rad etadi (bittalab yoki belgilab ko'pini birdan). Sotuvchiga Telegram'da
+  xabar boradi, kabinetida «Tekshiruvda» / «Rad etildi: sabab» ko'rinadi. Matn tuzatilsa — yana navbatga tushadi.
+- Videoni tarmoqlarga joylash tasdiqlanguncha kutib turadi. Admin va moderator e'lonlari tekshirilmaydi.
+
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
 
@@ -143,6 +153,7 @@ Bot API cheklovi: video 50 MB gacha.
 - `social.py` — videoni Telegram / YouTube / Instagram / Facebook'ga joylash (OAuth, navbat)
 - `settings.py` — admin panelda kiritiladigan API kalitlari
 - `audit.py` — admin amallari jurnali
+- `moderation.py` — moderatsiya navbati va taqiqlangan so'zlar filtri
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)

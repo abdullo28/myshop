@@ -244,6 +244,8 @@ def unread(req):
                          "text": row["last_text"], "at": row["updated_at"]}
     if req.user["role"] in ("admin", "moderator"):
         out["reports"] = req.c.execute("SELECT COUNT(*) FROM reports WHERE status='new'").fetchone()[0]
+        out["moderation"] = req.c.execute("""SELECT (SELECT COUNT(*) FROM videos WHERE moderation='pending')
+                                             + (SELECT COUNT(*) FROM items WHERE moderation='pending')""").fetchone()[0]
     return out
 
 
@@ -317,7 +319,7 @@ def get_chat(req, cid):
 def attach_options(req, cid):
     """what can be attached: the shop's products and the orders between these two"""
     conv, side = access(req, cid)
-    items = req.c.execute("SELECT * FROM items WHERE shop_id=? AND active=1 ORDER BY id DESC LIMIT 200",
+    items = req.c.execute("SELECT * FROM items WHERE shop_id=? AND active=1 AND moderation='approved' ORDER BY id DESC LIMIT 200",
                           (conv["shop_id"],)).fetchall()
     orders = req.c.execute("SELECT id FROM orders WHERE user_id=? AND shop_id=? ORDER BY id DESC LIMIT 50",
                            (conv["user_id"], conv["shop_id"])).fetchall()
@@ -342,6 +344,8 @@ def send(req, cid):
     if kind == "text":
         if not text:
             fail("Xabar bo'sh")
+        import moderation
+        moderation.guard(req, text)
     elif kind == "image":
         img = api.clean_image(d.get("image"))
         if not img or not img.startswith("/uploads/"):
@@ -363,7 +367,7 @@ def send(req, cid):
         # buyer's offer: product, variant, quantity, contacts -> a card in the chat + the deal in the seller's CRM
         if side != "user":
             fail("Kelishuv taklifini xaridor yuboradi")
-        it = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=? AND active=1",
+        it = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=? AND active=1 AND moderation='approved'",
                            (to_int(d.get("itemId")), conv["shop_id"])).fetchone()
         if not it:
             fail("Mahsulot topilmadi")

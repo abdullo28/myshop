@@ -318,7 +318,8 @@ def queue(c, video_id, shop_id, networks, caption):
 def work_once():
     c = db.connect()
     try:
-        p = c.execute("SELECT * FROM social_posts WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+        p = c.execute("""SELECT p.* FROM social_posts p JOIN videos v ON v.id = p.video_id
+                         WHERE p.status='queued' AND v.moderation != 'pending' ORDER BY p.id LIMIT 1""").fetchone()
         if not p:
             return False
         c.execute("UPDATE social_posts SET status='running', attempts=attempts+1, updated_at=? WHERE id=?", (api.now(), p["id"]))
@@ -328,6 +329,8 @@ def work_once():
         try:
             if not v or v["source"] != "myshop":
                 raise SocialError("Video topilmadi")
+            if v["moderation"] == "rejected":
+                raise SocialError("Video moderatsiyadan o'tmadi")
             if not os.path.isfile(video_path(v)):
                 raise SocialError("Video fayli topilmadi")
             if not acc:
@@ -586,9 +589,6 @@ def retry(req, pid):
 def default_caption(v):
     link = (PUBLIC_URL or "https://myshop.uz") + f"/v/{v['id']}"
     return "\n\n".join(x for x in (v["title"], v["description"], f"🛒 {link}") if x)
-
-
-start_worker()
 
 
 # ================================================================ admin: what is set up on the server

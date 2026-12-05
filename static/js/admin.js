@@ -2,7 +2,7 @@
 /* admin panel */
 
 const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
-  videos: "Videolar", reports: "Shikoyatlar", log: "Amallar jurnali", system: "Tizim sozlamalari" };
+  videos: "Videolar", moderation: "Moderatsiya", reports: "Shikoyatlar", log: "Amallar jurnali", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   let tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
@@ -13,7 +13,7 @@ page(/^\/admin(?:\/(\w+))?$/, (m) => {
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
   const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos,
-    reports: adminReports, log: adminLog, system: adminSystem }[tab];
+    moderation: adminModeration, reports: adminReports, log: adminLog, system: adminSystem }[tab];
   adminReload = null;
   paintUnread();
   fn($("#admBody")).catch((err) => { $("#admBody").innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
@@ -120,6 +120,7 @@ async function adminStats(box) {
     <a class="stat" href="/admin/videos" data-link><small>Videolar</small><b>${s.videos}</b></a>
     ${classifieds() ? "" : `<a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
     <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>`}
+    <a class="stat ${s.pending ? "accent" : ""}" href="/admin/moderation" data-link><small>Moderatsiyada</small><b>${s.pending}</b></a>
     <a class="stat ${s.reportsNew ? "accent" : ""}" href="/admin/reports" data-link><small>Yangi shikoyatlar</small><b>${s.reportsNew}</b></a>
     ${classifieds() ? "" : `<div class="stat"><small>Aylanma (yetkazilgan)</small><b>${fmtPrice(s.revenue)}</b></div>`}
     <a class="stat" href="/admin/users?role=admin" data-link><small>Administratorlar</small><b>${s.admins}</b></a>
@@ -137,9 +138,12 @@ const LOG_ACTION = {
   "video.edit": "Videoni tahrirladi", "video.hide": "Videoni yashirdi", "video.show": "Videoni ko'rsatdi",
   "video.category": "Video kategoriyasini o'zgartirdi", "video.delete": "Videoni o'chirdi",
   "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
-  "settings.update": "API kalitlarini o'zgartirdi", "order.status": "Buyurtma statusini o'zgartirdi",
+  "settings.update": "API kalitlarini o'zgartirdi",
+  "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",
+  "item.approve": "Mahsulotni tasdiqladi", "item.reject": "Mahsulotni rad etdi",
+  "moderation.mode": "Moderatsiya rejimini o'zgartirdi", "moderation.words": "Taqiqlangan so'zlarni o'zgartirdi", "order.status": "Buyurtma statusini o'zgartirdi",
 };
-const LOG_GROUPS = [["", "Barcha amallar"], ["user.*", "Foydalanuvchilar"], ["shop.*", "Do'konlar"], ["video.*", "Videolar"],
+const LOG_GROUPS = [["", "Barcha amallar"], ["user.*", "Foydalanuvchilar"], ["shop.*", "Do'konlar"], ["video.*", "Videolar"], ["item.*", "Mahsulotlar"], ["moderation.*", "Moderatsiya filtri"],
   ["report.*", "Shikoyatlar"], ["settings.*", "Sozlamalar"], ["order.*", "Buyurtmalar"]];
 const VIDEO_FIELD = { title: "Sarlavha", description: "Tavsif", author: "Muallif", category: "Kategoriya", hidden: "Yashirin" };
 const cut = (v, n = 60) => { v = String(v ?? ""); return v.length > n ? v.slice(0, n) + "…" : v; };
@@ -524,7 +528,9 @@ async function adminVideos(box) {
         <td>${v.shop ? `<a href="/s/${esc(v.shop.slug)}" data-link translate="no">${esc(v.shop.name)}</a>` : `<span translate="no">${esc(v.author || "—")}</span>`}</td>
         <td>${esc(v.category)}</td>
         <td><small>👁 ${fmtNum(v.views)} · ♥ ${fmtNum(v.likes)} · 🛍 ${v.products.length}</small></td>
-        <td>${v.hidden ? '<span class="role-tag r-hidden">Yashirilgan</span>' : '<span class="role-tag r-ok">Ko\'rinadi</span>'}</td>
+        <td>${v.moderation === "pending" ? '<a class="role-tag r-mod" href="/admin/moderation" data-link>Tekshiruvda</a>'
+          : v.moderation === "rejected" ? `<span class="role-tag r-hidden" title="${esc(v.modReason || "")}">Rad etilgan</span>`
+          : v.hidden ? '<span class="role-tag r-hidden">Yashirilgan</span>' : '<span class="role-tag r-ok">Ko\'rinadi</span>'}</td>
         <td class="acts"><button class="icon-btn sm" data-do="edit" title="Tahrirlash" aria-label="Tahrirlash">${I.edit}</button>
           <button class="icon-btn sm" data-do="del" title="O'chirish" aria-label="O'chirish">${I.trash}</button></td>
       </tr>`; }).join("")}</tbody></table></div>` : '<div class="empty"><div class="big">🎬</div><p>Videolar topilmadi</p></div>';
@@ -586,6 +592,203 @@ function editVideo(v, done) {
       try { await post(`/api/admin/videos/${v.id}`, body, "PUT"); dlg.close(); toast("Saqlandi"); done(); }
       catch (ex) { formError(f, ex.message); }
     });
+  });
+}
+
+/* ================================================================ moderation queue: videos and items waiting for a check */
+const MOD_STATUS = { pending: "Navbatda", rejected: "Rad etilgan", approved: "Tasdiqlangan" };
+const MOD_REASONS = ["Taqiqlangan tovar", "Narx noto'g'ri", "Rasm boshqa tovarniki", "Firibgarlik belgilari",
+  "Tavsif tovarga mos emas", "Aloqa ma'lumotlari matnda"];
+const MOD_MODE = {
+  off: ["O'chiq", "Hamma e'lon darhol chiqadi. Faqat «bloklash» so'zlari ishlaydi"],
+  flagged: ["Shubhalilar", "Shubhali so'z yoki karta raqami bor e'lonlar tekshiruvga tushadi (tavsiya etiladi)"],
+  all: ["Hammasi", "Har bir yangi e'lon moderator tasdiqlaguncha ko'rinmaydi"],
+};
+const flagWords = (f) => String(f || "").replace(/^block:\s*/, "").split(",").map((x) => x.trim()).filter((x) => x && x !== "karta raqami");
+function markFlags(text, flags) {
+  let h = esc(text || "");
+  for (const w of flagWords(flags)) {
+    const re = new RegExp("(" + esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+    h = h.replace(re, "<mark>$1</mark>");
+  }
+  return h;
+}
+
+async function adminModeration(box) {
+  const p = new URLSearchParams(location.search);
+  const type = p.get("type") === "item" ? "item" : "video", st = MOD_STATUS[p.get("status")] ? p.get("status") : "pending";
+  if (isAdmin()) {
+    $("#admActs").innerHTML = `<button class="btn sm" id="modSet">${icon("gear", 16)} Filtr sozlamalari</button>`;
+    $("#modSet").addEventListener("click", modSettings);
+  }
+  const url = (t, s) => `/admin/moderation?type=${t}&status=${s}`;
+  let list = [];
+  const load = async () => {
+    const r = await api(`/api/admin/moderation?type=${type}&status=${st}`);
+    list = r.items;
+    const c = r.counts;
+    box.innerHTML = `<div class="chips">
+        <a class="chip ${type === "video" ? "active" : ""}" href="${url("video", st)}" data-link>Videolar${c.video_pending ? ` <b class="cnt">${c.video_pending}</b>` : ""}</a>
+        <a class="chip ${type === "item" ? "active" : ""}" href="${url("item", st)}" data-link>Mahsulotlar${c.item_pending ? ` <b class="cnt">${c.item_pending}</b>` : ""}</a>
+        <span class="bulk-sep"></span>
+        ${Object.entries(MOD_STATUS).map(([k, l]) => `<a class="chip ${k === st ? "active" : ""}" href="${url(type, k)}" data-link>${l}${k !== "approved" && c[`${type}_${k}`] ? ` (${c[`${type}_${k}`]})` : ""}</a>`).join("")}
+      </div>
+      ${list.length ? `<label class="mod-all"><input type="checkbox" class="chk-all"> Hammasini belgilash</label>
+        <div class="mod-cards">${list.map(modCard).join("")}</div>`
+        : `<div class="empty"><div class="big">✅</div><p>${st === "pending" ? "Navbat bo'sh — tekshiriladigan e'lon yo'q" : "Bu yerda hech narsa yo'q"}</p></div>`}`;
+    sel.sync();
+    refreshUnread();
+  };
+  const decide = async (ids, action, btn) => {
+    let reason = "";
+    if (action === "reject") {
+      reason = await askReason(ids.length);
+      if (!reason) return;
+    }
+    const run = async () => {
+      if (ids.length === 1) {
+        try { await post(`/api/admin/moderation/${type}/${ids[0]}`, { action, reason }); toast(action === "approve" ? "Tasdiqlandi" : "Rad etildi"); }
+        catch (err) { return toast(err.message); }
+      } else if (!await runBulk("/api/admin/moderation/bulk", { type, ids, action, reason })) return;
+      await load();
+    };
+    btn ? await withBusy(btn, run) : await run();
+  };
+  const sel = bulkSelect(box, () => `
+      ${st !== "approved" ? '<button type="button" class="btn sm" data-bulk="approve">Tasdiqlash</button>' : ""}
+      ${st !== "rejected" ? '<button type="button" class="btn sm danger" data-bulk="reject">Rad etish</button>' : ""}`,
+    (action, ids) => decide(ids, action));
+  box.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-mod]");
+    if (!b) return;
+    await decide([Number(b.closest("[data-mid]").dataset.mid)], b.dataset.mod, b);
+  });
+  await load();
+}
+
+function modCard(r) {
+  const flags = r.flags ? `<div class="mod-flags">${icon("shield", 14)} ${String(r.flags).startsWith("block:") ? "Taqiqlangan" : "Shubhali"}:
+      <span>${[...flagWords(r.flags).map((w) => `<b translate="no">${esc(w)}</b>`), .../karta raqami/.test(r.flags) ? ["<b>karta raqami</b>"] : []].join(", ")}</span></div>` : "";
+  const state_ = r.status === "rejected" ? `<div class="mod-reason">Rad etildi: <b>${esc(r.reason || "—")}</b>${r.modBy ? ` · <span translate="no">${esc(r.modBy)}</span>` : ""}${r.modAt ? " · " + timeAgo(r.modAt) : ""}</div>`
+    : r.status === "approved" && r.modBy ? `<div class="mod-reason ok">Tasdiqladi: <span translate="no">${esc(r.modBy)}</span>${r.modAt ? " · " + timeAgo(r.modAt) : ""}</div>` : "";
+  const acts = `<div class="mod-acts">
+      ${r.status !== "approved" ? `<button class="btn sm btn-primary" data-mod="approve">${icon("check", 16)} Tasdiqlash</button>` : ""}
+      ${r.status !== "rejected" ? `<button class="btn sm danger" data-mod="reject">Rad etish</button>` : ""}</div>`;
+  const chk = `<input type="checkbox" class="row-chk" value="${r.id}" aria-label="Belgilash">`;
+  if (r.type === "video") {
+    const v = r.video;
+    if (!v) return "";
+    const media = v.source === "myshop" ? `<video src="${esc(v.videoUrl)}" ${v.poster ? `poster="${esc(v.poster)}"` : ""} controls preload="metadata" playsinline></video>`
+      : thumb(v) ? `<a href="/v/${v.id}" data-link><img src="${esc(thumb(v))}" alt="" loading="lazy"></a>` : I.instagram;
+    return `<div class="mod-card" data-mid="${r.id}">${chk}<div class="mod-media">${media}</div>
+      <div class="mod-body">
+        <div class="mod-top"><b translate="no">${markFlags(v.title, r.flags)}</b><small class="muted">#${v.id} · ${esc(v.category)} · ${timeAgo(v.createdAt)}</small></div>
+        <div class="mod-who">${v.shop ? `<a href="/s/${esc(v.shop.slug)}" data-link translate="no">${esc(v.shop.name)}</a>` : `<span translate="no">${esc(v.author || "—")}</span>`}
+          ${v.userId ? `<button class="link" data-card="${v.userId}">kartochka</button>` : ""}</div>
+        ${v.description ? `<p class="mod-text" translate="no">${markFlags(v.description, r.flags)}</p>` : ""}
+        ${v.products?.length ? `<small class="muted">🛍 ${v.products.map((x) => esc(x.title)).join(", ")}</small>` : ""}
+        ${flags}${state_}${acts}
+      </div></div>`;
+  }
+  const it = r.item, img = it.images?.[0];
+  return `<div class="mod-card" data-mid="${r.id}">${chk}<div class="mod-media">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : "📦"}</div>
+    <div class="mod-body">
+      <div class="mod-top"><b translate="no">${markFlags(it.title, r.flags)}</b><small class="muted">#${it.id} · ${timeAgo(r.updatedAt || r.createdAt)}</small></div>
+      <div class="mod-price">${fmtPrice(it.price)}${it.oldPrice ? ` <s class="muted">${fmtPrice(it.oldPrice)}</s>` : ""}${it.images?.length > 1 ? ` · <small class="muted">${it.images.length} ta rasm</small>` : ""}</div>
+      <div class="mod-who">${r.shop ? `<a href="/s/${esc(r.shop.slug)}" data-link translate="no">${esc(r.shop.name)}</a>
+        <button class="link" data-card="${r.shop.owner_id}">kartochka</button>` : "—"}</div>
+      ${it.titleRu ? `<small class="muted" translate="no">RU: ${markFlags(it.titleRu, r.flags)}</small>` : ""}
+      ${it.description ? `<p class="mod-text" translate="no">${markFlags(it.description, r.flags)}</p>` : ""}
+      ${it.descriptionRu ? `<p class="mod-text" translate="no">${markFlags(it.descriptionRu, r.flags)}</p>` : ""}
+      ${it.images?.length > 1 ? `<div class="mod-thumbs">${it.images.slice(1, 6).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}</div>` : ""}
+      ${flags}${state_}${acts}
+    </div></div>`;
+}
+
+/* the reason the seller gets with a rejection */
+function askReason(n) {
+  return new Promise((resolve) => {
+    let out = "";
+    const dlg = modal(`<form class="form" id="rjForm" novalidate>
+      <h2>Rad etish${n > 1 ? ` (${n} ta)` : ""}</h2>
+      <p class="muted">Sabab sotuvchiga ko'rsatiladi. U e'lonni tuzatib, qayta saqlasa — yana tekshiruvga tushadi.</p>
+      <div class="chips rj-reasons">${MOD_REASONS.map((x) => `<button type="button" class="chip" data-r="${esc(x)}">${x}</button>`).join("")}</div>
+      <div class="field"><label for="rjText">Sabab *</label><textarea id="rjText" name="reason" maxlength="300" rows="3"></textarea></div>
+      <div class="form-error"></div>
+      <button class="btn danger big" type="submit">Rad etish</button>
+    </form>`);
+    const f = dlg.querySelector("#rjForm");
+    f.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-r]");
+      if (!b) return;
+      f.reason.value = b.dataset.r;
+      $$("[data-r]", f).forEach((x) => x.classList.toggle("active", x === b));
+    });
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = f.reason.value.trim();
+      if (!v) return formError(f, "Rad etish sababini yozing");
+      out = v;
+      dlg.close();
+    });
+    dlg.addEventListener("close", () => resolve(out));
+    f.reason.focus();
+  });
+}
+
+/* admin: mode, the words list and a tester */
+async function modSettings() {
+  const dlg = modal(`<div class="mod-set"><h2>Moderatsiya filtri</h2><div id="msBody"><div class="skeleton" style="height:200px"></div></div></div>`, { drawer: true });
+  const body = $("#msBody", dlg);
+  const draw = (s) => {
+    const words = (a) => s.words.filter((w) => w.action === a);
+    const wl = (a) => words(a).length ? words(a).map((w) => `<span class="wtag ${a}" translate="no">${esc(w.word)}<button type="button" data-wdel="${w.id}" aria-label="O'chirish">×</button></span>`).join("")
+      : '<small class="muted">Ro\'yxat bo\'sh</small>';
+    body.innerHTML = `
+      <h3>Rejim</h3>
+      <div class="ms-modes">${Object.entries(MOD_MODE).map(([k, [l, d]]) => `<label class="ms-mode ${k === s.mode ? "active" : ""}">
+        <input type="radio" name="mode" value="${k}" ${k === s.mode ? "checked" : ""}><b>${l}</b><small>${d}</small></label>`).join("")}</div>
+      <h3>Shubhali so'zlar <small class="muted">— e'lon tekshiruvga tushadi</small></h3>
+      <div class="wtags">${wl("review")}</div>
+      <h3>Bloklanadigan so'zlar <small class="muted">— e'lon, izoh va chat xabari qabul qilinmaydi</small></h3>
+      <div class="wtags">${wl("block")}</div>
+      <form class="form ms-add" novalidate>
+        <div class="field"><label for="msWords">So'z qo'shish</label><textarea id="msWords" name="words" rows="2" placeholder="Bir nechta bo'lsa — vergul bilan: предоплата, aldov"></textarea></div>
+        <div class="row2"><select name="action"><option value="review">Shubhali — tekshiruvga</option><option value="block">Bloklash — qabul qilinmasin</option></select>
+          <button class="btn" type="submit">Qo'shish</button></div>
+        <small class="muted">So'z boshi bo'yicha qidiriladi: «предоплат» — «предоплата», «предоплату»ni ham topadi. Katta-kichik harf farqi yo'q.</small>
+        <div class="form-error"></div>
+      </form>
+      <h3>Matnni tekshirib ko'rish</h3>
+      <form class="form ms-test" novalidate>
+        <textarea name="text" rows="3" placeholder="E'lon matnini shu yerga qo'ying"></textarea>
+        <button class="btn sm" type="submit">Tekshirish</button>
+        <div class="ms-result"></div>
+      </form>`;
+  };
+  const save = async (fn, el) => { try { draw(await fn()); } catch (err) { el ? formError(el, err.message) : toast(err.message); } };
+  draw(await api("/api/admin/moderation/settings"));
+  body.addEventListener("change", (e) => {
+    if (e.target.name === "mode") save(() => post("/api/admin/moderation/settings", { mode: e.target.value }, "PUT")).then(() => toast("Saqlandi"));
+  });
+  body.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-wdel]");
+    if (b) save(() => api(`/api/admin/moderation/words/${b.dataset.wdel}`, { method: "DELETE" }));
+  });
+  body.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.classList.contains("ms-add")) {
+      if (!f.words.value.trim()) return formError(f, "So'z kiriting");
+      return withBusy(e.submitter, () => save(() => post("/api/admin/moderation/words", { words: f.words.value, action: f.action.value }), f));
+    }
+    const out = f.querySelector(".ms-result");
+    try {
+      const r = await post("/api/admin/moderation/test", { text: f.text.value });
+      out.innerHTML = r.block.length ? `<span class="rp-badge danger">Qabul qilinmaydi</span> ${r.block.map(esc).join(", ")}`
+        : r.review.length ? `<span class="rp-badge">${r.mode === "off" ? "Darhol chiqadi (rejim o'chiq)" : "Tekshiruvga tushadi"}</span> ${r.review.map(esc).join(", ")}`
+        : `<span class="rp-badge ok">${r.mode === "all" ? "Toza, lekin rejim «Hammasi» — tekshiruvga tushadi" : "Toza — darhol chiqadi"}</span>`;
+    } catch (err) { out.textContent = err.message; }
   });
 }
 

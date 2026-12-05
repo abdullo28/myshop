@@ -209,6 +209,14 @@ def init():
         _add_column(c, "sessions", "ua", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "sessions", "last_seen", "INTEGER")
         _add_column(c, "users", "block_reason", "TEXT NOT NULL DEFAULT ''")
+        for tb in ("videos", "items"):   # moderation (moderation.py)
+            _add_column(c, tb, "moderation", "TEXT NOT NULL DEFAULT 'approved'")   # pending | approved | rejected
+            _add_column(c, tb, "mod_flags", "TEXT NOT NULL DEFAULT ''")    # why it went to the queue
+            _add_column(c, tb, "mod_reason", "TEXT NOT NULL DEFAULT ''")   # why it was rejected (the seller sees it)
+            _add_column(c, tb, "mod_at", "INTEGER")
+            _add_column(c, tb, "mod_by", "INTEGER")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_videos_mod ON videos(moderation, id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_mod ON items(moderation, id)")
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
             c.execute("""INSERT INTO products (video_id, kind, url, title)
                          SELECT video_id, kind, url, label FROM links""")

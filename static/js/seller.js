@@ -448,6 +448,9 @@ const ITEM_TABS = [
 ];
 
 function itemStatus(it) {
+  if (it.moderation === "pending") return '<span class="status st-new" title="Moderator tekshirgach, xaridorlarga ko\'rinadi">Tekshiruvda</span>';
+  if (it.moderation === "rejected") return `<span class="status st-cancelled" title="${esc(it.modReason || "")}">Rad etildi</span>
+    ${it.modReason ? `<small class="mod-why">${esc(it.modReason)}</small>` : ""}`;
   if (!it.active) return '<span class="status st-cancelled">Sotuvda emas</span>';
   if (it.stock === 0) return '<span class="status st-shipping">Tugagan</span>';
   return '<span class="status st-delivered">Sotuvda</span>';
@@ -818,8 +821,10 @@ page(/^\/seller\/items\/(new|\d+)$/, async (m) => {
     }
     withBusy(f.querySelector("button[type=submit]"), async () => {
       try {
-        await post(isNew ? "/api/seller/items" : `/api/seller/items/${it.id}`, body, isNew ? "POST" : "PUT");
-        toast(isNew ? "Mahsulot qo'shildi" : "Saqlandi");
+        const r = await post(isNew ? "/api/seller/items" : `/api/seller/items/${it.id}`, body, isNew ? "POST" : "PUT");
+        toast(r.moderation === "pending" ? "Saqlandi. Moderator tekshirgach, xaridorlarga ko'rinadi"
+          : r.moderation === "rejected" ? "Saqlandi, lekin rad etilgan: " + (r.modReason || "")
+          : isNew ? "Mahsulot qo'shildi" : "Saqlandi");
         navigate("/seller/items");
       } catch (ex) { show(ex.message); }
     });
@@ -980,6 +985,8 @@ async function sellerVideos(box) {
     vids = list.map((v) => ({ ...v, posts: posts[v.id] || [] }));
     state.grid = vids;
     box.innerHTML = vids.length ? `<div class="grid">${vids.map((v) => `<div class="card-wrap">${cardHtml(v)}
+        ${v.moderation === "pending" ? '<span class="vmod pending">Tekshiruvda</span>'
+          : v.moderation === "rejected" ? `<span class="vmod rejected" title="${esc(v.modReason || "")}">Rad etildi${v.modReason ? ": " + esc(v.modReason) : ""}</span>` : ""}
         <button class="icon-btn del-video" data-vid="${v.id}" title="O'chirish">${I.trash}</button>
         ${v.source === "myshop" ? `<div class="vposts">${postChips(v.posts)}
           ${social ? `<button type="button" class="pchip add" data-pub="${v.id}">${icon("share", 14)} Joylash</button>` : ""}</div>` : ""}
@@ -1435,7 +1442,8 @@ page(/^\/add$/, async () => {
     withBusy($("#submitBtn"), async () => {
       try {
         const v = await post("/api/videos", payload);
-        toast(payload.publish?.length ? "Video joylashtirildi! Tarmoqlarga yuborilmoqda…" : "Video joylashtirildi!");
+        toast(v.moderation === "pending" ? "Video tekshiruvga yuborildi. Moderator tasdiqlagach, lentada chiqadi"
+          : payload.publish?.length ? "Video joylashtirildi! Tarmoqlarga yuborilmoqda…" : "Video joylashtirildi!");
         state.feed = []; state.grid = []; state.home = [];
         navigate("/v/" + v.id);
       } catch (ex) { fail(ex.message); }

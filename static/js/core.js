@@ -436,6 +436,7 @@ const ADMIN_NAV = [
   { path: "/admin/shops", label: "Do'konlar", icon: "store" },
   { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() && isAdmin() },
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
+  { path: "/admin/moderation", label: "Moderatsiya", icon: "check", badge: "moderation" },
   { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
   { path: "/admin/log", label: "Jurnal", icon: "clock", when: isAdmin },
   { path: "/admin/system", label: "Tizim", icon: "gear", when: isAdmin },
@@ -449,7 +450,7 @@ function cabinetLinks() {
   if (!classifieds()) out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
-  if (isStaff()) out.push({ path: "/admin", label: isAdmin() ? "Admin panel" : "Moderator paneli", icon: "shield", badge: "reports" });
+  if (isStaff()) out.push({ path: "/admin", label: isAdmin() ? "Admin panel" : "Moderator paneli", icon: "shield", badge: "staff" });
   return out;
 }
 

@@ -151,6 +151,8 @@ def item_json(row, shop=None, c=None):
         "description": row["description"], "descriptionRu": row["description_ru"],
         "options": json.loads(row["options"] or "[]"),
         "price": row["price"], "oldPrice": row["old_price"], "images": json.loads(row["images"] or "[]"),
+        "moderation": row["moderation"] if "moderation" in row.keys() else "approved",
+        "modReason": row["mod_reason"] if "mod_reason" in row.keys() else "",
         "stock": row["stock"], "active": bool(row["active"]), "createdAt": row["created_at"],
         "sku": row["sku"],
     }
@@ -201,6 +203,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     if public:
         where.append("(v.shop_id IS NULL OR s.status = 'active')")
         where.append("v.hidden = 0")
+        where.append("v.moderation = 'approved'")
     w = ("WHERE " + " AND ".join(where)) if where else ""
     rows = c.execute(
         f"""SELECT v.*, s.slug AS s_slug, s.name AS s_name, s.logo AS s_logo,
@@ -217,11 +220,11 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     prods = {}
     for p in c.execute(
         f"""SELECT p.*, i.title AS i_title, i.title_ru AS i_title_ru, i.options AS i_options, i.price AS i_price, i.old_price AS i_old, i.images AS i_images,
-                   i.stock AS i_stock, i.active AS i_active, sh.name AS i_shop, sh.status AS i_shop_status
+                   i.stock AS i_stock, i.active AS i_active, i.moderation AS i_mod, sh.name AS i_shop, sh.status AS i_shop_status
             FROM products p LEFT JOIN items i ON i.id = p.item_id LEFT JOIN shops sh ON sh.id = i.shop_id
             WHERE p.video_id IN ({qs}) ORDER BY p.id""", ids):
         if p["kind"] == "myshop":
-            if p["i_title"] is None or not p["i_active"] or p["i_shop_status"] != "active":
+            if p["i_title"] is None or not p["i_active"] or p["i_mod"] != "approved" or p["i_shop_status"] != "active":
                 continue
             imgs = json.loads(p["i_images"] or "[]")
             entry = {"kind": "myshop", "itemId": p["item_id"], "url": f"/p/{p['item_id']}", "title": p["i_title"],
@@ -242,6 +245,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
             "title": r["title"], "description": r["description"], "author": r["author"],
             "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
             "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"], "hidden": bool(r["hidden"]),
+            "moderation": r["moderation"], "modReason": r["mod_reason"],
             "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"],
                      "subscribers": r["s_subs"], "subscribed": r["shop_id"] in subscribed} if r["shop_id"] else None,
             "products": prods.get(r["id"], []),
@@ -308,6 +312,10 @@ def list_videos(req):
 @route("GET", r"/api/videos/(\d+)")
 def get_video(req, vid):
     items = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user)
+    if not items and req.user:
+        own = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user, public=False)
+        if own and (own[0]["userId"] == req.user["id"] or req.user["role"] in ("admin", "moderator")):
+            items = own
     if not items:
         fail("Video topilmadi", 404)
     return items[0]
@@ -397,7 +405,8 @@ def create_video(req):
         if item_id:
             row = req.c.execute(
                 """SELECT i.id FROM items i JOIN shops sh ON sh.id = i.shop_id
-                   WHERE i.id=? AND i.active=1 AND sh.status='active'""", (item_id,)).fetchone()
+                   WHERE i.id=? AND i.active=1 AND sh.status='active' AND (i.moderation='approved' OR sh.owner_id=?)""",
+                (item_id, req.user["id"])).fetchone()
             if not row:
                 fail(f"{i}-mahsulot: myshop.uz da bunday faol mahsulot yo'q")
             products.append(("myshop", f"/p/{item_id}", "", "", None, None, "", item_id))
@@ -419,11 +428,13 @@ def create_video(req):
         fail("Kamida bitta mahsulot qo'shing")
 
     author = s(d.get("author"), 60) or (shop["name"] if shop else req.user["name"])
+    import moderation
+    mod, flags = moderation.decide(req, [title, d.get("description"), author])
     cur = req.c.execute(
         """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
-           created_at, user_id, shop_id, poster) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
-         req.user["id"], shop["id"] if shop else None, poster),
+         req.user["id"], shop["id"] if shop else None, poster, mod, flags),
     )
     vid = cur.lastrowid
     if upload and shop and d.get("publish"):
@@ -473,6 +484,8 @@ def create_comment(req, vid):
     text = s(req.body.get("text"), 500)
     if not text:
         fail("Izoh bo'sh bo'lmasin")
+    import moderation
+    moderation.guard(req, text)
     if not req.c.execute("SELECT 1 FROM videos WHERE id=?", (int(vid),)).fetchone():
         fail("Video topilmadi", 404)
     name = req.user["name"] or "Foydalanuvchi"
@@ -686,7 +699,7 @@ def get_shop(req, slug):
     if not row or (row["status"] != "active" and not viewer_is_staff):
         fail("Do'kon topilmadi", 404)
     items = req.c.execute(
-        "SELECT * FROM items WHERE shop_id=? AND active=1 ORDER BY id DESC", (row["id"],)).fetchall()
+        "SELECT * FROM items WHERE shop_id=? AND active=1 AND moderation='approved' ORDER BY id DESC", (row["id"],)).fetchall()
     return {
         "shop": shop_json(req.c, row, req.user),
         "items": [item_json(i) for i in items],
@@ -867,8 +880,8 @@ def save_variants(req, item_id, base_sku, variants):
 def get_item(req, item_id):
     row = req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone()
     shop = row and req.c.execute("SELECT * FROM shops WHERE id=?", (row["shop_id"],)).fetchone()
-    owner = req.user and shop and shop["owner_id"] == req.user["id"]
-    if not row or ((not row["active"] or shop["status"] != "active") and not owner):
+    owner = req.user and shop and (shop["owner_id"] == req.user["id"] or req.user["role"] in ("admin", "moderator"))
+    if not row or ((not row["active"] or row["moderation"] != "approved" or shop["status"] != "active") and not owner):
         fail("Mahsulot topilmadi", 404)
     out = item_json(row, shop, req.c)
     out["shop"] = shop_json(req.c, shop, req.user)
@@ -889,7 +902,7 @@ def items_batch(req):
     out = []
     for r in rows:
         j = item_json(r, {"id": r["sid"], "slug": r["slug"], "name": r["name"], "logo": r["logo"]}, req.c)
-        j["available"] = bool(r["active"]) and r["sstatus"] == "active"
+        j["available"] = bool(r["active"]) and r["moderation"] == "approved" and r["sstatus"] == "active"
         out.append(j)
     return out
 
@@ -917,14 +930,21 @@ def create_item(req):
     return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone(), c=req.c)
 
 
-def insert_item(req, d):
-    """d: output of validate_item -> new item id (also used by the Excel import)"""
+def item_texts(d):
+    return [d["title"], d["title_ru"], d["description"], d["description_ru"]]
+
+
+def insert_item(req, d, strict=True):
+    """d: output of validate_item -> new item id (also used by the Excel import, strict=False)"""
+    import moderation
+    mod, flags = moderation.decide(req, item_texts(d), strict)
     cur = req.c.execute(
         """INSERT INTO items (shop_id, title, title_ru, sku, description, description_ru, price, old_price, images,
            stock, active, options, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (req.shop["id"], d["title"], d["title_ru"], d["sku"], d["description"], d["description_ru"], d["price"],
          d["old_price"], d["images"], d["stock"], d["active"], d["options"], now(), now()))
     iid = cur.lastrowid
+    moderation.mark(req, "items", iid, mod, flags)
     sku = d["sku"] or f"MS-{iid:05d}"
     if not d["sku"]:
         req.c.execute("UPDATE items SET sku=? WHERE id=?", (sku, iid))
@@ -941,8 +961,12 @@ def own_item(req, item_id):
 
 @route("PUT", r"/api/seller/items/(\d+)", role="seller")
 def update_item(req, item_id):
-    own_item(req, item_id)
+    old = own_item(req, item_id)
     d = validate_item(req.body)
+    # new texts (or a rejected item being fixed) go through moderation again; price / stock changes do not
+    if old["moderation"] == "rejected" or [old["title"], old["title_ru"], old["description"], old["description_ru"]] != item_texts(d):
+        import moderation
+        moderation.mark(req, "items", old["id"], *moderation.decide(req, item_texts(d)))
     d["sku"] = d["sku"] or f"MS-{int(item_id):05d}"
     check_sku(req, d["sku"], int(item_id))
     req.c.execute(
@@ -1020,7 +1044,7 @@ def create_order(req):
         it = req.c.execute(
             """SELECT i.*, sh.owner_id, sh.status AS sstatus FROM items i JOIN shops sh ON sh.id = i.shop_id
                WHERE i.id=?""", (iid,)).fetchone()
-        if not it or not it["active"] or it["sstatus"] != "active":
+        if not it or not it["active"] or it["moderation"] != "approved" or it["sstatus"] != "active":
             fail("Savatdagi mahsulotlardan biri endi sotuvda yo'q. Savatni yangilang.")
         if it["owner_id"] == req.user["id"]:
             fail("O'z do'koningizdan buyurtma bera olmaysiz")
@@ -1226,6 +1250,7 @@ def admin_stats(req):
         "admins": one("SELECT COUNT(*) FROM users WHERE role='admin'"),
         "moderators": one("SELECT COUNT(*) FROM users WHERE role='moderator'"),
         "hiddenVideos": one("SELECT COUNT(*) FROM videos WHERE hidden=1"),
+        "pending": one("SELECT (SELECT COUNT(*) FROM videos WHERE moderation='pending') + (SELECT COUNT(*) FROM items WHERE moderation='pending')"),
         "blocked": one("SELECT COUNT(*) FROM users WHERE blocked=1"),
         "shops": one("SELECT COUNT(*) FROM shops"),
         "items": one("SELECT COUNT(*) FROM items"),

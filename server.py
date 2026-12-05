@@ -23,6 +23,7 @@ import crm  # noqa: F401  (seller CRM: clients, deals)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import audit  # noqa: F401  (admin actions log)
+import moderation  # noqa: F401  (listings queue, banned words)
 import auth
 import db
 from web import ROUTES, FileResult, HttpError, Redirect, Request
@@ -261,6 +262,7 @@ def main():
         return make_admin(args[1])
     auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
     db.init()
+    social.start_worker()   # after db.init: the worker reads the videos table
     # On Windows SO_REUSEADDR lets a second server bind the same port silently,
     # so an old copy keeps answering requests. Refuse to start instead.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
