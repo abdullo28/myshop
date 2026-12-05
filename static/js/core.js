@@ -178,7 +178,7 @@ function variantLabel(item, v) {
 async function variantSheet(itemId) {
   let it;
   try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
-  if (!it.options.length) return cartAdd(it.id);
+  if (!it.options.length) return cartAdd(it.id, 1, false, null, { title: itemTitle(it), image: it.images[0] });
   const vars = it.variants || [];
   const sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : null));
   const d = modal(`<div class="vsheet">
@@ -245,8 +245,8 @@ async function variantSheet(itemId) {
     const v = current();
     if (!canBuy(v)) return toast("Bu variant tugagan");
     clamp();
-    cartAdd(it.id, Number(qty.value), false, v.id);
     d.close();
+    cartAdd(it.id, Number(qty.value), false, v.id, { title: itemTitle(it), image: it.images[0], variant: variantLabel(it, v) });
   });
   update();
 }
@@ -257,12 +257,46 @@ function saveCart() {
   const n = state.cart.reduce((a, l) => a + l.qty, 0);
   $$(".cart-badge").forEach((b) => { b.textContent = n; b.hidden = !n; });
 }
-function cartAdd(itemId, qty = 1, silent = false, variantId = null) {
+/** info: { title, image, variant } — shown in the "added to cart" pop-up */
+function cartAdd(itemId, qty = 1, silent = false, variantId = null, info = null) {
   const line = state.cart.find((l) => l.itemId === itemId && (l.variantId || null) === variantId);
   if (line) line.qty = Math.min(999, line.qty + qty);
   else state.cart.push(variantId ? { itemId, variantId, qty } : { itemId, qty });
   saveCart();
-  if (!silent) toast("Savatga qo'shildi");
+  if (!silent) cartPop(info, qty);
+}
+
+/* pop-up card "Savatga qo'shildi" with the product and a link to the cart */
+let cartPopTimer;
+function cartPop(info, qty = 1) {
+  let el = document.getElementById("cartPop");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "cartPop";
+    el.className = "cart-pop";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-go]")) { e.preventDefault(); hide(); navigate("/cart"); }
+      else if (e.target.closest("[data-close]")) hide();
+    });
+    el.addEventListener("mouseenter", () => clearTimeout(cartPopTimer));
+    el.addEventListener("mouseleave", () => { cartPopTimer = setTimeout(hide, 2500); });
+  }
+  function hide() { el.classList.remove("show"); }
+  const n = state.cart.reduce((a, l) => a + l.qty, 0);
+  el.innerHTML = `<div class="cp-head">${icon("check", 20)}<b>Savatga qo'shildi</b>
+      <button type="button" class="cp-x" data-close aria-label="Yopish">${I.close}</button></div>
+    ${info ? `<div class="cp-item">
+      <div class="cp-img">${info.image ? `<img src="${esc(info.image)}" alt="" referrerpolicy="no-referrer">` : I.bag}</div>
+      <div class="cp-t"><span>${esc(info.title || "")}</span>${info.variant ? `<small>${esc(info.variant)}</small>` : ""}${qty > 1 ? `<small>${qty} dona</small>` : ""}</div>
+    </div>` : ""}
+    <a class="btn btn-primary" href="/cart" data-go>Savatga o'tish <span class="cp-n">${n}</span></a>`;
+  el.classList.remove("show");
+  void el.offsetWidth; // restart the animation
+  el.classList.add("show");
+  clearTimeout(cartPopTimer);
+  cartPopTimer = setTimeout(hide, 4000);
 }
 
 /* ================================================================ router */

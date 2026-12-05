@@ -292,7 +292,7 @@ page(/^\/p\/(\d+)$/, async (m) => {
     clamp();
   });
   qty.addEventListener("change", clamp);
-  $("#addBtn").addEventListener("click", () => { const v = pick(); if (!v) return; clamp(); cartAdd(it.id, Number(qty.value), false, v.id); });
+  $("#addBtn").addEventListener("click", () => { const v = pick(); if (!v) return; clamp(); cartAdd(it.id, Number(qty.value), false, v.id, { title: itemTitle(it), image: it.images[0], variant: v.id ? variantLabel(it, v) : "" }); });
   $("#buyBtn").addEventListener("click", () => { const v = pick(); if (!v) return; clamp(); cartAdd(it.id, Number(qty.value), true, v.id); navigate("/cart"); });
 });
 

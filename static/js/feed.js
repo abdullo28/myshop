@@ -265,7 +265,14 @@ app.addEventListener("click", async (e) => {
   if (!el) return;
   const act = el.dataset.act;
 
-  if (act === "add-cart") { cartAdd(Number(el.dataset.item)); return; }
+  if (act === "add-cart") {
+    // feed product row or catalog card: take the name and picture from it for the pop-up
+    const card = el.closest(".prod, .icard");
+    const title = card?.querySelector(".ptitle, .ititle")?.textContent.trim();
+    const image = card?.querySelector("img")?.getAttribute("src");
+    cartAdd(Number(el.dataset.item), 1, false, null, title ? { title, image } : null);
+    return;
+  }
   if (act === "pick-variant") { e.preventDefault(); variantSheet(Number(el.dataset.item)); return; }
   if (act === "subscribe") {
     e.preventDefault();
