@@ -103,6 +103,7 @@ const I = {
   bookmark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h12a2 2 0 0 1 2 2v17.2a.8.8 0 0 1-1.3.6L12 17l-6.7 4.8a.8.8 0 0 1-1.3-.6V4a2 2 0 0 1 2-2z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 5a1 1 0 0 0-1 1v3H8a1 1 0 0 0 0 2h3v3a1 1 0 0 0 2 0v-3h3a1 1 0 0 0 0-2h-3V8a1 1 0 0 0-1-1z"/></svg>',
   heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6.6l-4.8 3.6A1 1 0 0 1 6 21v-3H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm2.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm4.5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm4.5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   comment: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3c5 0 9 3.6 9 8s-4 8-9 8c-1 0-2-.1-2.9-.4L4.5 20.5c-.5.2-1-.2-.9-.7l.9-3.4A7.6 7.6 0 0 1 3 11c0-4.4 4-8 9-8z"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 4.6V8C6.5 8.5 3.5 13 3 19.4c0 .5.6.7.9.3C6.2 16.6 9 15.3 13 15.2v3.2c0 .6.7.9 1.2.5l7.2-6.5c.3-.3.3-.8 0-1.1l-7.2-7.2c-.5-.4-1.2-.1-1.2.5z"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
@@ -352,6 +353,7 @@ async function boot() {
   state.config = config;
   state.categories = config.categories;
   state.me = me.user;
+  if (state.me && typeof refreshUnread === "function") refreshUnread();
 }
 
 async function route() {
@@ -359,6 +361,7 @@ async function route() {
   const path = location.pathname;
   const params = new URLSearchParams(location.search);
   if (typeof teardownFeed === "function") teardownFeed();
+  if (typeof teardownChat === "function") teardownChat();
   renderChrome();
   app.scrollTop = 0;
   for (const p of PAGES) {
@@ -388,6 +391,7 @@ const NAV = [
 const SELLER_NAV = [
   { path: "/seller", label: "Bosh sahifa", icon: "chart" },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders" },
+  { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
@@ -396,7 +400,7 @@ const SELLER_NAV = [
 function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
-  const out = [{ path: "/orders", label: "Buyurtmalarim", icon: "orders" }];
+  const out = [{ path: "/orders", label: "Buyurtmalarim", icon: "orders" }, { path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
   if (me.role === "admin") out.push({ path: "/admin", label: "Admin panel", icon: "shield" });
@@ -406,14 +410,14 @@ function cabinetLinks() {
 function renderChrome() {
   const path = location.pathname;
   const active = (p) => p === "/" ? (path === "/" || path.startsWith("/v/")) : path === p || path.startsWith(p + "/");
-  const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span></a>`;
+  const link = (n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
   const cab = cabinetLinks();
   const sellerMode = !!(state.me?.shop && /^\/seller(\/|$)/.test(path));
   document.body.classList.toggle("seller-mode", sellerMode);
   if (sellerMode) {
     const sh = state.me.shop;
     const on = (p) => path === p || (p !== "/seller" && path.startsWith(p + "/"));
-    const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" ${state.sellerNew ? "" : "hidden"}>${state.sellerNew || ""}</b>` : ""}</a>`;
+    const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
     $("#nav").innerHTML = `<a class="shop-switch" href="/s/${esc(sh.slug)}" data-link title="Do'konni ko'rish">${avatarHtml(sh.name, sh.logo, "avatar sm")}
         <span class="ss-t"><b>${esc(sh.name)}</b><small>Do'konni ko'rish</small></span>${I.ext}</a>`
       + SELLER_NAV.map(sl).join("")
@@ -428,6 +432,7 @@ function renderChrome() {
   const me = state.me;
   $("#topRight").innerHTML = `
     <a class="top-btn create" href="/add" data-link>${I.plus}<span>Yaratish</span></a>
+    ${me ? `<a class="top-btn icon chat-btn" href="${me.shop && (state.unread?.shop || 0) > (state.unread?.user || 0) ? "/seller/chats" : "/chats"}" data-link aria-label="Xabarlar" title="Xabarlar">${I.chat}<b class="cart-badge" data-badge="allchats" hidden></b></a>` : ""}
     <a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>
     <button class="top-btn lang-btn" id="langBtn" translate="no" title="${{ uz: "Tilni almashtirish", ru: "Сменить язык", en: "Change language" }[LANG]}">${LANGS.find(([c]) => c === LANG)[1]}</button>
     <button class="top-btn icon" id="themeBtn" aria-label="Mavzuni almashtirish">${document.documentElement.dataset.theme === "light" ? I.moon : I.sun}</button>
@@ -437,6 +442,7 @@ function renderChrome() {
   const bottom = [NAV[0], NAV[1], { path: "/add", label: "Yaratish", icon: "plus" },
     { path: "/cart", label: "Savat", icon: "cart" }, { path: me ? "/profile" : "/login", label: me ? "Profil" : "Kirish", icon: "user" }];
   $("#bottomNav").innerHTML = bottom.map((n) => `<a href="${n.path}" data-link class="${active(n.path) ? "active" : ""}">${I[n.icon]}<span>${n.label}</span>${n.path === "/cart" ? `<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b>` : ""}</a>`).join("");
+  if (typeof paintUnread === "function") paintUnread();
 }
 
 function closeMenus() { $$(".menu").forEach((m) => m.remove()); }
@@ -467,9 +473,10 @@ document.addEventListener("click", (e) => {
     m.innerHTML = `
       <div class="menu-head">${avatarHtml(me.name, me.avatar)}<div><b>${esc(me.name)}</b><small>${esc(ROLE_NAME[me.role])}</small></div></div>
       <a href="/profile" data-link>${I.user} Profil</a>
-      ${cabinetLinks().map((n) => `<a href="${n.path}" data-link>${I[n.icon]} ${n.label}</a>`).join("")}
+      ${cabinetLinks().map((n) => `<a href="${n.path}" data-link>${I[n.icon]} ${n.label}${n.badge ? ` <b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}
       <button data-act="logout">${I.logout} Chiqish</button>`;
     document.body.appendChild(m);
+    if (typeof paintUnread === "function") paintUnread();
     return;
   }
   if (e.target.closest('.menu [data-act="logout"]')) { closeMenus(); return logout(); }

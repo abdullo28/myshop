@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 import auth
 import db
+
 from web import fail, money, route, s, to_int
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -956,6 +957,7 @@ def create_order(req):
                  ln["sku"], ln["variant_id"], ln["variant"], ln["variant_ru"]))
         add_event(req.c, oid, "new", "customer", comment)
         created.append(oid)
+        chat.order_posted(req.c, oid)
         owner = req.c.execute(
             "SELECT u.tg_id FROM shops sh JOIN users u ON u.id = sh.owner_id WHERE sh.id=?", (shop_id,)).fetchone()
         e = html.escape
@@ -988,6 +990,7 @@ def cancel_my_order(req, oid):
     req.c.execute("UPDATE orders SET status='cancelled', updated_at=? WHERE id=?", (now(), o["id"]))
     restore_stock(req.c, o["id"])
     add_event(req.c, o["id"], "cancelled", "customer", s(req.body.get("reason"), 200))
+    chat.order_changed(req.c, o["id"], "cancelled", "customer")
     return order_json(req.c, req.c.execute("SELECT * FROM orders WHERE id=?", (o["id"],)).fetchone())
 
 
@@ -1011,6 +1014,7 @@ def set_order_status(req, o, status, actor):
     if status == "cancelled":
         restore_stock(req.c, o["id"])
     add_event(req.c, o["id"], status, actor, s(req.body.get("note"), 300))
+    chat.order_changed(req.c, o["id"], status, actor)
     cust = req.c.execute("SELECT tg_id FROM users WHERE id=?", (o["user_id"],)).fetchone()
     auth.notify_telegram(cust["tg_id"] if cust else None,
                          f"📦 Buyurtma #{o['id']}: <b>{db.ORDER_STATUSES[status]}</b>")
@@ -1062,6 +1066,7 @@ def seller_order_edit(req, oid):
     reason = s(req.body.get("note"), 300)
     note = "; ".join(notes) + (f". Sabab: {reason}" if reason else "")
     add_event(req.c, o["id"], "edited", "seller", note)
+    chat.order_changed(req.c, o["id"], "edited", "seller")
     cust = req.c.execute("SELECT tg_id FROM users WHERE id=?", (o["user_id"],)).fetchone()
     auth.notify_telegram(cust["tg_id"] if cust else None,
                          f"✏️ Buyurtma #{o['id']} o'zgartirildi\n{html.escape(note)}\n"
@@ -1198,3 +1203,6 @@ def admin_order_status(req, oid):
     if not o:
         fail("Buyurtma topilmadi", 404)
     return set_order_status(req, o, s(req.body.get("status"), 20), "admin")
+
+
+import chat  # noqa: E402  (at the end: chat.py imports this module)

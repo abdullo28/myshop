@@ -102,14 +102,14 @@ page(/^\/open-shop$/, () => {
 }, { auth: true });
 
 /* ================================================================ seller cabinet */
-const SELLER_TITLES = { "": "Bosh sahifa", orders: "Buyurtmalar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari" };
+const SELLER_TITLES = { "": "Bosh sahifa", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari" };
 const ACTION_LABEL = { confirmed: "Tasdiqlash", shipping: "Yo'lga chiqarish", delivered: "Yetkazildi", cancelled: "Bekor qilish" };
 const SEARCH_IC = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 function refreshSellerBadge() {
   api("/api/seller/stats").then((s) => {
     state.sellerNew = s.ordersNew;
-    $$('[data-badge="orders"]').forEach((b) => { b.textContent = s.ordersNew || ""; b.hidden = !s.ordersNew; });
+    paintUnread();
   }).catch(() => {});
 }
 
@@ -117,12 +117,12 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
   const sh = state.me.shop;
   app.innerHTML = `<div class="page cabinet seller">
-    <nav class="ptabs mtabs">${SELLER_NAV.map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="orders" hidden></b>` : ""}</a>`).join("")}</nav>
+    <nav class="ptabs mtabs">${SELLER_NAV.map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
     <div class="sp-head"><h1>${SELLER_TITLES[tab] ?? SELLER_TITLES[""]}</h1><div class="sp-acts" id="spActs"></div></div>
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
 
@@ -207,6 +207,9 @@ async function sellerOrders(box, params) {
     draw();
   };
   await load();
+  const openId = Number(params.get("open"));
+  const toOpen = openId && orders.find((o) => o.id === openId);
+  if (toOpen) { setQuery("open", ""); orderDrawer(toOpen, async () => { await load(); refreshSellerBadge(); }); }
 
   $("#stTabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
@@ -300,7 +303,8 @@ function orderDrawer(order, onChange) {
           <dt>Telefon</dt><dd><a href="tel:${esc(tel)}">${esc(o.customer.phone)}</a>
             <button class="icon-btn sm" data-copy="${esc(o.customer.phone)}" title="Nusxalash">${I.link}</button></dd>
         </dl>
-        <a class="btn sm" href="tel:${esc(tel)}">${icon("phone", 16)} Qo'ng'iroq qilish</a>
+        <div class="dr-contact"><a class="btn sm" href="tel:${esc(tel)}">${icon("phone", 16)} Qo'ng'iroq qilish</a>
+          <button class="btn sm btn-primary" data-chat-order="${o.id}" data-chat-side="shop">${icon("chat", 16)} Xaridorga yozish</button></div>
       </section>
 
       <section class="dr-sec">

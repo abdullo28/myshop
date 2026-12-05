@@ -1,0 +1,427 @@
+/* ================================================================ chat: buyer <-> seller
+   /chats?c=ID            — buyer side (conversations with shops)
+   /seller/chats?c=ID     — seller side (conversations with buyers), inside the seller cabinet
+   Message kinds: text, image, item (product card), order (order card, the seller accepts it here),
+   receipt (payment check: photo + amount, the seller confirms it), status (system line). */
+
+const CHAT_POLL_MS = 3000;
+const UNREAD_POLL_MS = 20000;
+let chatTimers = [];
+
+function teardownChat() {
+  chatTimers.forEach(clearInterval);
+  chatTimers = [];
+}
+
+/* ---------- unread badges (top bar, menus, seller cabinet) */
+function paintUnread() {
+  const u = state.unread || { user: 0, shop: 0 };
+  $$("[data-badge]").forEach((b) => {
+    const n = { chats: u.shop, mychats: u.user, allchats: u.user + u.shop, orders: state.sellerNew }[b.dataset.badge];
+    if (n === undefined) return;
+    b.textContent = n > 99 ? "99+" : n || "";
+    b.hidden = !n;
+  });
+}
+function refreshUnread() {
+  if (!state.me) return;
+  api("/api/chats/unread").then((u) => { state.unread = u; paintUnread(); }).catch(() => {});
+}
+setInterval(() => { if (!document.hidden) refreshUnread(); }, UNREAD_POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshUnread(); });
+
+/* ---------- "write to the seller" / "write to the buyer" buttons anywhere on the site */
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-chat-shop], [data-chat-order]");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!state.me) return loginRedirect();
+  try {
+    if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
+      const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
+      document.querySelector("dialog[open]")?.close();
+      return navigate(`/seller/chats?c=${r.id}`);
+    }
+    const r = await post("/api/chats/open", { shopId: Number(b.dataset.chatShop) });
+    const extra = b.dataset.chatItem ? `&item=${b.dataset.chatItem}` : b.dataset.chatOrder ? `&order=${b.dataset.chatOrder}` : "";
+    navigate(`/chats?c=${r.id}${extra}`);
+  } catch (err) { toast(err.message); }
+});
+
+/* ---------- pages */
+page(/^\/chats$/, (m, params) => {
+  app.innerHTML = `<div class="page chat-page"><div id="chatBox"></div></div>`;
+  chatView($("#chatBox"), "user", params);
+}, { auth: true });
+
+/** box: container; side: "user" | "shop" */
+async function chatView(box, side, params) {
+  const base = side === "shop" ? "/seller/chats" : "/chats";
+  let list = [];
+  let cid = Number(params.get("c")) || 0;
+  box.innerHTML = `<div class="chat-wrap ${cid ? "open" : ""}">
+      <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2></div><div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
+      <section class="chat-main" id="chatMain"></section>
+    </div>`;
+  const wrap = $(".chat-wrap", box);
+  /* the chat fills the screen down to the bottom (above the phone tab bar) */
+  const fit = () => {
+    if (!wrap.isConnected) return removeEventListener("resize", fit);
+    const nav = $("#bottomNav");
+    const below = nav && getComputedStyle(nav).display !== "none" ? nav.offsetHeight : 0;
+    const top = wrap.getBoundingClientRect().top + app.scrollTop;   // as if the page were not scrolled
+    wrap.style.height = Math.max(380, innerHeight - top - below - (below ? 8 : 20)) + "px";
+  };
+  fit();
+  addEventListener("resize", fit);
+
+  const drawList = () => {
+    const el = $("#chatItems", box);
+    if (!el) return;
+    el.innerHTML = list.length ? list.map((c) => `<a class="chat-item ${c.id === cid ? "active" : ""}" href="${base}?c=${c.id}" data-cid="${c.id}">
+        ${avatarHtml(c.peer.name, c.peer.avatar)}
+        <div class="ci-t"><b translate="no">${esc(c.peer.name)}</b><small>${esc(c.last || "")}</small></div>
+        <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}</div>
+      </a>`).join("")
+      : `<div class="chat-none">${side === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing."}</div>`;
+  };
+  const loadList = async () => {
+    list = await api(`/api/chats${side === "shop" ? "?as=shop" : ""}`).catch(() => list);
+    drawList();
+    refreshUnread();
+  };
+
+  $("#chatItems", box).addEventListener("click", (e) => {
+    const a = e.target.closest("[data-cid]");
+    if (!a) return;
+    e.preventDefault();
+    cid = Number(a.dataset.cid);
+    history.pushState({}, "", `${base}?c=${cid}`);
+    openConv();
+  });
+
+  const openConv = () => {
+    teardownChat();
+    chatTimers.push(setInterval(() => { if (!document.hidden) loadList(); }, CHAT_POLL_MS * 4));
+    wrap.classList.toggle("open", !!cid);
+    drawList();
+    if (!cid) {
+      $("#chatMain", box).innerHTML = `<div class="chat-empty">${icon("comment", 48)}<p>Suhbatni tanlang</p></div>`;
+      return;
+    }
+    conversation($("#chatMain", box), cid, params, {
+      onBack: () => { cid = 0; history.pushState({}, "", base); openConv(); },
+      onActivity: loadList,
+    });
+    params = new URLSearchParams();   // ?item= / ?order= are used only once
+  };
+  await loadList();
+  openConv();
+}
+
+const chatTime = (t) => {
+  if (!t) return "";
+  const d = new Date(t * 1000), now = new Date();
+  return d.toDateString() === now.toDateString()
+    ? d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+};
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const dayLabel = (t) => {
+  const d = new Date(t * 1000), today = new Date();
+  const y = new Date(); y.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Bugun";
+  if (d.toDateString() === y.toDateString()) return "Kecha";
+  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
+
+/* ---------- one conversation */
+async function conversation(el, cid, params, { onBack, onActivity }) {
+  el.innerHTML = `<div class="chat-empty"><div class="skeleton" style="width:60%;height:40px;border-radius:12px"></div></div>`;
+  let r;
+  try { r = await api(`/api/chats/${cid}`); } catch (err) { el.innerHTML = `<div class="chat-empty"><p>${esc(err.message)}</p></div>`; return; }
+  const chat = r.chat, side = chat.side;
+  let msgs = r.messages;
+  const lastId = () => (msgs.length ? msgs[msgs.length - 1].id : 0);
+  const peer = chat.peer;
+  el.innerHTML = `
+    <header class="chat-head">
+      <button class="icon-btn chat-back" data-back aria-label="Orqaga">‹</button>
+      ${avatarHtml(peer.name, peer.avatar, "avatar sm")}
+      <div class="ch-t"><b translate="no">${esc(peer.name)}</b>
+        <small>${side === "user" ? `<a href="/s/${esc(peer.slug)}" data-link>@${esc(peer.slug)}</a>` : esc(peer.phone || "Xaridor")}</small></div>
+      ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
+    </header>
+    <div class="chat-msgs" id="msgs"></div>
+    <form class="chat-compose" id="compose" autocomplete="off">
+      <div class="cc-attach">
+        <button type="button" class="icon-btn cc-plus" id="ccPlus" aria-label="Biriktirish">+</button>
+        <div class="dd-menu cc-menu" id="ccMenu" hidden>
+          <button type="button" data-att="image">${icon("image", 18)} Rasm</button>
+          <button type="button" data-att="item">${icon("bag", 18)} Mahsulot</button>
+          <button type="button" data-att="order">${icon("orders", 18)} Buyurtma</button>
+          ${side === "user" ? `<button type="button" data-att="receipt">${RECEIPT_IC} To'lov cheki</button>` : ""}
+        </div>
+      </div>
+      <textarea id="ccText" rows="1" maxlength="2000" placeholder="Xabar yozing…"></textarea>
+      <button class="btn btn-primary cc-send" aria-label="Yuborish">${SEND_IC}</button>
+      <input type="file" id="ccImg" accept="image/*" hidden>
+    </form>`;
+  const box = $("#msgs", el);
+  const nearBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const draw = (stick = true) => {
+    let day = "";
+    box.innerHTML = msgs.length ? msgs.map((m) => {
+      const d = dayLabel(m.createdAt);
+      const sep = d !== day ? `<div class="cm-day"><span>${d}</span></div>` : "";
+      day = d;
+      return sep + msgHtml(m, side);
+    }).join("") : `<div class="chat-hello">${icon("comment", 40)}<p>${side === "user"
+      ? "Sotuvchiga savolingizni yozing: mahsulot, o'lcham, yetkazib berish yoki to'lov haqida."
+      : "Xaridorga birinchi bo'lib yozing."}</p></div>`;
+    if (stick) box.scrollTop = box.scrollHeight;
+  };
+  draw();
+  $$("img", box).forEach((im) => im.addEventListener("load", () => { box.scrollTop = box.scrollHeight; }, { once: true }));
+
+  const send = async (body) => {
+    const m = await post(`/api/chats/${cid}/messages`, body);
+    if (!msgs.some((x) => x.id === m.id)) msgs.push(m);
+    draw();
+    onActivity();
+    return m;
+  };
+
+  /* auto-attach the product / order the user came from (once, if it's not already among the last messages) */
+  const recent = msgs.slice(-8);
+  const fromItem = Number(params.get("item")), fromOrder = Number(params.get("order"));
+  if (fromItem && !recent.some((m) => m.kind === "item" && m.data.itemId === fromItem)) send({ kind: "item", itemId: fromItem }).catch(() => {});
+  if (fromOrder && !recent.some((m) => m.kind === "order" && m.data.orderId === fromOrder)) send({ kind: "order", orderId: fromOrder }).catch(() => {});
+  history.replaceState({}, "", location.pathname + `?c=${cid}`);
+  onActivity();
+
+  /* polling: new messages + fresh state of order cards / receipts */
+  let sig = "";
+  const poll = async () => {
+    if (document.hidden || !box.isConnected) return;
+    const x = await api(`/api/chats/${cid}?after=${lastId()}`).catch(() => null);
+    if (!x || !box.isConnected) return;
+    const s2 = JSON.stringify([x.orders, x.receipts]);
+    const changed = x.messages.length || (sig && s2 !== sig);
+    sig = s2;
+    if (!changed) return;
+    const stick = nearBottom();
+    x.messages.forEach((m) => { if (!msgs.some((y) => y.id === m.id)) msgs.push(m); });
+    msgs.forEach((m) => {
+      if (m.data.orderId && x.orders?.[m.data.orderId] && (m.kind === "order" || m.kind === "receipt")) m.data.order = x.orders[m.data.orderId];
+      if (m.kind === "receipt" && x.receipts?.[m.id]) m.data.status = x.receipts[m.id];
+    });
+    draw(stick);
+    if (x.messages.length) onActivity();
+  };
+  chatTimers.push(setInterval(poll, CHAT_POLL_MS));
+
+  /* composer */
+  const ta = $("#ccText", el);
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + "px"; ta.style.overflowY = ta.scrollHeight > 140 ? "auto" : "hidden"; };
+  ta.addEventListener("input", grow);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#compose", el).requestSubmit(); }
+  });
+  $("#compose", el).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = ta.value.trim();
+    if (!text) return;
+    ta.value = "";
+    grow();
+    try { await send({ kind: "text", text }); } catch (err) { ta.value = text; toast(err.message); }
+    ta.focus();
+  });
+
+  const menu = $("#ccMenu", el);
+  $("#ccPlus", el).addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  el.addEventListener("click", (e) => { if (!e.target.closest(".cc-attach")) menu.hidden = true; });
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-att]");
+    if (!b) return;
+    menu.hidden = true;
+    const k = b.dataset.att;
+    if (k === "image") return $("#ccImg", el).click();
+    if (k === "item") return pickItem(cid, (id) => send({ kind: "item", itemId: id }));
+    if (k === "order") return pickOrder(cid, (id) => send({ kind: "order", orderId: id }));
+    if (k === "receipt") return receiptForm(cid, (body) => send(body));
+  });
+  $("#ccImg", el).addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try { toast("Yuklanmoqda…"); const url = await uploadImage(f); await send({ kind: "image", image: url }); }
+    catch (err) { toast(err.message); }
+  });
+
+  /* message actions */
+  box.addEventListener("click", async (e) => {
+    const img = e.target.closest("[data-full]");
+    if (img) return modal(`<img class="chat-full" src="${esc(img.dataset.full)}" alt="">`, { wide: true });
+    const pick = e.target.closest("[data-pick]");
+    if (pick) return variantSheet(Number(pick.dataset.pick));
+    const a = e.target.closest("[data-mact]");
+    if (!a) return;
+    const [act, mid] = a.dataset.mact.split(":");
+    const m = msgs.find((x) => x.id === Number(mid));
+    const what = m.kind === "order" ? `Buyurtma #${m.data.orderId}` : "To'lov cheki";
+    if (act === "reject" && !confirm(`${what}: rad etilsinmi?`)) return;
+    withBusy(a, async () => {
+      try {
+        const x = await post(`/api/chats/${cid}/messages/${mid}/${act}`);
+        msgs = x.messages;
+        draw(nearBottom());
+        onActivity();
+        toast(act === "accept" ? (m.kind === "order" ? "Buyurtma qabul qilindi" : "To'lov tasdiqlandi") : "Rad etildi");
+        if (typeof refreshSellerBadge === "function") refreshSellerBadge();
+      } catch (err) { toast(err.message); }
+    });
+  });
+  el.addEventListener("click", (e) => { if (e.target.closest("[data-back]")) onBack(); });
+  if (matchMedia("(min-width: 901px)").matches) ta.focus();
+}
+
+const SEND_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3.4 20.4 21 12.9a1 1 0 0 0 0-1.8L3.4 3.6a.8.8 0 0 0-1.1.9L4 11l9 1-9 1-1.7 6.5a.8.8 0 0 0 1.1.9z"/></svg>';
+const RECEIPT_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 2h12a2 2 0 0 1 2 2v17.3a.7.7 0 0 1-1.1.6L16.5 20l-2.3 1.9a.7.7 0 0 1-.9 0L12 20.4l-1.3 1.5a.7.7 0 0 1-.9 0L7.5 20l-2.4 1.9a.7.7 0 0 1-1.1-.6V4a2 2 0 0 1 2-2zm2 5a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h4a1 1 0 0 0 0-2z"/></svg>';
+const PAY_LABEL = { pending: "Tekshirilmoqda", accepted: "To'lov tasdiqlandi", rejected: "Chek rad etildi" };
+
+function orderMini(o, mid, side, title) {
+  if (!o) return `<div class="cm-card"><b>${title}</b><small>Buyurtma topilmadi</small></div>`;
+  const shown = o.items.slice(0, 3);
+  return `<div class="cm-card cm-order">
+    <div class="cmo-h"><b>${title}</b>${statusBadge(o)}</div>
+    ${shown.map((i) => `<div class="cmo-i">${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
+      <span>${esc(L(i.title, i.titleRu))}${i.variant ? ` <small>(${esc(L(i.variant, i.variantRu))})</small>` : ""}</span><small>× ${i.qty}</small></div>`).join("")}
+    ${o.items.length > 3 ? `<small class="muted">+ yana ${o.items.length - 3} ta mahsulot</small>` : ""}
+    <div class="cmo-f"><span>Jami: <b>${fmtPrice(o.total)}</b></span><small>${icon("clock", 14)} ${fmtDay(o.deliveryDate)}, ${esc(o.deliveryTime)}</small></div>
+    ${side === "shop" && o.status === "new" && mid ? `<div class="cm-acts">
+        <button class="btn btn-primary sm" data-mact="accept:${mid}">${icon("check", 16)} Qabul qilish</button>
+        <button class="btn sm danger" data-mact="reject:${mid}">Rad etish</button></div>` : ""}
+    <a class="cm-link" href="${side === "shop" ? `/seller/orders?open=${o.id}` : "/orders"}" data-link>Buyurtmani ochish ›</a>
+  </div>`;
+}
+
+function msgHtml(m, side) {
+  const d = m.data || {};
+  if (m.kind === "status") {
+    let t;
+    if (d.payment) t = d.payment === "accepted" ? `✅ To'lov tasdiqlandi${d.amount ? " — " + fmtPrice(d.amount) : ""}${d.orderId ? ` (buyurtma #${d.orderId})` : ""}` : "❌ To'lov cheki rad etildi";
+    else t = `📦 Buyurtma #${d.orderId}: ${esc(d.label || "")}`;
+    return `<div class="cm-sys"><span>${t}</span><small>${hhmm(m.createdAt)}</small></div>`;
+  }
+  let body = "";
+  if (m.kind === "text") body = `<div class="cm-text" translate="no">${esc(m.text)}</div>`;
+  else if (m.kind === "image") body = `<img class="cm-img" src="${esc(d.image)}" data-full="${esc(d.image)}" alt="" loading="lazy">`;
+  else if (m.kind === "item") {
+    body = `<div class="cm-card cm-item">
+      <a href="/p/${d.itemId}" data-link class="cmi-top">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
+        <div><b>${esc(L(d.title, d.titleRu))}</b><span class="cmi-p">${fmtPrice(d.price)}${d.oldPrice ? ` <s>${fmtPrice(d.oldPrice)}</s>` : ""}</span>${d.sku ? `<small>SKU: ${esc(d.sku)}</small>` : ""}</div></a>
+      ${side === "user" ? `<button class="btn btn-primary sm" data-pick="${d.itemId}">${icon("cartPlus", 16)} Savatga</button>` : ""}
+    </div>`;
+  } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
+  else if (m.kind === "receipt") {
+    body = `<div class="cm-card cm-receipt">
+      <div class="cmo-h"><b>🧾 To'lov cheki</b><span class="pay-st pay-${d.status}">${PAY_LABEL[d.status] || ""}</span></div>
+      <img class="cm-img" src="${esc(d.image)}" data-full="${esc(d.image)}" alt="" loading="lazy">
+      ${d.amount ? `<div>Summa: <b>${fmtPrice(d.amount)}</b></div>` : ""}
+      ${d.orderId ? `<small>Buyurtma #${d.orderId}${d.order ? " · " + fmtPrice(d.order.total) : ""}</small>` : ""}
+      ${side === "shop" && d.status === "pending" ? `<div class="cm-acts">
+        <button class="btn btn-primary sm" data-mact="accept:${m.id}">${icon("check", 16)} Tasdiqlash</button>
+        <button class="btn sm danger" data-mact="reject:${m.id}">Rad etish</button></div>` : ""}
+    </div>`;
+  }
+  const cap = m.text && m.kind !== "text" ? `<div class="cm-text" translate="no">${esc(m.text)}</div>` : "";
+  return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}">${body}${cap}<small class="cm-time">${hhmm(m.createdAt)}</small></div>`;
+}
+
+/* ---------- attach pickers */
+async function pickItem(cid, done) {
+  const d = modal(`<h2>Mahsulot yuborish</h2>
+    <input class="pick-q" id="pq" type="search" placeholder="Nomi yoki SKU bo'yicha qidirish">
+    <div class="pick-list" id="pl"><div class="skeleton" style="height:60px;border-radius:12px"></div></div>`, { wide: true });
+  const { items } = await api(`/api/chats/${cid}/attach`);
+  const draw = (q = "") => {
+    const ws = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = items.filter((it) => ws.every((w) => [it.title, it.titleRu, it.sku].join(" ").toLowerCase().includes(w)));
+    $("#pl", d).innerHTML = list.length ? list.map((it) => `<button type="button" class="pick-row" data-id="${it.id}">
+        ${it.images[0] ? `<img src="${esc(it.images[0])}" alt="">` : `<span class="noimg"></span>`}
+        <span><b>${esc(itemTitle(it))}</b><small>SKU: ${esc(it.sku)} · ${it.stock} dona</small></span><b>${fmtPrice(it.price)}</b></button>`).join("")
+      : `<div class="uempty">Mahsulot topilmadi</div>`;
+  };
+  draw();
+  $("#pq", d).addEventListener("input", (e) => draw(e.target.value));
+  $("#pl", d).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    d.close();
+    done(Number(b.dataset.id)).catch?.((err) => toast(err.message));
+  });
+}
+
+async function pickOrder(cid, done) {
+  const d = modal(`<h2>Buyurtma yuborish</h2><div class="pick-list" id="pl"><div class="skeleton" style="height:60px;border-radius:12px"></div></div>`, { wide: true });
+  const { orders } = await api(`/api/chats/${cid}/attach`);
+  $("#pl", d).innerHTML = orders.length ? orders.map((o) => `<button type="button" class="pick-row" data-id="${o.id}">
+      ${o.items[0]?.image ? `<img src="${esc(o.items[0].image)}" alt="">` : `<span class="noimg"></span>`}
+      <span><b>Buyurtma #${o.id}</b><small>${o.items.length} ta mahsulot · ${fmtDay(o.deliveryDate)}</small></span>
+      <span class="pr-r"><b>${fmtPrice(o.total)}</b>${statusBadge(o)}</span></button>`).join("")
+    : `<div class="uempty">Bu do'kon bilan hali buyurtmalar yo'q</div>`;
+  $("#pl", d).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    d.close();
+    done(Number(b.dataset.id)).catch?.((err) => toast(err.message));
+  });
+}
+
+async function receiptForm(cid, done) {
+  const { orders } = await api(`/api/chats/${cid}/attach`).catch(() => ({ orders: [] }));
+  const open = orders.filter((o) => o.status !== "cancelled");
+  const d = modal(`<h2>To'lov chekini yuborish</h2>
+    <form class="form" id="rf">
+      <label class="rc-drop" id="rcDrop">
+        <input type="file" accept="image/*" id="rcFile" hidden>
+        <span class="rc-ph">${RECEIPT_IC}<b>Chek rasmini tanlang</b><small>Click, Payme, Uzum yoki bank ilovasidagi skrinshot</small></span>
+        <img id="rcPrev" hidden alt="">
+      </label>
+      ${open.length ? `<div class="field"><label>Buyurtma</label><select name="orderId">
+          ${open.map((o) => `<option value="${o.id}">#${o.id} — ${fmtPrice(o.total)}</option>`).join("")}<option value="">Buyurtmasiz</option></select></div>` : ""}
+      <div class="field"><label>To'langan summa, so'm</label><input name="amount" inputmode="numeric" placeholder="Masalan: 150 000" value="${open[0] ? open[0].total : ""}"></div>
+      <div class="field"><label>Izoh</label><input name="text" maxlength="300" placeholder="Ixtiyoriy"></div>
+      <div class="form-error" id="rfErr"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Yuborish</button></div>
+    </form>`);
+  let file = null;
+  const f = $("#rf", d);
+  f.orderId?.addEventListener("change", () => {
+    const o = open.find((x) => x.id === Number(f.orderId.value));
+    if (o) f.amount.value = o.total;
+  });
+  $("#rcFile", d).addEventListener("change", (e) => {
+    file = e.target.files[0];
+    if (!file) return;
+    const p = $("#rcPrev", d);
+    p.src = URL.createObjectURL(file);
+    p.hidden = false;
+    $(".rc-ph", d).hidden = true;
+  });
+  d.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) d.close(); });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const btn = $(".btn-primary", f);
+    withBusy(btn, async () => {
+      if (!file) return formError(f, "Chek rasmini tanlang");
+      try {
+        const image = await uploadImage(file);
+        await done({ kind: "receipt", image, amount: f.amount.value, orderId: f.orderId?.value ? Number(f.orderId.value) : null, text: f.text.value });
+        d.close();
+      } catch (err) { formError(f, err.message); }
+    });
+  });
+}

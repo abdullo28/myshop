@@ -157,7 +157,8 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
       </div>
       <div class="shop-cta">
         ${sh.isOwner ? `<a class="btn" href="/seller/settings" data-link>${icon("edit", 18)} Tahrirlash</a>`
-          : `<button class="btn btn-primary follow-big ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`}
+          : `<button class="btn btn-primary follow-big ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>
+             <button class="btn" data-chat-shop="${sh.id}">${icon("chat", 18)} Yozish</button>`}
         <button class="btn" id="shareShop">${icon("share", 18)}</button>
       </div>
     </section>
@@ -219,6 +220,7 @@ page(/^\/p\/(\d+)$/, async (m) => {
           <div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${fmtNum(sh.subscribers)} obunachi</small></div>
           ${sh.isOwner ? "" : `<button class="follow ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`}
         </a>
+        ${sh.isOwner ? "" : `<button class="btn chat-ask" data-chat-shop="${sh.id}" data-chat-item="${it.id}">${icon("chat", 18)} Sotuvchiga savol berish</button>`}
         ${desc ? `<h3>Tavsif</h3><p class="item-desc">${esc(desc)}</p>` : ""}
       </div>
     </div>
@@ -525,7 +527,7 @@ page(/^\/orders$/, async (m, params) => {
       <div class="order-foot">
         <div class="order-total">Jami: <b>${fmtPrice(o.total)}</b></div>
         ${o.shop.phone ? `<a class="btn sm" href="tel:${esc(o.shop.phone.replace(/\s/g, ""))}">${icon("phone", 16)} Sotuvchi</a>` : ""}
-        ${o.shop.telegram ? `<a class="btn sm" href="https://t.me/${esc(o.shop.telegram)}" target="_blank" rel="noopener">${icon("telegram", 16)} Yozish</a>` : ""}
+        <button class="btn sm btn-primary" data-chat-shop="${o.shop.id}" data-chat-order="${o.id}">${icon("chat", 16)} Sotuvchiga yozish</button>
         ${o.status === "new" ? `<button class="btn sm danger" data-cancel="${o.id}">Bekor qilish</button>` : ""}
       </div>
       <details><summary>Buyurtma tarixi</summary>${timelineHtml(o)}</details>
