@@ -340,7 +340,7 @@ def chat_deal_action(req, cid):
         import moderation
         moderation.guard(req, note)
     deal, data = crm.chat_action(req.c, conv["shop_id"], conv["user_id"], d.get("action"), s(d.get("reason"), 20), amount,
-                                 d.get("dealId"))
+                                 d.get("dealId"), d.get("delivery"))
     mid = add_message(req.c, conv, "shop", "crm", note, data)
     m = req.c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
     return {"deal": crm.chat_deal_json(req.c, deal, "shop"), "message": message_json(req.c, m, "shop", {}),

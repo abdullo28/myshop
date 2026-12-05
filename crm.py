@@ -11,6 +11,7 @@ amoCRM / Pipedrive uslubida:
 """
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -109,6 +110,7 @@ def init():
         db._add_column(c, "crm_deals", "paid_at", "INTEGER")
         db._add_column(c, "crm_deals", "refund_amount", "INTEGER NOT NULL DEFAULT 0")
         db._add_column(c, "crm_deals", "return_reason", "TEXT NOT NULL DEFAULT ''")
+        db._add_column(c, "crm_deals", "delivery", "TEXT NOT NULL DEFAULT ''")   # courier info, JSON (see clean_delivery)
         # when the deal became an order (the seller accepted it): from then on it is in "Buyurtmalar" on both sides
         if "ordered_at" not in db._columns(c, "crm_deals"):
             db._add_column(c, "crm_deals", "ordered_at", "INTEGER")
@@ -243,7 +245,7 @@ def deal_json(c, d, client=None, tasks=None, full=False):
            "createdAt": d["created_at"], "updatedAt": d["updated_at"], "closedAt": d["closed_at"],
            "stageAt": d["stage_at"] or d["updated_at"], "activityAt": d["activity_at"] or d["updated_at"],
            "lostReason": d["lost_reason"], "returnReason": d["return_reason"], "orderedAt": d["ordered_at"],
-           "payment": d["payment"], "paidAmount": d["paid_amount"], "paidAt": d["paid_at"], "refundAmount": d["refund_amount"],
+           "payment": d["payment"], "paidAmount": d["paid_amount"], "paidAt": d["paid_at"], "refundAmount": d["refund_amount"], "delivery": delivery_of(d),
            "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks),
            "client": {"id": client["id"], "name": client["name"], "phone": client["phone"], "tags": [t for t in client["tags"].split(",") if t],
                       "convId": conv_id(c, client["shop_id"], client["user_id"])}}
@@ -754,7 +756,39 @@ def chat_deal_json(c, d, side):
     return out
 
 
-def chat_action(c, shop_id, user_id, action, reason="", amount=None, deal_id=None):
+DELIVERY_PAYERS = {"buyer": "Xaridor to'laydi", "seller": "Sotuvchi to'laydi"}
+PHOTO_RE = re.compile(r"/uploads/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)")
+
+
+def clean_delivery(raw):
+    """courier info the seller adds when the order goes out: service, tracking number, fee, who pays it, photo of the waybill"""
+    if not isinstance(raw, dict):
+        return None
+    out = {"service": s(raw.get("service"), 60), "tracking": s(raw.get("tracking"), 60),
+           "payer": raw.get("payer") if raw.get("payer") in DELIVERY_PAYERS else "", "fee": 0, "photo": ""}
+    fee = str(raw.get("fee") or "").replace(" ", "").strip()
+    if fee:
+        if not fee.isdigit() or int(fee) > 100_000_000:
+            fail("Yetkazish narxi faqat raqam bo'lishi kerak")
+        out["fee"] = int(fee)
+    photo = str(raw.get("photo") or "")
+    if photo:
+        if not PHOTO_RE.fullmatch(photo):
+            fail("Rasm noto'g'ri")
+        out["photo"] = photo
+    if out["fee"] and not out["payer"]:
+        fail("Yetkazishni kim to'lashini belgilang")
+    return out if any(out.values()) else None
+
+
+def delivery_of(d):
+    try:
+        return json.loads(d["delivery"]) if d["delivery"] else None
+    except (ValueError, IndexError, KeyError):
+        return None
+
+
+def chat_action(c, shop_id, user_id, action, reason="", amount=None, deal_id=None, delivery=None):
     """run a chat command on the client's deal -> (fresh deal row, data for the chat status line)"""
     if action not in CHAT_ACTIONS:
         fail("Noto'g'ri amal")
@@ -773,7 +807,11 @@ def chat_action(c, shop_id, user_id, action, reason="", amount=None, deal_id=Non
         # the seller answered and took the order: the "reply to the new inquiry" task is done
         c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL AND text=?", (t, d["id"], REPLY_TASK))
     if action == "shipping":
+        info = clean_delivery(delivery)   # validate before anything changes
         move(c, shop_id, d, "shipping")
+        if info:
+            c.execute("UPDATE crm_deals SET delivery=? WHERE id=?", (json.dumps(info, ensure_ascii=False), d["id"]))
+            data["delivery"] = info
     elif action == "delivered":
         move(c, shop_id, d, "won")
     elif action == "cancel":
@@ -861,6 +899,7 @@ def order_json(c, d, for_buyer):
            "buyerLabel": "Ko'rib chiqilmoqda" if d["stage"] in ("new", "talking") else BUYER_STAGE.get(d["stage"], ""),
            "items": json.loads(d["items"]), "total": d["total"], "payment": d["payment"], "paidAmount": d["paid_amount"],
            "refundAmount": d["refund_amount"], "createdAt": d["created_at"], "orderedAt": d["ordered_at"],
+           "delivery": delivery_of(d),
            "updatedAt": d["updated_at"], "returnReason": RETURN_REASONS.get(d["return_reason"], ""),
            "history": order_history(c, d["id"])}
     if for_buyer:

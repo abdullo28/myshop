@@ -90,6 +90,9 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   yo'lga chiqarish, yetkazildi, bekor qilish (sabab bilan), vozvrat (sabab bilan), pulni qaytarish. Har bir buyruq
   CRM'dagi kelishuvni o'zgartiradi, tarixga yoziladi va xaridorga chatda xabar bo'lib boradi (izoh qo'shish mumkin).
   Xaridor chat tepasida buyurtmasi qayerdaligini ko'radi. Yopilgan kelishuvdan keyin yangi buyurtma — yangi kelishuv.
+  «Yo'lga chiqarish»da kuryer ma'lumoti qo'shiladi: yetkazib berish xizmati, trek / yuk xati raqami, yetkazish
+  narxi va uni kim to'lashi (xaridor yoki sotuvchi), chek yoki yuk xati rasmi. Bular chatdagi xabarda,
+  «Buyurtmalarim»da va CRM kartasida ko'rinadi.
   Bir xaridorning bir nechta kelishuvi bo'lsa, chat panelidagi 📋 tugmasi bilan istalganiga o'tiladi; chatdagi
   status kartasini bosish ham o'sha kelishuvni ochadi.
 - **Buyurtmalar tarixi** (e'lonlar rejimida): xaridor «Buyurtmalarim» (`/orders`) bo'limida barcha buyurtmalarini

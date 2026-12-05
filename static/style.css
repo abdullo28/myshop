@@ -1985,3 +1985,18 @@ button.ck:hover { border-color: var(--accent); }
 .ch-peer { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; background: none; border: 0; padding: 4px 8px 4px 0; margin: -4px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
 .ch-peer:hover { background: var(--surface-2); }
 .ch-peer .ch-t u { text-decoration: none; color: var(--accent-soft); }
+
+/* courier info of a shipped order */
+.cm-crmc { flex-wrap: wrap; }
+.cm-crmc .dlv { flex-basis: 100%; }
+.dlv { display: flex; gap: 10px; align-items: flex-start; background: var(--surface-2); border-radius: 12px; padding: 10px; font-size: 13px; }
+.dlv-ph { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; cursor: zoom-in; flex: none; }
+.dlv-t { display: grid; gap: 3px; min-width: 0; }
+.dlv-t span { color: var(--muted); }
+.dlv-t b { word-break: break-word; }
+.dlv-up { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; width: max-content; }
+.dlv-prev { position: relative; width: max-content; margin-top: 8px; }
+.dlv-prev img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; }
+.dlv-prev .icon-btn { position: absolute; top: -8px; right: -8px; }
+.dlv-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dlv-pay .rp-opt { margin: 0; }

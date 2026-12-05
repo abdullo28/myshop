@@ -406,7 +406,7 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
   /* a status card in the chat -> show that order in the bar */
   box.addEventListener("click", (e) => {
     const c = e.target.closest("[data-crm-deal]");
-    if (!c) return;
+    if (!c || e.target.closest("[data-full]")) return;
     if (side === "shop") pickDeal(Number(c.dataset.crmDeal));
     else navigate("/orders#d" + c.dataset.crmDeal);
   });
@@ -860,7 +860,8 @@ function msgHtml(m, side, peerName = "") {
         ${d.amount ? `<span class="cmi-p">${fmtPrice(d.amount)}</span>` : ""}
         ${d.reasonLabel ? `<small>Sabab: ${esc(d.reasonLabel)}</small>` : ""}
         ${d.items?.length ? `<small translate="no">${d.items.map((i) => esc(i.title) + (i.qty > 1 ? ` × ${i.qty}` : "")).join(", ")}</small>` : ""}
-        <small>Kelishuv #${d.dealId}${d.total && !d.amount ? ` · ${fmtPrice(d.total)}` : ""}</small></div></div>`;
+        <small>Kelishuv #${d.dealId}${d.total && !d.amount ? ` · ${fmtPrice(d.total)}` : ""}</small></div>
+      ${d.delivery ? deliveryHtml(d.delivery) : ""}</div>`;
   } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
   else if (m.kind === "receipt") {
     body = `<div class="cm-card cm-receipt">
@@ -949,7 +950,20 @@ const CHAT_ACTION = {
   returned: ["↩️", "Vozvrat qabul qilindi", "Vozvrat", "Mahsulot qaytarildi — sababi bilan"],
   refunded: ["💸", "Pul qaytarildi", "Pulni qaytarish", "To'lov qaytarilgani belgilanadi"],
 };
-const ACTION_FORM = new Set(["paid", "cancel", "returned", "refunded"]);
+const ACTION_FORM = new Set(["paid", "shipping", "cancel", "returned", "refunded"]);
+const COURIERS = ["Yandex Dostavka", "Express24", "BTS Express", "Fargo", "UzPost", "Starex", "O'z kuryerimiz"];
+const DLV_PAYER = { buyer: "Xaridor to'laydi", seller: "Sotuvchi to'laydi" };
+/* courier info of a shipped order: chat card, order pages, CRM drawer */
+function deliveryHtml(v) {
+  if (!v) return "";
+  const fee = v.payer === "seller" ? (v.fee ? `${fmtPrice(v.fee)} · sotuvchi to'laydi` : "Bepul — sotuvchi to'laydi")
+    : v.fee ? `${fmtPrice(v.fee)} · xaridor to'laydi` : v.payer === "buyer" ? "Xaridor to'laydi" : "";
+  return `<div class="dlv">
+    ${v.photo ? `<img class="dlv-ph" src="${esc(v.photo)}" data-full="${esc(v.photo)}" alt="Yetkazish cheki" loading="lazy">` : ""}
+    <div class="dlv-t">${v.service ? `<div>🚚 <b translate="no">${esc(v.service)}</b></div>` : ""}
+      ${v.tracking ? `<div><span>Trek raqam:</span> <b translate="no">${esc(v.tracking)}</b></div>` : ""}
+      ${fee ? `<div><span>Yetkazish:</span> <b>${fee}</b></div>` : ""}</div></div>`;
+}
 const PAY_BADGE = { paid: ["paid", "💳 To'langan"], refunded: ["refunded", "💸 Pul qaytarilgan"] };
 const NOTE_HINT = {
   accept: "Masalan: ertaga 14:00 gacha tayyor bo'ladi", paid: "Masalan: Click orqali qabul qilindi",
@@ -1027,6 +1041,16 @@ function dealActionForm(a, info, run) {
     <form class="form" id="caF" novalidate>
       ${a === "paid" || a === "refunded" ? `<div class="field"><label for="caAmt">${a === "paid" ? "Qabul qilingan summa" : "Qaytarilgan summa"} *</label>
         <input id="caAmt" inputmode="numeric" value="${amount ? fmtMoney(amount) : ""}" placeholder="0"></div>` : ""}
+      ${a === "shipping" ? `<div class="field"><label for="caSvc">Yetkazib berish xizmati</label>
+          <div class="ask-quick">${COURIERS.map((c) => `<button type="button" data-svc="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+          <input id="caSvc" maxlength="60" placeholder="Masalan: BTS Express" translate="no"></div>
+        <div class="field"><label for="caTrack">Trek / yuk xati raqami</label><input id="caTrack" maxlength="60" placeholder="Masalan: BTS-123456" translate="no"></div>
+        <div class="field"><label for="caFee">Yetkazish narxi</label><input id="caFee" inputmode="numeric" placeholder="0 — bepul bo'lsa bo'sh qoldiring"></div>
+        <div class="field"><label>Yetkazishni kim to'laydi?</label><div class="dlv-pay">${Object.entries(DLV_PAYER).map(([k, l], i) =>
+          `<label class="rp-opt"><input type="radio" name="payer" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div></div>
+        <div class="field"><label>Chek yoki yuk xati rasmi</label>
+          <label class="btn sm dlv-up"><input type="file" id="caPhoto" accept="image/*" hidden>📷 <span>Rasm biriktirish</span></label>
+          <div id="caPhPrev" class="dlv-prev" hidden></div></div>` : ""}
       ${reasons ? `<div class="field"><label>Sabab *</label><div class="rp-list">${Object.entries(reasons).map(([k, l], i) =>
         `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div></div>` : ""}
       <div class="field"><label for="caNote">Xaridorga izoh</label>
@@ -1037,11 +1061,30 @@ function dealActionForm(a, info, run) {
     </form>`);
   const f = $("#caF", m);
   $("[data-x]", m).addEventListener("click", () => m.close());
+  let photo = "";
+  if (a === "shipping") {
+    f.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-svc]");
+      if (b) $("#caSvc", f).value = b.dataset.svc;
+      if (e.target.closest("[data-ph-x]")) { photo = ""; $("#caPhPrev", f).hidden = true; $("#caPhoto", f).value = ""; }
+    });
+    $("#caPhoto", f).addEventListener("change", async (e) => {
+      const prev = $("#caPhPrev", f);
+      prev.hidden = false;
+      prev.innerHTML = '<div class="skeleton" style="width:72px;height:72px;border-radius:10px"></div>';
+      try {
+        photo = await uploadImage(e.target.files[0]);
+        prev.innerHTML = `<img src="${esc(photo)}" alt=""><button type="button" class="icon-btn sm" data-ph-x aria-label="Olib tashlash">${icon("close", 16)}</button>`;
+      } catch (err) { photo = ""; prev.hidden = true; formError(f, err.message); }
+    });
+  }
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
       try {
-        await run(a, { amount: $("#caAmt", f)?.value.replace(/\s/g, "") || "", reason: $("input[name=r]:checked", f)?.value || "", note: $("#caNote", f).value.trim() });
+        await run(a, { amount: $("#caAmt", f)?.value.replace(/\s/g, "") || "", reason: $("input[name=r]:checked", f)?.value || "", note: $("#caNote", f).value.trim(),
+          ...(a === "shipping" ? { delivery: { service: $("#caSvc", f).value.trim(), tracking: $("#caTrack", f).value.trim(),
+            fee: $("#caFee", f).value.replace(/\s/g, ""), payer: $("input[name=payer]:checked", f)?.value || "", photo } } : {}) });
         m.close();
       } catch (err) { formError(f, err.message); }
     });

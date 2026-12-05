@@ -430,6 +430,7 @@ async function dealView(id, onChange) {
           : `<button type="button" class="btn sm won" data-stage="won">✓ Sotildi</button><button type="button" class="btn sm lost" data-stage="lost">✕ Bekor qilindi</button>`}</div>
         ${c.convId ? `<small class="dv-hint">💬 Bosqich o'zgarsa, xaridorga chatda xabar boradi</small>` : ""}
       </section>
+      ${deal.delivery ? `<section class="dr-sec"><h3>Yetkazib berish</h3>${deliveryHtml(deal.delivery)}</section>` : ""}
       ${open ? `<section class="dr-sec dv-next ${deal.tasks.length ? "" : "empty"}">
         <h3>Keyingi qadam ${deal.tasks.length ? "" : '<span class="warn-t">⚠ belgilanmagan</span>'}</h3>
         ${deal.tasks.map((t) => { const due = dueText(t.dueAt); return `<div class="dv-task ${due.cls}" data-tid="${t.id}">
@@ -798,11 +799,12 @@ function orderCardHtml(o, side) {
     <div class="dord-items">${o.items.length ? o.items.map((i) => `<div class="dv-line">${sthumb(i.image)}
       ${i.itemId ? `<a href="/p/${i.itemId}" data-link translate="no">${esc(i.title)}</a>` : `<span translate="no">${esc(i.title)}</span>`}
       <small>${i.qty} × ${fmtPrice(i.price)}</small></div>`).join("") : '<div class="muted">Mahsulot qo\'shilmagan</div>'}</div>
+    ${o.delivery ? deliveryHtml(o.delivery) : ""}
     ${o.stage === "returned" && o.returnReason ? `<div class="note">↩ Qaytarildi: ${esc(o.returnReason)}</div>` : ""}
     ${side === "shop" && o.stage === "lost" && o.lostReason ? `<div class="note">✕ Bekor qilindi: ${esc(o.lostReason)}</div>` : ""}
     ${o.payment === "refunded" ? `<div class="note">💸 Pul qaytarildi: ${fmtPrice(o.refundAmount)}</div>` : ""}
     <div class="order-foot">
-      <div class="order-total">Jami: <b>${fmtPrice(o.total)}</b>${o.payment === "paid" && o.paidAmount !== o.total ? ` <small class="muted">· to'langan ${fmtPrice(o.paidAmount)}</small>` : ""}</div>
+      <div class="order-total">Jami: <b>${fmtPrice(o.total)}</b>${o.delivery?.fee && o.delivery.payer === "buyer" ? ` <small class="muted">+ yetkazish ${fmtPrice(o.delivery.fee)}</small>` : ""}${o.payment === "paid" && o.paidAmount !== o.total ? ` <small class="muted">· to'langan ${fmtPrice(o.paidAmount)}</small>` : ""}</div>
       ${side === "user"
         ? (o.convId ? `<a class="btn sm btn-primary" href="/chats?c=${o.convId}" data-link>${icon("chat", 16)} Sotuvchiga yozish</a>` : "")
         : `${o.nextActions.map((a) => `<button type="button" class="btn sm btn-primary" data-ostage="${a === "shipping" ? "shipping" : "won"}"><span>${CHAT_ACTION[a][0]}</span> <span>${CHAT_ACTION[a][2]}</span></button>`).join("")}
