@@ -265,6 +265,7 @@ def main():
     auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
     db.init()
     social.start_worker()   # after db.init: the worker reads the videos table
+    crm.start_reminders()   # CRM tasks: Telegram reminders when they are due
     # On Windows SO_REUSEADDR lets a second server bind the same port silently,
     # so an old copy keeps answering requests. Refuse to start instead.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"

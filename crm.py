@@ -1,23 +1,37 @@
-"""Sotuvchi CRM'i: mijozlar va kelishuvlar (voronka).
+"""Sotuvchi CRM'i: mijozlar, kelishuvlar (voronka), vazifalar va faoliyat tarixi.
 
-Sayt savdoda tomon emas: sotuvchi o'z mijozlari va kelishuvlarini shu yerda yuritadi.
-  lid        — xaridor chatda yozsa yoki «Qo'ng'iroq qilish» / «Telegram» tugmasini bossa,
-               avtomatik mijoz + "Yangi" bosqichidagi kelishuv paydo bo'ladi
-  kelishuv   — mahsulotlar, narx, yetkazish sanasi; bosqichdan bosqichga o'tadi
-  mijoz      — ism, telefon, manzil, izoh, teglar, barcha kelishuvlari
+amoCRM / Pipedrive uslubida:
+  lid        — xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini bossa, avtomatik mijoz va
+               «Yangi» bosqichidagi kelishuv paydo bo'ladi (sotuvchiga birinchi vazifa ham qo'yiladi)
+  kelishuv   — mahsulotlar, summa, yetkazish sanasi; bosqichdan bosqichga o'tadi. «Bekor qilindi» — sabab bilan
+  vazifa     — har bir ochiq kelishuvda keyingi qadam bo'lishi kerak: kim, nima, qachon. Vaqti kelganda
+               Telegram'ga eslatma boradi; vazifasiz yoki uzoq qotib qolgan kelishuvlar ajratib ko'rsatiladi
+  tarix      — izohlar, qo'ng'iroq natijalari, bosqich o'zgarishlari, bajarilgan vazifalar (vaqt bo'yicha)
+  mijoz      — ism, telefon, manzil, izoh, teglar, barcha kelishuvlari va tarixi
 """
 
 import json
+import threading
+import time
+import traceback
 
 import api
+import auth
 import db
 from web import fail, route, s, to_int
 
 STAGES = [("new", "Yangi"), ("talking", "Gaplashilmoqda"), ("agreed", "Kelishildi"),
           ("shipping", "Yetkazilmoqda"), ("won", "Sotildi"), ("lost", "Bekor qilindi")]
 STAGE_KEYS = [k for k, _ in STAGES]
+STAGE_NAME = dict(STAGES)
 CLOSED = ("won", "lost")
 SOURCES = {"chat": "Chat", "call": "Qo'ng'iroq", "telegram": "Telegram", "manual": "Qo'lda"}
+LOST_REASONS = {"price": "Qimmat tuyuldi", "no_answer": "Javob bermay qo'ydi", "elsewhere": "Boshqa joydan oldi",
+                "no_stock": "Tovar qolmadi", "changed": "Fikridan qaytdi", "other": "Boshqa sabab"}
+TASK_KINDS = {"call": "Qo'ng'iroq qilish", "write": "Yozish", "meet": "Uchrashuv", "deliver": "Yetkazish", "other": "Boshqa"}
+EVENT_KINDS = ("note", "call")   # what the seller writes by hand
+CALL_RESULTS = {"talked": "Gaplashildi", "no_answer": "Ko'tarmadi", "busy": "Band", "callback": "Qayta qo'ng'iroq so'radi"}
+STALE_DAYS = 3    # an open deal without any activity this long is «qotib qolgan»
 MAX_ITEMS = 30
 
 SCHEMA = """
@@ -48,9 +62,35 @@ CREATE TABLE IF NOT EXISTS crm_deals (
     updated_at INTEGER NOT NULL,
     closed_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS crm_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    deal_id INTEGER REFERENCES crm_deals(id) ON DELETE CASCADE,
+    client_id INTEGER REFERENCES crm_clients(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'call',      -- call | write | meet | deliver | other
+    text TEXT NOT NULL DEFAULT '',
+    due_at INTEGER NOT NULL,
+    done_at INTEGER,
+    notified INTEGER NOT NULL DEFAULT 0,    -- the Telegram reminder was sent
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS crm_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    deal_id INTEGER REFERENCES crm_deals(id) ON DELETE CASCADE,
+    client_id INTEGER REFERENCES crm_clients(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                     -- created | stage | note | call | task | offer | lead
+    text TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_crm_clients_shop ON crm_clients(shop_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_crm_deals_shop ON crm_deals(shop_id, stage);
 CREATE INDEX IF NOT EXISTS idx_crm_deals_client ON crm_deals(client_id);
+CREATE INDEX IF NOT EXISTS idx_crm_tasks_open ON crm_tasks(shop_id, done_at, due_at);
+CREATE INDEX IF NOT EXISTS idx_crm_tasks_deal ON crm_tasks(deal_id);
+CREATE INDEX IF NOT EXISTS idx_crm_events_deal ON crm_events(deal_id, id);
+CREATE INDEX IF NOT EXISTS idx_crm_events_client ON crm_events(client_id, id);
 """
 
 
@@ -58,6 +98,11 @@ def init():
     c = db.connect()
     try:
         c.executescript(SCHEMA)
+        db._add_column(c, "crm_deals", "lost_reason", "TEXT NOT NULL DEFAULT ''")
+        db._add_column(c, "crm_deals", "stage_at", "INTEGER")         # when it entered the current stage
+        db._add_column(c, "crm_deals", "activity_at", "INTEGER")      # last note / call / task / stage change
+        c.execute("UPDATE crm_deals SET stage_at = updated_at WHERE stage_at IS NULL")
+        c.execute("UPDATE crm_deals SET activity_at = updated_at WHERE activity_at IS NULL")
         c.commit()
     finally:
         c.close()
@@ -73,6 +118,19 @@ def item_line(c, shop_id, item_id, qty=1):
         return None
     imgs = json.loads(it["images"] or "[]")
     return {"itemId": it["id"], "title": it["title"], "qty": qty, "price": it["price"], "image": imgs[0] if imgs else ""}
+
+
+def event(c, shop_id, deal_id, client_id, kind, text="", **data):
+    c.execute("""INSERT INTO crm_events (shop_id, deal_id, client_id, kind, text, data, created_at)
+                 VALUES (?,?,?,?,?,?,?)""",
+              (shop_id, deal_id, client_id, kind, text, json.dumps(data, ensure_ascii=False), api.now()))
+    if deal_id:
+        c.execute("UPDATE crm_deals SET activity_at=? WHERE id=?", (api.now(), deal_id))
+
+
+def add_task(c, shop_id, deal_id, client_id, kind, text, due_at):
+    return c.execute("""INSERT INTO crm_tasks (shop_id, deal_id, client_id, kind, text, due_at, created_at)
+                        VALUES (?,?,?,?,?,?,?)""", (shop_id, deal_id, client_id, kind, text, due_at, api.now())).lastrowid
 
 
 def lead(c, shop_id, user_id, source, item_id=None):
@@ -97,13 +155,18 @@ def lead(c, shop_id, user_id, source, item_id=None):
             items.append(line)
             c.execute("UPDATE crm_deals SET items=?, total=?, updated_at=? WHERE id=?",
                       (json.dumps(items, ensure_ascii=False), total_of(items), t, deal["id"]))
+            event(c, shop_id, deal["id"], cid, "lead", line["title"], source=source)
         else:
             c.execute("UPDATE crm_deals SET updated_at=? WHERE id=?", (t, deal["id"]))
         return
     items = [line] if line else []
-    c.execute("""INSERT INTO crm_deals (shop_id, client_id, stage, items, total, source, created_at, updated_at)
-                 VALUES (?,?,?,?,?,?,?,?)""",
-              (shop_id, cid, "new", json.dumps(items, ensure_ascii=False), total_of(items), source, t, t))
+    did = c.execute("""INSERT INTO crm_deals (shop_id, client_id, stage, items, total, source, created_at, updated_at,
+                                              stage_at, activity_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (shop_id, cid, "new", json.dumps(items, ensure_ascii=False), total_of(items), source, t, t, t, t)).lastrowid
+    event(c, shop_id, did, cid, "created", line["title"] if line else "", source=source)
+    # the first step for the seller: answer within the hour
+    add_task(c, shop_id, did, cid, "write" if source == "chat" else "call",
+             "Yangi murojaatga javob berish", t + 3600)
 
 
 def total_of(items):
@@ -117,27 +180,55 @@ def conv_id(c, shop_id, user_id):
     return r["id"] if r else None
 
 
+def task_json(t, deal=None):
+    out = {"id": t["id"], "dealId": t["deal_id"], "clientId": t["client_id"], "kind": t["kind"], "text": t["text"],
+           "dueAt": t["due_at"], "doneAt": t["done_at"], "createdAt": t["created_at"]}
+    if deal:
+        out["deal"] = deal
+    return out
+
+
+def event_json(e):
+    return {"id": e["id"], "kind": e["kind"], "text": e["text"], "data": json.loads(e["data"] or "{}"),
+            "createdAt": e["created_at"], "dealId": e["deal_id"]}
+
+
 def client_json(c, r, full=False):
     out = {"id": r["id"], "name": r["name"], "phone": r["phone"], "address": r["address"], "note": r["note"],
            "tags": [t for t in r["tags"].split(",") if t], "createdAt": r["created_at"], "updatedAt": r["updated_at"],
            "fromSite": bool(r["user_id"]), "convId": conv_id(c, r["shop_id"], r["user_id"])}
     st = c.execute("""SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN stage='won' THEN total END), 0) AS won,
+                             SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END) AS won_n,
                              SUM(CASE WHEN stage NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open
                       FROM crm_deals WHERE client_id=?""", (r["id"],)).fetchone()
-    out.update(deals=st["n"], wonTotal=st["won"], openDeals=st["open"] or 0)
+    out.update(deals=st["n"], wonTotal=st["won"], wonCount=st["won_n"] or 0, openDeals=st["open"] or 0)
     if full:
         out["dealList"] = [deal_json(c, d, r) for d in
                            c.execute("SELECT * FROM crm_deals WHERE client_id=? ORDER BY id DESC", (r["id"],))]
+        out["timeline"] = [event_json(e) for e in c.execute(
+            "SELECT * FROM crm_events WHERE client_id=? ORDER BY id DESC LIMIT 100", (r["id"],))]
     return out
 
 
-def deal_json(c, d, client=None):
+def deal_json(c, d, client=None, tasks=None, full=False):
     client = client or c.execute("SELECT * FROM crm_clients WHERE id=?", (d["client_id"],)).fetchone()
-    return {"id": d["id"], "stage": d["stage"], "items": json.loads(d["items"]), "total": d["total"],
-            "deliveryDate": d["delivery_date"], "note": d["note"], "source": d["source"],
-            "createdAt": d["created_at"], "updatedAt": d["updated_at"], "closedAt": d["closed_at"],
-            "client": {"id": client["id"], "name": client["name"], "phone": client["phone"],
-                       "convId": conv_id(c, client["shop_id"], client["user_id"])}}
+    if tasks is None:
+        tasks = c.execute("SELECT * FROM crm_tasks WHERE deal_id=? AND done_at IS NULL ORDER BY due_at", (d["id"],)).fetchall()
+    out = {"id": d["id"], "stage": d["stage"], "items": json.loads(d["items"]), "total": d["total"],
+           "deliveryDate": d["delivery_date"], "note": d["note"], "source": d["source"],
+           "createdAt": d["created_at"], "updatedAt": d["updated_at"], "closedAt": d["closed_at"],
+           "stageAt": d["stage_at"] or d["updated_at"], "activityAt": d["activity_at"] or d["updated_at"],
+           "lostReason": d["lost_reason"],
+           "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks),
+           "client": {"id": client["id"], "name": client["name"], "phone": client["phone"], "tags": [t for t in client["tags"].split(",") if t],
+                      "convId": conv_id(c, client["shop_id"], client["user_id"])}}
+    if full:
+        out["tasks"] = [task_json(t) for t in tasks]
+        out["timeline"] = [event_json(e) for e in c.execute(
+            "SELECT * FROM crm_events WHERE deal_id=? ORDER BY id DESC LIMIT 200", (d["id"],))]
+        out["doneTasks"] = [task_json(t) for t in c.execute(
+            "SELECT * FROM crm_tasks WHERE deal_id=? AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT 50", (d["id"],))]
+    return out
 
 
 def own_client(req, cid):
@@ -151,6 +242,13 @@ def own_deal(req, did):
     r = req.c.execute("SELECT * FROM crm_deals WHERE id=? AND shop_id=?", (to_int(did), req.shop["id"])).fetchone()
     if not r:
         fail("Kelishuv topilmadi", 404)
+    return r
+
+
+def own_task(req, tid):
+    r = req.c.execute("SELECT * FROM crm_tasks WHERE id=? AND shop_id=?", (to_int(tid), req.shop["id"])).fetchone()
+    if not r:
+        fail("Vazifa topilmadi", 404)
     return r
 
 
@@ -193,6 +291,33 @@ def client_fields(req, d, row=None):
     return name, phone, pick("address", 200), pick("note", 2000), tags
 
 
+def clean_due(v):
+    due = to_int(v)
+    if due < api.now() - 366 * 86400 or due > api.now() + 3 * 366 * 86400:
+        fail("Vazifa vaqtini tanlang")
+    return due
+
+
+def set_stage(req, deal, stage, lost_reason=""):
+    """move a deal; logs the change. Returns (closed_at, stage_at)"""
+    t = api.now()
+    if stage == "lost" and deal["stage"] != "lost":
+        if lost_reason not in LOST_REASONS:
+            fail("Bekor qilish sababini tanlang")
+    closed = deal["closed_at"]
+    if stage in CLOSED and deal["stage"] not in CLOSED:
+        closed = t
+    elif stage not in CLOSED:
+        closed = None
+    if stage != deal["stage"]:
+        event(req.c, req.shop["id"], deal["id"], deal["client_id"], "stage", "", old=deal["stage"], new=stage,
+              reason=lost_reason if stage == "lost" else "")
+        if stage in CLOSED:   # a closed deal has nothing left to do
+            req.c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL", (t, deal["id"]))
+        return closed, t
+    return closed, deal["stage_at"]
+
+
 # ================================================================ routes: buyer side
 @route("POST", r"/api/crm/contact", role="user")
 def contact(req):
@@ -209,35 +334,70 @@ def contact(req):
     return {"ok": True}
 
 
-# ================================================================ routes: seller
+# ================================================================ routes: seller — deals
+def meta():
+    return {"stages": [{"key": k, "label": l} for k, l in STAGES], "sources": SOURCES, "lostReasons": LOST_REASONS,
+            "taskKinds": TASK_KINDS, "callResults": CALL_RESULTS, "staleDays": STALE_DAYS}
+
+
 @route("GET", r"/api/crm/board", role="seller")
 def board(req):
     """open deals + closed ones of the last 30 days"""
+    sid = req.shop["id"]
     rows = req.c.execute(f"""SELECT * FROM crm_deals WHERE shop_id=?
                              AND (stage NOT IN {CLOSED} OR updated_at > ?) ORDER BY updated_at DESC LIMIT 1000""",
-                         (req.shop["id"], api.now() - 30 * 86400)).fetchall()
-    clients = {}
-    out = []
-    for d in rows:
-        if d["client_id"] not in clients:
-            clients[d["client_id"]] = req.c.execute("SELECT * FROM crm_clients WHERE id=?", (d["client_id"],)).fetchone()
-        out.append(deal_json(req.c, d, clients[d["client_id"]]))
-    return {"stages": [{"key": k, "label": l} for k, l in STAGES], "sources": SOURCES, "deals": out}
+                         (sid, api.now() - 30 * 86400)).fetchall()
+    clients = {r["id"]: r for r in req.c.execute(
+        "SELECT * FROM crm_clients WHERE id IN (SELECT client_id FROM crm_deals WHERE shop_id=?)", (sid,))}
+    tasks = {}
+    for t in req.c.execute("SELECT * FROM crm_tasks WHERE shop_id=? AND done_at IS NULL ORDER BY due_at", (sid,)):
+        tasks.setdefault(t["deal_id"], []).append(t)
+    return {**meta(), "deals": [deal_json(req.c, d, clients.get(d["client_id"]), tasks.get(d["id"], [])) for d in rows]}
+
+
+@route("GET", r"/api/crm/deals/(\d+)", role="seller")
+def get_deal(req, did):
+    return deal_json(req.c, own_deal(req, did), full=True)
 
 
 @route("GET", r"/api/crm/stats", role="seller")
 def stats(req):
     sid = req.shop["id"]
     one = lambda sql, *p: req.c.execute(sql, (sid, *p)).fetchone()[0]
-    month = api.now() - 30 * 86400
+    t = api.now()
+    month = t - 30 * 86400
+    won30 = one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='won' AND closed_at > ?", month)
+    lost30 = one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='lost' AND closed_at > ?", month)
+    revenue30 = one("SELECT COALESCE(SUM(total), 0) FROM crm_deals WHERE shop_id=? AND stage='won' AND closed_at > ?", month)
+    end_today = day_end(t)
     return {
         "leadsNew": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='new'"),
         "open": one(f"SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED}"),
-        "won30": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='won' AND closed_at > ?", month),
-        "revenue30": one("SELECT COALESCE(SUM(total), 0) FROM crm_deals WHERE shop_id=? AND stage='won' AND closed_at > ?", month),
+        "openSum": one(f"SELECT COALESCE(SUM(total), 0) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED}"),
+        "won30": won30, "lost30": lost30, "revenue30": revenue30,
+        "winRate": round(won30 * 100 / (won30 + lost30)) if won30 + lost30 else None,
+        "avgDeal": revenue30 // won30 if won30 else 0,
         "clients": one("SELECT COUNT(*) FROM crm_clients WHERE shop_id=?"),
         "leads30": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND created_at > ?", month),
+        "overdue": one("SELECT COUNT(*) FROM crm_tasks WHERE shop_id=? AND done_at IS NULL AND due_at < ?", t),
+        "today": one("SELECT COUNT(*) FROM crm_tasks WHERE shop_id=? AND done_at IS NULL AND due_at BETWEEN ? AND ?", t, end_today),
+        "noTask": one(f"""SELECT COUNT(*) FROM crm_deals d WHERE d.shop_id=? AND d.stage NOT IN {CLOSED}
+                          AND NOT EXISTS (SELECT 1 FROM crm_tasks k WHERE k.deal_id=d.id AND k.done_at IS NULL)"""),
+        "stale": one(f"""SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED}
+                         AND COALESCE(activity_at, updated_at) < ?""", t - STALE_DAYS * 86400),
+        "lostReasons": {r[0]: r[1] for r in req.c.execute(
+            "SELECT lost_reason, COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='lost' AND closed_at > ? GROUP BY lost_reason",
+            (sid, month))},
+        "byStage": {r[0]: {"n": r[1], "sum": r[2]} for r in req.c.execute(
+            f"SELECT stage, COUNT(*), COALESCE(SUM(total), 0) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED} GROUP BY stage",
+            (sid,))},
     }
+
+
+def day_end(t):
+    """end of the day in Tashkent time"""
+    tz = 5 * 3600
+    return (t + tz) // 86400 * 86400 + 86400 - tz - 1
 
 
 @route("POST", r"/api/crm/deals", role="seller")
@@ -247,21 +407,34 @@ def create_deal(req):
     if d.get("clientId"):
         cl = own_client(req, d["clientId"])
     else:
-        name, phone, address, note, tags = client_fields(req, d.get("client") or {})
-        cid = req.c.execute("""INSERT INTO crm_clients (shop_id, name, phone, address, note, tags, created_at, updated_at)
-                               VALUES (?,?,?,?,?,?,?,?)""", (req.shop["id"], name, phone, address, note, tags, t, t)).lastrowid
-        cl = req.c.execute("SELECT * FROM crm_clients WHERE id=?", (cid,)).fetchone()
+        cdata = d.get("client") or {}
+        phone = api.norm_phone(cdata.get("phone")) if str(cdata.get("phone") or "").strip() else ""
+        same = phone and req.c.execute("SELECT * FROM crm_clients WHERE shop_id=? AND phone=?", (req.shop["id"], phone)).fetchone()
+        if same:   # this phone is already a client: no duplicate card
+            cl = same
+        else:
+            name, phone, address, note, tags = client_fields(req, cdata)
+            cid = req.c.execute("""INSERT INTO crm_clients (shop_id, name, phone, address, note, tags, created_at, updated_at)
+                                   VALUES (?,?,?,?,?,?,?,?)""", (req.shop["id"], name, phone, address, note, tags, t, t)).lastrowid
+            cl = req.c.execute("SELECT * FROM crm_clients WHERE id=?", (cid,)).fetchone()
     stage = d.get("stage") or "new"
-    if stage not in STAGE_KEYS:
+    if stage not in STAGE_KEYS or stage == "lost":
         fail("Noto'g'ri bosqich")
     items = clean_items(req, d.get("items") or [])
     did = req.c.execute("""INSERT INTO crm_deals (shop_id, client_id, stage, items, total, delivery_date, note, source,
-                                                  created_at, updated_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                                                  created_at, updated_at, closed_at, stage_at, activity_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (req.shop["id"], cl["id"], stage, json.dumps(items, ensure_ascii=False), total_of(items),
-                         s(d.get("deliveryDate"), 10), s(d.get("note"), 2000), "manual", t, t,
-                         t if stage in CLOSED else None)).lastrowid
+                         s(d.get("deliveryDate"), 10), s(d.get("note"), 2000),
+                         d.get("source") if d.get("source") in SOURCES else "manual", t, t,
+                         t if stage in CLOSED else None, t, t)).lastrowid
+    event(req.c, req.shop["id"], did, cl["id"], "created", "")
+    task = d.get("task")
+    if isinstance(task, dict) and task.get("dueAt") and stage not in CLOSED:
+        add_task(req.c, req.shop["id"], did, cl["id"], task.get("kind") if task.get("kind") in TASK_KINDS else "call",
+                 s(task.get("text"), 300), clean_due(task.get("dueAt")))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, cl["id"]))
-    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (did,)).fetchone())
+    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (did,)).fetchone(), full=True)
 
 
 @route("PUT", r"/api/crm/deals/(\d+)", role="seller")
@@ -272,19 +445,17 @@ def update_deal(req, did):
     stage = d.get("stage", deal["stage"])
     if stage not in STAGE_KEYS:
         fail("Noto'g'ri bosqich")
+    reason = d.get("lostReason") or (deal["lost_reason"] if stage == "lost" else "")
+    closed, stage_at = set_stage(req, deal, stage, reason)
     items = clean_items(req, d["items"]) if "items" in d else json.loads(deal["items"])
-    closed = deal["closed_at"]
-    if stage in CLOSED and deal["stage"] not in CLOSED:
-        closed = t
-    elif stage not in CLOSED:
-        closed = None
-    req.c.execute("""UPDATE crm_deals SET stage=?, items=?, total=?, delivery_date=?, note=?, updated_at=?, closed_at=?
-                     WHERE id=?""",
+    req.c.execute("""UPDATE crm_deals SET stage=?, items=?, total=?, delivery_date=?, note=?, updated_at=?, closed_at=?,
+                     stage_at=?, lost_reason=? WHERE id=?""",
                   (stage, json.dumps(items, ensure_ascii=False), total_of(items),
                    s(d.get("deliveryDate"), 10) if "deliveryDate" in d else deal["delivery_date"],
-                   s(d.get("note"), 2000) if "note" in d else deal["note"], t, closed, deal["id"]))
+                   s(d.get("note"), 2000) if "note" in d else deal["note"], t, closed, stage_at,
+                   reason if stage == "lost" else "", deal["id"]))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, deal["client_id"]))
-    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone())
+    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone(), full=True)
 
 
 @route("DELETE", r"/api/crm/deals/(\d+)", role="seller")
@@ -294,6 +465,83 @@ def delete_deal(req, did):
     return {"ok": True}
 
 
+@route("POST", r"/api/crm/deals/(\d+)/events", role="seller")
+def add_event(req, did):
+    """a note or the result of a call: {kind: note|call, text, result}"""
+    deal = own_deal(req, did)
+    kind = req.body.get("kind")
+    if kind not in EVENT_KINDS:
+        fail("Noto'g'ri amal")
+    text = s(req.body.get("text"), 2000)
+    result = req.body.get("result") if req.body.get("result") in CALL_RESULTS else ""
+    if kind == "note" and not text:
+        fail("Izoh yozing")
+    if kind == "call" and not result:
+        fail("Qo'ng'iroq natijasini tanlang")
+    event(req.c, req.shop["id"], deal["id"], deal["client_id"], kind, text, result=result)
+    req.c.execute("UPDATE crm_deals SET updated_at=? WHERE id=?", (api.now(), deal["id"]))
+    return deal_json(req.c, own_deal(req, did), full=True)
+
+
+# ================================================================ routes: seller — tasks
+@route("GET", r"/api/crm/tasks", role="seller")
+def list_tasks(req):
+    """open tasks (+ done today) with their deal and client"""
+    sid = req.shop["id"]
+    rows = req.c.execute("""SELECT * FROM crm_tasks WHERE shop_id=? AND (done_at IS NULL OR done_at > ?)
+                            ORDER BY done_at IS NOT NULL, due_at LIMIT 500""", (sid, api.now() - 86400)).fetchall()
+    deals = {}
+    out = []
+    for t in rows:
+        if t["deal_id"] and t["deal_id"] not in deals:
+            d = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (t["deal_id"],)).fetchone()
+            deals[t["deal_id"]] = deal_json(req.c, d, tasks=[]) if d else None
+        out.append(task_json(t, deals.get(t["deal_id"])))
+    return {**meta(), "tasks": out, "dayEnd": day_end(api.now())}
+
+
+@route("POST", r"/api/crm/tasks", role="seller")
+def create_task(req):
+    d = req.body
+    deal = own_deal(req, d.get("dealId"))
+    if deal["stage"] in CLOSED:
+        fail("Yopilgan kelishuvga vazifa qo'yib bo'lmaydi")
+    kind = d.get("kind") if d.get("kind") in TASK_KINDS else "call"
+    tid = add_task(req.c, req.shop["id"], deal["id"], deal["client_id"], kind, s(d.get("text"), 300), clean_due(d.get("dueAt")))
+    req.c.execute("UPDATE crm_deals SET activity_at=? WHERE id=?", (api.now(), deal["id"]))
+    return task_json(req.c.execute("SELECT * FROM crm_tasks WHERE id=?", (tid,)).fetchone())
+
+
+@route("PUT", r"/api/crm/tasks/(\d+)", role="seller")
+def update_task(req, tid):
+    """{done: true, result} completes it (logged in the history); or {dueAt, text, kind} moves / edits it"""
+    t = own_task(req, tid)
+    d = req.body
+    if d.get("done"):
+        if t["done_at"]:
+            fail("Vazifa allaqachon bajarilgan")
+        req.c.execute("UPDATE crm_tasks SET done_at=? WHERE id=?", (api.now(), t["id"]))
+        event(req.c, req.shop["id"], t["deal_id"], t["client_id"], "task", s(d.get("result"), 1000),
+              tkind=t["kind"], task=t["text"])
+    elif d.get("undo"):
+        req.c.execute("UPDATE crm_tasks SET done_at=NULL WHERE id=?", (t["id"],))
+    else:
+        req.c.execute("UPDATE crm_tasks SET kind=?, text=?, due_at=?, notified=CASE WHEN due_at != ? THEN 0 ELSE notified END WHERE id=?",
+                      (d.get("kind") if d.get("kind") in TASK_KINDS else t["kind"],
+                       s(d.get("text"), 300) if "text" in d else t["text"],
+                       clean_due(d["dueAt"]) if "dueAt" in d else t["due_at"],
+                       clean_due(d["dueAt"]) if "dueAt" in d else t["due_at"], t["id"]))
+    return task_json(req.c.execute("SELECT * FROM crm_tasks WHERE id=?", (t["id"],)).fetchone())
+
+
+@route("DELETE", r"/api/crm/tasks/(\d+)", role="seller")
+def delete_task(req, tid):
+    t = own_task(req, tid)
+    req.c.execute("DELETE FROM crm_tasks WHERE id=?", (t["id"],))
+    return {"ok": True}
+
+
+# ================================================================ routes: seller — clients
 @route("GET", r"/api/crm/clients", role="seller")
 def list_clients(req):
     q = req.q("q").strip()[:60]
@@ -302,6 +550,10 @@ def list_clients(req):
         digits = "".join(ch for ch in q if ch.isdigit())
         where += " AND (name LIKE ? OR tags LIKE ? OR address LIKE ?" + (" OR REPLACE(phone,' ','') LIKE ?" if digits else "") + ")"
         params += [f"%{q}%"] * 3 + ([f"%{digits}%"] if digits else [])
+    tag = req.q("tag").strip()[:24]
+    if tag:
+        where += " AND (',' || tags || ',') LIKE ?"
+        params.append(f"%,{tag},%")
     rows = req.c.execute(f"SELECT * FROM crm_clients {where} ORDER BY updated_at DESC LIMIT 500", params).fetchall()
     return [client_json(req.c, r) for r in rows]
 
@@ -314,6 +566,8 @@ def get_client(req, cid):
 @route("POST", r"/api/crm/clients", role="seller")
 def create_client(req):
     name, phone, address, note, tags = client_fields(req, req.body)
+    if phone and req.c.execute("SELECT 1 FROM crm_clients WHERE shop_id=? AND phone=?", (req.shop["id"], phone)).fetchone():
+        fail("Bu telefon raqamli mijoz allaqachon bor")
     t = api.now()
     cid = req.c.execute("""INSERT INTO crm_clients (shop_id, name, phone, address, note, tags, created_at, updated_at)
                            VALUES (?,?,?,?,?,?,?,?)""", (req.shop["id"], name, phone, address, note, tags, t, t)).lastrowid
@@ -352,10 +606,55 @@ def offer(c, shop_id, user_id, o):
     if extra:
         note = (note + "\n" if note else "") + extra
     t = api.now()
-    c.execute("UPDATE crm_deals SET items=?, total=?, stage=?, note=?, updated_at=? WHERE id=?",
-              (json.dumps(items, ensure_ascii=False), total_of(items), "talking" if deal["stage"] == "new" else deal["stage"],
-               note[:2000], t, deal["id"]))
+    stage = "talking" if deal["stage"] == "new" else deal["stage"]
+    c.execute("UPDATE crm_deals SET items=?, total=?, stage=?, note=?, updated_at=?, stage_at=? WHERE id=?",
+              (json.dumps(items, ensure_ascii=False), total_of(items), stage, note[:2000], t,
+               t if stage != deal["stage"] else deal["stage_at"], deal["id"]))
+    event(c, shop_id, deal["id"], cl["id"], "offer", title, qty=o["qty"], price=o["price"])
+    if stage != deal["stage"]:
+        event(c, shop_id, deal["id"], cl["id"], "stage", "", old=deal["stage"], new=stage)
     c.execute("UPDATE crm_clients SET phone=CASE WHEN phone='' THEN ? ELSE phone END, "
               "address=CASE WHEN address='' THEN ? ELSE address END, updated_at=? WHERE id=?",
               (o["phone"], o["address"], t, cl["id"]))
     return deal["id"]
+
+
+# ================================================================ Telegram reminders
+_started = False
+
+
+def remind_once():
+    c = db.connect()
+    try:
+        rows = c.execute("""SELECT k.*, u.tg_id, cl.name AS client, cl.phone FROM crm_tasks k
+                            JOIN shops s ON s.id = k.shop_id JOIN users u ON u.id = s.owner_id
+                            LEFT JOIN crm_clients cl ON cl.id = k.client_id
+                            WHERE k.done_at IS NULL AND k.notified = 0 AND k.due_at <= ? LIMIT 50""", (api.now(),)).fetchall()
+        for r in rows:
+            c.execute("UPDATE crm_tasks SET notified=1 WHERE id=?", (r["id"],))
+            c.commit()
+            if r["tg_id"]:
+                import social
+                link = social.PUBLIC_URL or ""
+                text = (f"⏰ <b>{TASK_KINDS.get(r['kind'], 'Vazifa')}</b>: {api.html.escape(r['text'] or '')}\n"
+                        f"👤 {api.html.escape(r['client'] or '—')}" + (f" · {api.html.escape(r['phone'])}" if r["phone"] else "") +
+                        (f"\n{link}/seller/crm?deal={r['deal_id']}" if link and r["deal_id"] else ""))
+                auth.notify_telegram(r["tg_id"], text)
+    finally:
+        c.close()
+
+
+def _loop():
+    while True:
+        try:
+            remind_once()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(60)
+
+
+def start_reminders():
+    global _started
+    if not _started:
+        _started = True
+        threading.Thread(target=_loop, name="crm-reminders", daemon=True).start()

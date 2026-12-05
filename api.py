@@ -1241,6 +1241,7 @@ def seller_stats(req):
         "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE shop_id=? AND status='delivered'", sid),
         "lowStock": one("SELECT COUNT(*) FROM items WHERE shop_id=? AND active=1 AND stock <= 3", sid),
         "leadsNew": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='new'", sid),
+        "crmOverdue": one("SELECT COUNT(*) FROM crm_tasks WHERE shop_id=? AND done_at IS NULL AND due_at < ?", sid, now()),
     }
 
 

@@ -72,6 +72,20 @@ chatlar), kunlar bo'yicha grafik, savdo voronkasi (video → mahsulot → savat 
 va eng faol do'konlar. Video ko'rish, mahsulot ochish va savatga qo'shish kunlik son sifatida yig'iladi
 (`daily_stats`), kim ko'rgani yozilmaydi. Kunlar Toshkent vaqti bo'yicha.
 
+**Mijozlar (CRM)** (Sotuvchi kabineti → Mijozlar, e'lonlar rejimida — `CHECKOUT` o'chiq): amoCRM / Pipedrive
+uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini bossa — «Yangi» lid bo'lib tushadi va
+«1 soat ichida javob berish» vazifasi qo'yiladi.
+- **Voronka**: Yangi → Gaplashilmoqda → Kelishildi → Yetkazilmoqda → Sotildi / Bekor qilindi. Kartani sudrab
+  o'tkazish (telefonda — bosqich tablari), tezkor qo'shish, filtrlar: e'tibor kerak, vazifasiz, muddati o'tgan,
+  qotib qolgan (3 kundan beri harakatsiz), yopilgan. Bekor qilinganda sabab so'raladi (qimmat, javob bermadi, ...).
+- **Keyingi qadam**: har bir ochiq kelishuvga vazifa (qo'ng'iroq, yozish, uchrashuv, yetkazish) va muddat.
+  Vazifa bajarilsa yoki qo'ng'iroq natijasi yozilsa, keyingisini qo'yish taklif qilinadi. Vaqti kelganda
+  sotuvchiga Telegram'da ⏰ eslatma boradi (har daqiqada tekshiriladi).
+- **Kelishuv kartochkasi**: bosqichlar, vazifalar, izoh yoki qo'ng'iroq natijasi, mahsulotlar va shartlar,
+  to'liq tarix (`crm_events`). Mijoz telefoni bo'yicha takrorlanmaydi.
+- **Vazifalar**: muddati o'tgan / bugun / ertaga / shu hafta / keyinroq. **Mijozlar**: teglar, xaridlar, tarix.
+- Bosh sahifada: bugungi vazifalar, konversiya, o'rtacha kelishuv, nega bekor bo'lgani.
+
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
 
@@ -172,7 +186,8 @@ Bot API cheklovi: video 50 MB gacha.
 - `moderation.py` — moderatsiya navbati va taqiqlangan so'zlar filtri
 - `trust.py` — e'lonlarga shikoyatlar va sotuvchini tasdiqlash
 - `analytics.py` — kunlik grafiklar va savdo voronkasi
-- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
+- `crm.py` — sotuvchi CRM: kelishuvlar, vazifalar, tarix, Telegram eslatmalari
+- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `crm.js` (CRM), `admin.js`
 
 ## Serverga joylash (myshop.uz)
 

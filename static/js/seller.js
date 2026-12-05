@@ -112,7 +112,7 @@ const SEARCH_IC = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="
 
 function refreshSellerBadge() {
   api("/api/seller/stats").then((s) => {
-    state.sellerNew = classifieds() ? s.leadsNew : s.ordersNew;
+    state.sellerNew = classifieds() ? s.leadsNew + (s.crmOverdue || 0) : s.ordersNew;
     paintUnread();
   }).catch(() => {});
 }
