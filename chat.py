@@ -24,7 +24,7 @@ from web import fail, money, route, s, to_int
 MAX_TEXT = 2000
 MAX_VOICE = 300  # seconds
 EDIT_WINDOW = 48 * 3600  # a text message can be edited for 48 hours
-UNDELETABLE = ("order", "status")  # order cards and system lines stay in the history
+UNDELETABLE = ("order", "status", "crm")  # order cards and system lines stay in the history
 REPORT_REASONS = {"spam": "Spam yoki reklama", "insult": "Haqorat yoki qo'pollik", "fraud": "Firibgarlik",
                   "other": "Boshqa sabab"}
 SIDES = ("user", "shop")
@@ -115,6 +115,9 @@ def preview(kind, text, data):
         return "🛍 " + data.get("title", "Mahsulot") + (f" ({data['variant']})" if data.get("variant") else "") + (f": {text}" if text else "")
     if kind == "deal":
         return "🤝 Kelishuv taklifi: " + data.get("title", "")
+    if kind == "crm":
+        ic, label = crm.CHAT_ACTIONS.get(data.get("action"), ("", ""))
+        return f"{ic} {label}" + (f": {text}" if text else "")
     if kind in PREVIEW and not text:
         return PREVIEW[kind]
     return (PREVIEW.get(kind, "") + " " + text).strip() if kind in PREVIEW else text
@@ -133,7 +136,11 @@ def add_message(c, conv, sender, kind, text="", data=None, notify=True):
               (preview(kind, text, data)[:200], t, conv["id"]))
     if sender == "user" and kind not in ("order", "receipt", "status", "deal"):
         # the buyer wrote -> lead in the seller's CRM
-        crm.lead(c, conv["shop_id"], conv["user_id"], "chat", data.get("itemId") if kind == "item" else None)
+        line = None
+        if kind == "item" and (data.get("variant") or data.get("qty")):   # what exactly they asked about
+            line = {"itemId": data["itemId"], "title": data["title"] + (f" ({data['variant']})" if data.get("variant") else ""),
+                    "qty": data.get("qty") or 1, "price": data["price"], "image": data.get("image", "")}
+        crm.lead(c, conv["shop_id"], conv["user_id"], "chat", data.get("itemId") if kind == "item" else None, line)
     if notify and sender in SIDES:
         side = targets[0]
         if conv[f"{side}_unread"] == 0:  # don't spam: only the first unread message
@@ -285,6 +292,44 @@ def open_chat(req):
     if shop["owner_id"] == req.user["id"]:
         fail("O'z do'koningizga yoza olmaysiz")
     return {"id": conversation(req.c, req.user["id"], shop["id"])["id"]}
+
+
+@route("GET", r"/api/chats/(\d+)/deal", role="user")
+def chat_deal(req, cid):
+    """the CRM deal of this chat: the seller gets the commands, the buyer the state of the order"""
+    conv, side = access(req, cid)
+    if api.CHECKOUT:
+        return {"deal": None, "enabled": False}
+    d = crm.chat_deal(req.c, conv["shop_id"], conv["user_id"])
+    out = {"enabled": True, "deal": crm.chat_deal_json(req.c, d, side)}
+    if side == "shop":
+        out.update(actions={k: {"icon": i, "label": l} for k, (i, l) in crm.CHAT_ACTIONS.items()},
+                   lostReasons=crm.LOST_REASONS, returnReasons=crm.RETURN_REASONS,
+                   stages=dict(crm.STAGES), payments=crm.PAYMENTS, canStart=not d)
+    return out
+
+
+@route("POST", r"/api/chats/(\d+)/deal", role="user")
+def chat_deal_action(req, cid):
+    """seller's command from the chat: {action, reason, amount, note} -> deal updated + a status line for the buyer"""
+    conv, side = access(req, cid)
+    if side != "shop":
+        fail("Bu amal faqat sotuvchi uchun", 403)
+    if api.CHECKOUT:
+        fail("Saytda buyurtmalar alohida boshqariladi")
+    d = req.body
+    try:
+        amount = money(d.get("amount")) if str(d.get("amount") or "").strip() else None
+    except ValueError:
+        fail("Summa faqat raqam bo'lishi kerak")
+    note = s(d.get("note"), 500)
+    if note:
+        import moderation
+        moderation.guard(req, note)
+    deal, data = crm.chat_action(req.c, conv["shop_id"], conv["user_id"], d.get("action"), s(d.get("reason"), 20), amount)
+    mid = add_message(req.c, conv, "shop", "crm", note, data)
+    m = req.c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
+    return {"deal": crm.chat_deal_json(req.c, deal, "shop"), "message": message_json(req.c, m, "shop", {})}
 
 
 @route("GET", r"/api/chats/(\d+)", role="user")

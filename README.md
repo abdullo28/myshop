@@ -75,7 +75,7 @@ va eng faol do'konlar. Video ko'rish, mahsulot ochish va savatga qo'shish kunlik
 **Mijozlar (CRM)** (Sotuvchi kabineti → Mijozlar, e'lonlar rejimida — `CHECKOUT` o'chiq): amoCRM / Pipedrive
 uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini bossa — «Yangi» lid bo'lib tushadi va
 «1 soat ichida javob berish» vazifasi qo'yiladi.
-- **Voronka**: Yangi → Gaplashilmoqda → Kelishildi → Yetkazilmoqda → Sotildi / Bekor qilindi. Kartani sudrab
+- **Voronka**: Yangi → Gaplashilmoqda → Kelishildi → Yetkazilmoqda → Sotildi / Bekor qilindi / Qaytarildi. Kartani sudrab
   o'tkazish (telefonda — bosqich tablari), tezkor qo'shish, filtrlar: e'tibor kerak, vazifasiz, muddati o'tgan,
   qotib qolgan (3 kundan beri harakatsiz), yopilgan. Bekor qilinganda sabab so'raladi (qimmat, javob bermadi, ...).
 - **Keyingi qadam**: har bir ochiq kelishuvga vazifa (qo'ng'iroq, yozish, uchrashuv, yetkazish) va muddat.
@@ -85,6 +85,11 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   to'liq tarix (`crm_events`). Mijoz telefoni bo'yicha takrorlanmaydi.
 - **Vazifalar**: muddati o'tgan / bugun / ertaga / shu hafta / keyinroq. **Mijozlar**: teglar, xaridlar, tarix.
 - Bosh sahifada: bugungi vazifalar, konversiya, o'rtacha kelishuv, nega bekor bo'lgani.
+- **Chatdan boshqarish**: sotuvchi chatining tepasida shu xaridorning kelishuvi (bosqich, summa, to'lov) va
+  keyingi qadam tugmasi; ⚡ menyuda barcha buyruqlar: buyurtmani qabul qilish, to'lovni tasdiqlash (summa bilan),
+  yo'lga chiqarish, yetkazildi, bekor qilish (sabab bilan), vozvrat (sabab bilan), pulni qaytarish. Har bir buyruq
+  CRM'dagi kelishuvni o'zgartiradi, tarixga yoziladi va xaridorga chatda xabar bo'lib boradi (izoh qo'shish mumkin).
+  Xaridor chat tepasida buyurtmasi qayerdaligini ko'radi. Yopilgan kelishuvdan keyin yangi buyurtma — yangi kelishuv.
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).

@@ -1930,3 +1930,35 @@ button.ck:hover { border-color: var(--accent); }
 .dof-t .warn, .cm-item .warn { color: #f59e0b; }
 .cmi-opts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .cmi-opts span { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.12); }
+/* ---------- CRM in the chat: deal bar, commands, status cards */
+.st-returned { --stc: #f97316; }
+.ch-dealbar { border-bottom: 1px solid var(--line); background: var(--surface); padding: 8px 12px; }
+.ch-dealbar[hidden] { display: none; }
+.dbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dbar-main { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 2px 4px; border-radius: 10px; cursor: pointer; color: inherit; }
+.dbar-main:hover { background: var(--surface-2); }
+.dbar-l1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbar-main small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbar-st { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: #fff; background: var(--stc, var(--muted)); flex: none; }
+.dbar-pay { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; flex: none; }
+.dbar-pay.paid { background: rgba(34, 197, 94, .15); color: #22c55e; }
+.dbar-pay.refunded { background: rgba(249, 115, 22, .15); color: #f97316; }
+.dbar-t { flex: 1; min-width: 0; font-size: 14px; }
+.dbar-next { flex: none; white-space: nowrap; }
+.dbar-more { flex: none; font-size: 18px; }
+.dbar-user { flex-wrap: wrap; }
+@media (max-width: 520px) { .dbar-next span { display: none; } }
+.ca-list { display: grid; gap: 6px; margin-top: 8px; }
+.ca-row { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; cursor: pointer; }
+.ca-row:hover:not(:disabled) { border-color: var(--accent); }
+.ca-row:disabled { opacity: .4; cursor: not-allowed; }
+.ca-row b { display: block; }
+.ca-row small { color: var(--muted); font-size: 12px; }
+.ca-ic { font-size: 22px; width: 30px; text-align: center; flex: none; }
+.cm-crmc { display: flex; gap: 10px; align-items: flex-start; min-width: 220px; }
+.cmc-ic { font-size: 24px; line-height: 1; }
+.cmc-t { display: grid; gap: 2px; }
+.cmc-t small { opacity: .8; font-size: 12px; }
+.cm-crmc.ca-cancel b { color: #f87171; }
+.cm-crmc.ca-delivered b, .cm-crmc.ca-paid b { color: #4ade80; }
+.cm.mine .cm-crmc.ca-cancel b, .cm.mine .cm-crmc.ca-delivered b, .cm.mine .cm-crmc.ca-paid b { color: inherit; }

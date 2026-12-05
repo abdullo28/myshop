@@ -8,13 +8,18 @@
 
 const CRM_STAGES = [
   ["new", "Yangi"], ["talking", "Gaplashilmoqda"], ["agreed", "Kelishildi"],
-  ["shipping", "Yetkazilmoqda"], ["won", "Sotildi"], ["lost", "Bekor qilindi"],
+  ["shipping", "Yetkazilmoqda"], ["won", "Sotildi"], ["lost", "Bekor qilindi"], ["returned", "Qaytarildi"],
 ];
+const CRM_CLOSED = ["won", "lost", "returned"];
+const crmOpen = (d) => !CRM_CLOSED.includes(d.stage);
 const CRM_OPEN = CRM_STAGES.slice(0, 4);
 const CRM_STAGE = Object.fromEntries(CRM_STAGES);
 const CRM_SOURCE = { chat: "Chat", call: "Qo'ng'iroq", telegram: "Telegram", manual: "Qo'lda" };
 const CRM_LOST = { price: "Qimmat tuyuldi", no_answer: "Javob bermay qo'ydi", elsewhere: "Boshqa joydan oldi",
   no_stock: "Tovar qolmadi", changed: "Fikridan qaytdi", other: "Boshqa sabab" };
+const CRM_RETURN = { defect: "Nuqsonli / buzilgan", wrong: "Boshqa mahsulot keldi", size: "O'lcham yoki rang to'g'ri kelmadi",
+  quality: "Sifati yoqmadi", late: "Kechikib keldi", changed: "Fikridan qaytdi", other: "Boshqa sabab" };
+const CRM_PAY = { paid: ["paid", "💳 To'langan"], refunded: ["refunded", "💸 Pul qaytarilgan"] };
 const CRM_TASK = { call: "Qo'ng'iroq qilish", write: "Yozish", meet: "Uchrashuv", deliver: "Yetkazish", other: "Boshqa" };
 const CRM_TASK_IC = { call: "phone", write: "chat", meet: "users", deliver: "box", other: "clock" };
 const CRM_CALL = { talked: "Gaplashildi", no_answer: "Ko'tarmadi", busy: "Band", callback: "Qayta qo'ng'iroq so'radi" };
@@ -108,7 +113,7 @@ async function sellerCrm(box, params) {
   const attention = (d) => !CRM_STAGES.slice(4).some(([k]) => k === d.stage) && (!d.nextTask || d.nextTask.dueAt < nowS() || daysIn(d.activityAt) >= CRM_STALE);
   const FILTERS = [["", "Ochiq"], ["attention", "E'tibor kerak"], ["notask", "Vazifasiz"], ["late", "Muddati o'tgan"], ["stale", "Qotib qolgan"], ["closed", "Yopilgan (30 kun)"]];
   const fOk = (d) => {
-    const open = d.stage !== "won" && d.stage !== "lost";
+    const open = crmOpen(d);
     if (filter === "closed") return !open;
     if (!open) return false;
     if (filter === "attention") return attention(d);
@@ -290,25 +295,29 @@ async function sellerCrm(box, params) {
 
 /* stage change; «Bekor qilindi» asks for the reason. Returns true when saved */
 async function moveStage(d, stage, done) {
-  let lostReason = "";
+  let lostReason = "", returnReason = "";
   if (stage === "lost") {
     lostReason = await askLostReason();
     if (!lostReason) return false;
   }
+  if (stage === "returned") {
+    returnReason = await askLostReason(CRM_RETURN, "Nega qaytarildi?", "Vozvrat");
+    if (!returnReason) return false;
+  }
   try {
-    const nd = await api(`/api/crm/deals/${d.id}`, { method: "PUT", body: JSON.stringify({ stage, lostReason }) });
+    const nd = await api(`/api/crm/deals/${d.id}`, { method: "PUT", body: JSON.stringify({ stage, lostReason, returnReason }) });
     toast(stage === "won" ? "🎉 Sotildi!" : CRM_STAGE[stage]);
     done?.(nd);
     return true;
   } catch (err) { toast(err.message); return false; }
 }
-function askLostReason() {
+function askLostReason(reasons = CRM_LOST, title = "Nega bekor bo'ldi?", okLabel = "Bekor qilish") {
   return new Promise((resolve) => {
     let out = "";
-    const dlg = modal(`<form class="form" id="lrForm"><h2>Nega bekor bo'ldi?</h2>
+    const dlg = modal(`<form class="form" id="lrForm"><h2>${title}</h2>
       <p class="muted">Sababni belgilasangiz, qayerda sotuv yo'qotilayotganini statistikada ko'rasiz.</p>
-      <div class="rp-list">${Object.entries(CRM_LOST).map(([k, l], i) => `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div>
-      <div class="modal-foot"><button type="button" class="btn" data-x>Orqaga</button><button class="btn danger">Bekor qilish</button></div></form>`);
+      <div class="rp-list">${Object.entries(reasons).map(([k, l], i) => `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Orqaga</button><button class="btn danger">${okLabel}</button></div></form>`);
     const f = $("#lrForm", dlg);
     $("[data-x]", dlg).addEventListener("click", () => dlg.close());
     f.addEventListener("submit", (e) => { e.preventDefault(); out = f.r.value; dlg.close(); });
@@ -319,16 +328,17 @@ function askLostReason() {
 function dealCard(d) {
   const first = d.items[0];
   const what = first ? `<span translate="no">${esc(first.title)}</span>` + (d.items.length > 1 ? ` <small>+${d.items.length - 1}</small>` : "") : '<span class="muted">Mahsulot tanlanmagan</span>';
-  const open = d.stage !== "won" && d.stage !== "lost";
+  const open = crmOpen(d);
   const t = d.nextTask, due = t && dueText(t.dueAt);
   const idle = daysIn(d.activityAt), inStage = daysIn(d.stageAt);
-  const task = !open ? (d.stage === "lost" ? `<div class="kc-task muted">${CRM_LOST[d.lostReason] || "Bekor qilindi"}</div>` : "")
+  const task = !open ? (d.stage === "lost" ? `<div class="kc-task muted">${CRM_LOST[d.lostReason] || "Bekor qilindi"}</div>`
+    : d.stage === "returned" ? `<div class="kc-task muted">↩ ${CRM_RETURN[d.returnReason] || "Qaytarildi"}</div>` : "")
     : t ? `<div class="kc-task ${due.cls}" title="${esc(CRM_TASK[t.kind])}">${icon(CRM_TASK_IC[t.kind] || "clock", 14)} <span>${due.text}</span>${t.text ? ` · <span class="kc-tt">${esc(t.text)}</span>` : ""}</div>`
     : '<div class="kc-task none">⚠ Keyingi qadam yo\'q</div>';
   return `<article class="kc ${open && idle >= CRM_STALE ? "stale" : ""}" draggable="true" data-deal="${d.id}">
     <div class="kc-top"><b translate="no">${esc(d.client.name)}</b>${d.total ? `<span class="kc-sum">${fmtPrice(d.total)}</span>` : ""}</div>
     <div class="kc-what">${what}</div>
-    ${task}
+    ${task}${CRM_PAY[d.payment] ? `<span class="dbar-pay ${CRM_PAY[d.payment][0]}">${CRM_PAY[d.payment][1]}</span>` : ""}
     <div class="kc-bot"><span class="crm-src src-${d.source}">${CRM_SOURCE[d.source] || d.source}</span>
       ${d.client.tags.slice(0, 2).map((x) => `<span class="crm-tag" translate="no">${esc(x)}</span>`).join("")}
       <small class="kc-age" title="Shu bosqichda">${open ? (inStage ? `${inStage} kun` : "bugun") : ""}${open && idle >= CRM_STALE ? " · qotib qolgan" : ""}</small>
@@ -398,14 +408,14 @@ async function dealView(id, onChange) {
   const changed = () => onChange?.();
 
   const render = () => {
-    const c = deal.client, open = deal.stage !== "won" && deal.stage !== "lost";
+    const c = deal.client, open = crmOpen(deal);
     lines = lines && editing ? lines : deal.items.map((i) => ({ ...i }));
     const si = CRM_OPEN.findIndex(([k]) => k === deal.stage);
     body.innerHTML = `
       <header class="dr-head">
         <h2><button type="button" class="link dv-client" data-open-client="${c.id}" translate="no">${esc(c.name)}</button></h2>
         <div class="dr-meta"><span class="crm-src src-${deal.source}">${CRM_SOURCE[deal.source] || deal.source}</span>
-          <small>№ ${deal.id} · ${fmtDate(deal.createdAt)}</small>${c.tags.map((t) => `<span class="crm-tag" translate="no">${esc(t)}</span>`).join("")}</div>
+          <small>№ ${deal.id} · ${fmtDate(deal.createdAt)}</small>${CRM_PAY[deal.payment] ? `<span class="dbar-pay ${CRM_PAY[deal.payment][0]}">${CRM_PAY[deal.payment][1]}${deal.payment === "paid" ? ` · ${fmtPrice(deal.paidAmount)}` : ` · ${fmtPrice(deal.refundAmount)}`}</span>` : ""}${c.tags.map((t) => `<span class="crm-tag" translate="no">${esc(t)}</span>`).join("")}</div>
         <div class="dv-total">${fmtPrice(deal.total)}</div>
       </header>
       <div class="dr-acts dv-contact">
@@ -414,7 +424,8 @@ async function dealView(id, onChange) {
       </div>
       <section class="dv-stages">
         <div class="dv-steps">${CRM_OPEN.map(([k, l], i) => `<button type="button" class="st-${k} ${i <= si ? "past" : ""} ${k === deal.stage ? "on" : ""}" data-stage="${k}">${l}</button>`).join("")}</div>
-        <div class="dv-close">${deal.stage === "won" ? '<span class="dv-res won">✓ Sotildi</span> <button type="button" class="btn sm" data-stage="agreed">Qayta ochish</button>'
+        <div class="dv-close">${deal.stage === "won" ? '<span class="dv-res won">✓ Sotildi</span> <button type="button" class="btn sm" data-stage="returned">↩ Vozvrat</button> <button type="button" class="btn sm" data-stage="agreed">Qayta ochish</button>'
+          : deal.stage === "returned" ? `<span class="dv-res lost">↩ Qaytarildi: ${CRM_RETURN[deal.returnReason] || "—"}</span> <button type="button" class="btn sm" data-stage="won">Qayta ochish</button>`
           : deal.stage === "lost" ? `<span class="dv-res lost">✕ Bekor qilindi: ${CRM_LOST[deal.lostReason] || "—"}</span> <button type="button" class="btn sm" data-stage="talking">Qayta ochish</button>`
           : `<button type="button" class="btn sm won" data-stage="won">✓ Sotildi</button><button type="button" class="btn sm lost" data-stage="lost">✕ Bekor qilindi</button>`}</div>
       </section>
@@ -468,7 +479,7 @@ async function dealView(id, onChange) {
     if (st && st.dataset.stage !== deal.stage) {
       return moveStage(deal, st.dataset.stage, (nd) => {
         deal = nd; render(); changed();
-        if (!["won", "lost"].includes(nd.stage) && !nd.tasks.length) { taskForm = true; render(); }   // keep a next step
+        if (crmOpen(nd) && !nd.tasks.length) { taskForm = true; render(); }   // keep a next step
       });
     }
     const td = t.closest("[data-tdo]");
@@ -512,7 +523,7 @@ async function dealView(id, onChange) {
         try {
           deal = await post(`/api/crm/deals/${deal.id}/events`, { kind: composer, text, result: callRes });
           callRes = ""; render(); changed();
-          if (composer === "call" && !deal.tasks.length && deal.stage !== "won" && deal.stage !== "lost") { taskForm = true; render(); }
+          if (composer === "call" && !deal.tasks.length && crmOpen(deal)) { taskForm = true; render(); }
         } catch (err) { toast(err.message); }
       });
     }
@@ -583,7 +594,7 @@ function linesHtml(lines) {
     </div>`).join("") : '<div class="muted">Mahsulot qo\'shilmagan</div>';
 }
 
-const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅" };
+const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅", payment: "💳" };
 function crmFeedHtml(list) {
   if (!list.length) return '<p class="muted">Hali hech narsa yo\'q</p>';
   return `<ol class="feed">${list.map((e) => {
@@ -592,7 +603,8 @@ function crmFeedHtml(list) {
     if (e.kind === "created") what = `<b>Kelishuv ochildi</b>${d.source ? ` · ${CRM_SOURCE[d.source] || d.source}` : ""}${e.text ? ` · <span translate="no">${esc(e.text)}</span>` : ""}`;
     else if (e.kind === "lead") what = `<b>Yana murojaat qildi</b> · <span translate="no">${esc(e.text)}</span>`;
     else if (e.kind === "offer") what = `<b>Chatda taklif yubordi</b> · <span translate="no">${esc(e.text)}</span>${d.price ? ` · ${d.qty} × ${fmtPrice(d.price)}` : ""}`;
-    else if (e.kind === "stage") what = `<b>${CRM_STAGE[d.old] || d.old} → ${CRM_STAGE[d.new] || d.new}</b>${d.reason ? ` · ${CRM_LOST[d.reason] || d.reason}` : ""}`;
+    else if (e.kind === "stage") what = `<b>${CRM_STAGE[d.old] || d.old} → ${CRM_STAGE[d.new] || d.new}</b>${d.reason ? ` · ${(d.new === "returned" ? CRM_RETURN : CRM_LOST)[d.reason] || d.reason}` : ""}`;
+    else if (e.kind === "payment") what = `<b>${d.status === "refunded" ? "Pul qaytarildi" : "To'lov tasdiqlandi"}</b> · ${fmtPrice(d.amount)}`;
     else if (e.kind === "call") what = `<b>Qo'ng'iroq: ${CRM_CALL[d.result] || ""}</b>${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else if (e.kind === "task") what = `<b>Bajarildi: ${CRM_TASK[d.tkind] || ""}</b>${d.task ? ` · <span translate="no">${esc(d.task)}</span>` : ""}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else what = `<p translate="no">${esc(e.text)}</p>`;

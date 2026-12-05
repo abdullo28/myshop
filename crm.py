@@ -21,13 +21,16 @@ import db
 from web import fail, route, s, to_int
 
 STAGES = [("new", "Yangi"), ("talking", "Gaplashilmoqda"), ("agreed", "Kelishildi"),
-          ("shipping", "Yetkazilmoqda"), ("won", "Sotildi"), ("lost", "Bekor qilindi")]
+          ("shipping", "Yetkazilmoqda"), ("won", "Sotildi"), ("lost", "Bekor qilindi"), ("returned", "Qaytarildi")]
 STAGE_KEYS = [k for k, _ in STAGES]
 STAGE_NAME = dict(STAGES)
-CLOSED = ("won", "lost")
+CLOSED = ("won", "lost", "returned")
 SOURCES = {"chat": "Chat", "call": "Qo'ng'iroq", "telegram": "Telegram", "manual": "Qo'lda"}
 LOST_REASONS = {"price": "Qimmat tuyuldi", "no_answer": "Javob bermay qo'ydi", "elsewhere": "Boshqa joydan oldi",
                 "no_stock": "Tovar qolmadi", "changed": "Fikridan qaytdi", "other": "Boshqa sabab"}
+RETURN_REASONS = {"defect": "Nuqsonli / buzilgan", "wrong": "Boshqa mahsulot keldi", "size": "O'lcham yoki rang to'g'ri kelmadi",
+                  "quality": "Sifati yoqmadi", "late": "Kechikib keldi", "changed": "Fikridan qaytdi", "other": "Boshqa sabab"}
+PAYMENTS = {"": "To'lanmagan", "paid": "To'langan", "refunded": "Pul qaytarilgan"}
 TASK_KINDS = {"call": "Qo'ng'iroq qilish", "write": "Yozish", "meet": "Uchrashuv", "deliver": "Yetkazish", "other": "Boshqa"}
 EVENT_KINDS = ("note", "call")   # what the seller writes by hand
 CALL_RESULTS = {"talked": "Gaplashildi", "no_answer": "Ko'tarmadi", "busy": "Band", "callback": "Qayta qo'ng'iroq so'radi"}
@@ -79,7 +82,7 @@ CREATE TABLE IF NOT EXISTS crm_events (
     shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     deal_id INTEGER REFERENCES crm_deals(id) ON DELETE CASCADE,
     client_id INTEGER REFERENCES crm_clients(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,                     -- created | stage | note | call | task | offer | lead
+    kind TEXT NOT NULL,                     -- created | stage | note | call | task | offer | lead | payment
     text TEXT NOT NULL DEFAULT '',
     data TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL
@@ -101,6 +104,11 @@ def init():
         db._add_column(c, "crm_deals", "lost_reason", "TEXT NOT NULL DEFAULT ''")
         db._add_column(c, "crm_deals", "stage_at", "INTEGER")         # when it entered the current stage
         db._add_column(c, "crm_deals", "activity_at", "INTEGER")      # last note / call / task / stage change
+        db._add_column(c, "crm_deals", "payment", "TEXT NOT NULL DEFAULT ''")        # '' | paid | refunded
+        db._add_column(c, "crm_deals", "paid_amount", "INTEGER NOT NULL DEFAULT 0")
+        db._add_column(c, "crm_deals", "paid_at", "INTEGER")
+        db._add_column(c, "crm_deals", "refund_amount", "INTEGER NOT NULL DEFAULT 0")
+        db._add_column(c, "crm_deals", "return_reason", "TEXT NOT NULL DEFAULT ''")
         c.execute("UPDATE crm_deals SET stage_at = updated_at WHERE stage_at IS NULL")
         c.execute("UPDATE crm_deals SET activity_at = updated_at WHERE activity_at IS NULL")
         c.commit()
@@ -133,8 +141,9 @@ def add_task(c, shop_id, deal_id, client_id, kind, text, due_at):
                         VALUES (?,?,?,?,?,?,?)""", (shop_id, deal_id, client_id, kind, text, due_at, api.now())).lastrowid
 
 
-def lead(c, shop_id, user_id, source, item_id=None):
-    """a buyer got in touch -> client card + an open deal (one open deal per client is enough)"""
+def lead(c, shop_id, user_id, source, item_id=None, line=None):
+    """a buyer got in touch -> client card + an open deal (one open deal per client is enough).
+    line: the product as the buyer picked it in the chat (variant, quantity)"""
     t = api.now()
     cl = c.execute("SELECT * FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
     if not cl:
@@ -148,7 +157,7 @@ def lead(c, shop_id, user_id, source, item_id=None):
         c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, cid))
     deal = c.execute(f"SELECT * FROM crm_deals WHERE client_id=? AND stage NOT IN {CLOSED} ORDER BY id DESC LIMIT 1",
                      (cid,)).fetchone()
-    line = item_line(c, shop_id, item_id) if item_id else None
+    line = line or (item_line(c, shop_id, item_id) if item_id else None)
     if deal:
         items = json.loads(deal["items"])
         if line and not any(i.get("itemId") == line["itemId"] for i in items) and len(items) < MAX_ITEMS:
@@ -165,8 +174,7 @@ def lead(c, shop_id, user_id, source, item_id=None):
                     (shop_id, cid, "new", json.dumps(items, ensure_ascii=False), total_of(items), source, t, t, t, t)).lastrowid
     event(c, shop_id, did, cid, "created", line["title"] if line else "", source=source)
     # the first step for the seller: answer within the hour
-    add_task(c, shop_id, did, cid, "write" if source == "chat" else "call",
-             "Yangi murojaatga javob berish", t + 3600)
+    add_task(c, shop_id, did, cid, "write" if source == "chat" else "call", REPLY_TASK, t + 3600)
 
 
 def total_of(items):
@@ -197,9 +205,9 @@ def client_json(c, r, full=False):
     out = {"id": r["id"], "name": r["name"], "phone": r["phone"], "address": r["address"], "note": r["note"],
            "tags": [t for t in r["tags"].split(",") if t], "createdAt": r["created_at"], "updatedAt": r["updated_at"],
            "fromSite": bool(r["user_id"]), "convId": conv_id(c, r["shop_id"], r["user_id"])}
-    st = c.execute("""SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN stage='won' THEN total END), 0) AS won,
+    st = c.execute(f"""SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN stage='won' THEN total END), 0) AS won,
                              SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END) AS won_n,
-                             SUM(CASE WHEN stage NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open
+                             SUM(CASE WHEN stage NOT IN {CLOSED} THEN 1 ELSE 0 END) AS open
                       FROM crm_deals WHERE client_id=?""", (r["id"],)).fetchone()
     out.update(deals=st["n"], wonTotal=st["won"], wonCount=st["won_n"] or 0, openDeals=st["open"] or 0)
     if full:
@@ -218,7 +226,8 @@ def deal_json(c, d, client=None, tasks=None, full=False):
            "deliveryDate": d["delivery_date"], "note": d["note"], "source": d["source"],
            "createdAt": d["created_at"], "updatedAt": d["updated_at"], "closedAt": d["closed_at"],
            "stageAt": d["stage_at"] or d["updated_at"], "activityAt": d["activity_at"] or d["updated_at"],
-           "lostReason": d["lost_reason"],
+           "lostReason": d["lost_reason"], "returnReason": d["return_reason"],
+           "payment": d["payment"], "paidAmount": d["paid_amount"], "paidAt": d["paid_at"], "refundAmount": d["refund_amount"],
            "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks),
            "client": {"id": client["id"], "name": client["name"], "phone": client["phone"], "tags": [t for t in client["tags"].split(",") if t],
                       "convId": conv_id(c, client["shop_id"], client["user_id"])}}
@@ -300,22 +309,36 @@ def clean_due(v):
 
 def set_stage(req, deal, stage, lost_reason=""):
     """move a deal; logs the change. Returns (closed_at, stage_at)"""
+    return stage_times(req.c, req.shop["id"], deal, stage, lost_reason)
+
+
+def stage_times(c, shop_id, deal, stage, reason=""):
     t = api.now()
-    if stage == "lost" and deal["stage"] != "lost":
-        if lost_reason not in LOST_REASONS:
-            fail("Bekor qilish sababini tanlang")
+    if stage == "lost" and deal["stage"] != "lost" and reason not in LOST_REASONS:
+        fail("Bekor qilish sababini tanlang")
+    if stage == "returned" and deal["stage"] != "returned" and reason not in RETURN_REASONS:
+        fail("Qaytarish sababini tanlang")
     closed = deal["closed_at"]
     if stage in CLOSED and deal["stage"] not in CLOSED:
         closed = t
     elif stage not in CLOSED:
         closed = None
     if stage != deal["stage"]:
-        event(req.c, req.shop["id"], deal["id"], deal["client_id"], "stage", "", old=deal["stage"], new=stage,
-              reason=lost_reason if stage == "lost" else "")
+        event(c, shop_id, deal["id"], deal["client_id"], "stage", "", old=deal["stage"], new=stage,
+              reason=reason if stage in ("lost", "returned") else "")
         if stage in CLOSED:   # a closed deal has nothing left to do
-            req.c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL", (t, deal["id"]))
+            c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL", (t, deal["id"]))
         return closed, t
     return closed, deal["stage_at"]
+
+
+def move(c, shop_id, deal, stage, reason=""):
+    """change the stage outside the CRM page (chat commands)"""
+    closed, stage_at = stage_times(c, shop_id, deal, stage, reason)
+    c.execute("""UPDATE crm_deals SET stage=?, closed_at=?, stage_at=?, updated_at=?,
+                 lost_reason=CASE WHEN ?='lost' THEN ? ELSE lost_reason END,
+                 return_reason=CASE WHEN ?='returned' THEN ? ELSE return_reason END WHERE id=?""",
+              (stage, closed, stage_at, api.now(), stage, reason, stage, reason, deal["id"]))
 
 
 # ================================================================ routes: buyer side
@@ -337,7 +360,8 @@ def contact(req):
 # ================================================================ routes: seller — deals
 def meta():
     return {"stages": [{"key": k, "label": l} for k, l in STAGES], "sources": SOURCES, "lostReasons": LOST_REASONS,
-            "taskKinds": TASK_KINDS, "callResults": CALL_RESULTS, "staleDays": STALE_DAYS}
+            "taskKinds": TASK_KINDS, "callResults": CALL_RESULTS, "staleDays": STALE_DAYS,
+            "returnReasons": RETURN_REASONS, "payments": PAYMENTS}
 
 
 @route("GET", r"/api/crm/board", role="seller")
@@ -445,15 +469,15 @@ def update_deal(req, did):
     stage = d.get("stage", deal["stage"])
     if stage not in STAGE_KEYS:
         fail("Noto'g'ri bosqich")
-    reason = d.get("lostReason") or (deal["lost_reason"] if stage == "lost" else "")
+    reason = (d.get("returnReason") or deal["return_reason"]) if stage == "returned" else         (d.get("lostReason") or (deal["lost_reason"] if stage == "lost" else ""))
     closed, stage_at = set_stage(req, deal, stage, reason)
     items = clean_items(req, d["items"]) if "items" in d else json.loads(deal["items"])
     req.c.execute("""UPDATE crm_deals SET stage=?, items=?, total=?, delivery_date=?, note=?, updated_at=?, closed_at=?,
-                     stage_at=?, lost_reason=? WHERE id=?""",
+                     stage_at=?, lost_reason=?, return_reason=? WHERE id=?""",
                   (stage, json.dumps(items, ensure_ascii=False), total_of(items),
                    s(d.get("deliveryDate"), 10) if "deliveryDate" in d else deal["delivery_date"],
                    s(d.get("note"), 2000) if "note" in d else deal["note"], t, closed, stage_at,
-                   reason if stage == "lost" else "", deal["id"]))
+                   reason if stage == "lost" else "", reason if stage == "returned" else deal["return_reason"], deal["id"]))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, deal["client_id"]))
     return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone(), full=True)
 
@@ -617,6 +641,124 @@ def offer(c, shop_id, user_id, o):
               "address=CASE WHEN address='' THEN ? ELSE address END, updated_at=? WHERE id=?",
               (o["phone"], o["address"], t, cl["id"]))
     return deal["id"]
+
+
+# ================================================================ commands from the chat (seller side)
+# the seller runs the deal right in the conversation; every step goes to the buyer as a status line
+CHAT_ACTIONS = {
+    "accept": ("✅", "Buyurtma qabul qilindi"),
+    "paid": ("💳", "To'lov tasdiqlandi"),
+    "shipping": ("🚚", "Buyurtma yo'lga chiqdi"),
+    "delivered": ("📦", "Buyurtma yetkazildi"),
+    "cancel": ("❌", "Buyurtma bekor qilindi"),
+    "returned": ("↩️", "Vozvrat qabul qilindi"),
+    "refunded": ("💸", "Pul qaytarildi"),
+}
+REPLY_TASK = "Yangi murojaatga javob berish"
+BUYER_STAGE = {"new": "Yangi", "talking": "Yangi", "agreed": "Qabul qilindi", "shipping": "Yo'lda",
+               "won": "Yetkazildi", "lost": "Bekor qilindi", "returned": "Qaytarildi"}
+
+
+def chat_deal(c, shop_id, user_id):
+    """the deal a chat is about: the open one, otherwise the latest"""
+    cl = c.execute("SELECT id FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
+    if not cl:
+        return None
+    return c.execute(f"SELECT * FROM crm_deals WHERE client_id=? ORDER BY stage IN {CLOSED}, id DESC LIMIT 1",
+                     (cl["id"],)).fetchone()
+
+
+def chat_actions(d):
+    """what can be done with the deal now, in the order of the usual flow"""
+    if not d:
+        return ["accept"]
+    st, pay = d["stage"], d["payment"]
+    out = []
+    if st in ("new", "talking") or st in CLOSED:
+        out.append("accept")      # on a closed deal: the buyer orders again -> a new deal
+    if pay == "" and st not in ("lost", "returned"):
+        out.append("paid")
+    if st in ("new", "talking", "agreed"):
+        out.append("shipping")
+    if st not in CLOSED:
+        out += ["delivered", "cancel"]
+    if st in ("shipping", "won"):
+        out.append("returned")
+    if pay == "paid":
+        out.append("refunded")
+    return out
+
+
+def chat_primary(d, actions):
+    """the next step of the usual flow: one tap in the chat"""
+    if d and d["stage"] == "returned" and "refunded" in actions:
+        return "refunded"
+    return next((a for a in ("accept", "shipping", "delivered") if a in actions
+                 and not (a == "accept" and d and d["stage"] in CLOSED)), None)
+
+
+def chat_deal_json(c, d, side):
+    if not d:
+        return None
+    if side == "user":   # the buyer sees the state of their order, not the seller's notes
+        return {"id": d["id"], "stage": d["stage"], "stageLabel": BUYER_STAGE.get(d["stage"], ""), "total": d["total"],
+                "payment": d["payment"], "items": [{"title": i["title"], "qty": i["qty"]} for i in json.loads(d["items"])]}
+    out = deal_json(c, d)
+    acts = chat_actions(d)
+    out.update(actions=acts, primary=chat_primary(d, acts))
+    return out
+
+
+def chat_action(c, shop_id, user_id, action, reason="", amount=None):
+    """run a chat command on the client's deal -> (fresh deal row, data for the chat status line)"""
+    if action not in CHAT_ACTIONS:
+        fail("Noto'g'ri amal")
+    d = chat_deal(c, shop_id, user_id)
+    if action not in chat_actions(d):
+        fail("Bu amalni hozir bajarib bo'lmaydi")
+    t = api.now()
+    if action == "accept" and (not d or d["stage"] in CLOSED):
+        lead(c, shop_id, user_id, "chat")          # a new deal for a new order
+        d = chat_deal(c, shop_id, user_id)
+        if not d:
+            fail("Xaridor topilmadi")
+    data = {"dealId": d["id"], "action": action}
+    if action in ("accept", "paid") and d["stage"] in ("new", "talking"):
+        move(c, shop_id, d, "agreed")
+        # the seller answered and took the order: the "reply to the new inquiry" task is done
+        c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL AND text=?", (t, d["id"], REPLY_TASK))
+    if action == "shipping":
+        move(c, shop_id, d, "shipping")
+    elif action == "delivered":
+        move(c, shop_id, d, "won")
+    elif action == "cancel":
+        if reason not in LOST_REASONS:
+            fail("Bekor qilish sababini tanlang")
+        move(c, shop_id, d, "lost", reason)
+    elif action == "returned":
+        if reason not in RETURN_REASONS:
+            fail("Qaytarish sababini tanlang")
+        move(c, shop_id, d, "returned", reason)
+        data.update(reason=reason, reasonLabel=RETURN_REASONS[reason])
+    elif action == "paid":
+        amt = amount if amount else d["total"]
+        if not amt or amt <= 0:
+            fail("To'lov summasini kiriting")
+        c.execute("UPDATE crm_deals SET payment='paid', paid_amount=?, paid_at=?, updated_at=? WHERE id=?", (amt, t, t, d["id"]))
+        event(c, shop_id, d["id"], d["client_id"], "payment", "", status="paid", amount=amt)
+        data["amount"] = amt
+    elif action == "refunded":
+        amt = amount if amount else d["paid_amount"]
+        if not amt or amt <= 0:
+            fail("Qaytarilgan summani kiriting")
+        if d["paid_amount"] and amt > d["paid_amount"]:
+            fail("To'langan summadan ko'p qaytarib bo'lmaydi")
+        c.execute("UPDATE crm_deals SET payment='refunded', refund_amount=?, updated_at=? WHERE id=?", (amt, t, d["id"]))
+        event(c, shop_id, d["id"], d["client_id"], "payment", "", status="refunded", amount=amt)
+        data["amount"] = amt
+    d = c.execute("SELECT * FROM crm_deals WHERE id=?", (d["id"],)).fetchone()
+    data.update(total=d["total"], items=[{"title": i["title"], "qty": i["qty"]} for i in json.loads(d["items"])][:5])
+    return d, data
 
 
 # ================================================================ Telegram reminders

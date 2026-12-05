@@ -254,6 +254,7 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
       ${side === "user" && classifieds() ? `<button type="button" class="btn sm btn-primary ch-deal" id="chDeal" title="Kelishuv taklifini yuborish">🤝 <span>Kelishish</span></button>` : ""}
       ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
     </header>
+    ${classifieds() ? `<div class="ch-dealbar" id="chDealBar" hidden></div>` : ""}
     <div class="chat-msgs" id="msgs"></div>
     ${side === "user" ? `<div class="cc-quick" id="ccQuick" hidden>${QUICK_ASK.map((q) => `<button type="button" data-quick="${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}
     <div class="cc-edit" id="ccEdit" hidden>
@@ -360,7 +361,7 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
       if (m.kind === "receipt" && x.receipts?.[m.id]) m.data.status = x.receipts[m.id];
     });
     draw(stick);
-    if (x.messages.length) onActivity();
+    if (x.messages.length) { onActivity(); loadBar(); }   // a new message may open a deal or change it
   };
   chatTimers.push(setInterval(poll, CHAT_POLL_MS));
 
@@ -373,6 +374,34 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
     if (!b) return;
     quick.hidden = true;
     send({ kind: "text", text: b.dataset.quick }).catch((err) => { toast(err.message); syncQuick(); });
+  });
+  /* the CRM deal of this chat: the seller runs it from here, the buyer sees where the order is */
+  const bar = $("#chDealBar", el);
+  let dealInfo = null;
+  const loadBar = async () => {
+    if (!bar || !bar.isConnected) return;
+    dealInfo = await api(`/api/chats/${cid}/deal`).catch(() => null);
+    paintDealBar(bar, dealInfo, side);
+  };
+  loadBar();
+  const runAction = async (action, body = {}) => {
+    const r = await post(`/api/chats/${cid}/deal`, { action, ...body });
+    if (!msgs.some((x) => x.id === r.message.id)) msgs.push(r.message);
+    draw();
+    onActivity();
+    dealInfo.deal = r.deal;
+    dealInfo.canStart = false;
+    paintDealBar(bar, dealInfo, side);
+    toast(CHAT_ACTION[action][1]);
+  };
+  bar?.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-ca], [data-ca-menu], [data-deal-open]");
+    if (!b || !dealInfo) return;
+    if (b.dataset.dealOpen !== undefined) return dealView(Number(b.dataset.dealOpen), loadBar);
+    if (b.dataset.caMenu !== undefined) return dealActionsMenu(dealInfo, (a) => dealActionForm(a, dealInfo, runAction));
+    const a = b.dataset.ca;
+    if (ACTION_FORM.has(a)) return dealActionForm(a, dealInfo, runAction);   // needs an amount or a reason
+    withBusy(b, () => runAction(a).catch((err) => toast(err.message)));
   });
   $("#chDeal", el)?.addEventListener("click", () => {
     const last = [...msgs].reverse().find((m) => (m.kind === "item" || m.kind === "deal") && m.data.itemId);
@@ -800,6 +829,14 @@ function msgHtml(m, side, peerName = "") {
         ${d.note ? `<div>💬 <span translate="no">${esc(d.note)}</span></div>` : ""}</div>
       ${side === "shop" && d.dealId ? `<a class="btn btn-primary sm" href="/seller/crm?deal=${d.dealId}" data-link>${icon("users", 16)} CRM'da ochish</a>` : ""}
     </div>`;
+  } else if (m.kind === "crm") {
+    const [ic, label] = CHAT_ACTION[d.action] || ["•", ""];
+    body = `<div class="cm-card cm-crmc ca-${esc(d.action)}"><span class="cmc-ic">${ic}</span>
+      <div class="cmc-t"><b>${label}</b>
+        ${d.amount ? `<span class="cmi-p">${fmtPrice(d.amount)}</span>` : ""}
+        ${d.reasonLabel ? `<small>Sabab: ${esc(d.reasonLabel)}</small>` : ""}
+        ${d.items?.length ? `<small translate="no">${d.items.map((i) => esc(i.title) + (i.qty > 1 ? ` × ${i.qty}` : "")).join(", ")}</small>` : ""}
+        <small>Kelishuv #${d.dealId}${d.total && !d.amount ? ` · ${fmtPrice(d.total)}` : ""}</small></div></div>`;
   } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
   else if (m.kind === "receipt") {
     body = `<div class="cm-card cm-receipt">
@@ -878,6 +915,96 @@ async function dealOffer(cid, itemId, done, pre = null) {
     });
   });
 }
+/* ---------- CRM commands in the chat (classifieds mode) */
+const CHAT_ACTION = {
+  accept: ["✅", "Buyurtma qabul qilindi", "Buyurtmani qabul qilish", "Kelishuv «Kelishildi» bosqichiga o'tadi"],
+  paid: ["💳", "To'lov tasdiqlandi", "To'lovni tasdiqlash", "Summa xaridorga chek sifatida boradi"],
+  shipping: ["🚚", "Buyurtma yo'lga chiqdi", "Yo'lga chiqarish", "Bosqich: Yetkazilmoqda"],
+  delivered: ["📦", "Buyurtma yetkazildi", "Yetkazildi", "Kelishuv «Sotildi» bo'ladi"],
+  cancel: ["❌", "Buyurtma bekor qilindi", "Bekor qilish", "Sabab CRM statistikasida ko'rinadi"],
+  returned: ["↩️", "Vozvrat qabul qilindi", "Vozvrat", "Mahsulot qaytarildi — sababi bilan"],
+  refunded: ["💸", "Pul qaytarildi", "Pulni qaytarish", "To'lov qaytarilgani belgilanadi"],
+};
+const ACTION_FORM = new Set(["paid", "cancel", "returned", "refunded"]);
+const PAY_BADGE = { paid: ["paid", "💳 To'langan"], refunded: ["refunded", "💸 Pul qaytarilgan"] };
+const NOTE_HINT = {
+  accept: "Masalan: ertaga 14:00 gacha tayyor bo'ladi", paid: "Masalan: Click orqali qabul qilindi",
+  shipping: "Masalan: kuryer bugun 18:00 gacha yetkazadi", delivered: "Masalan: xaridingiz uchun rahmat!",
+  cancel: "Xaridorga qisqa tushuntirish", returned: "Masalan: pul 3 kun ichida qaytariladi", refunded: "Masalan: kartangizga qaytarildi",
+};
+
+function paintDealBar(bar, info, side) {
+  if (!bar) return;
+  const d = info?.deal;
+  if (!info?.enabled || (side === "user" && (!d || ["new", "talking"].includes(d.stage) && !d.payment))) { bar.hidden = true; return; }
+  bar.hidden = false;
+  if (side === "user") {   // the buyer: just where the order is
+    bar.innerHTML = `<div class="dbar dbar-user"><span class="dbar-st st-${esc(d.stage)}">${esc(d.stageLabel)}</span>
+      <span class="dbar-t">Buyurtma #${d.id}${d.total ? ` · <b>${fmtPrice(d.total)}</b>` : ""}</span>
+      ${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}</div>`;
+    return;
+  }
+  if (!d) {
+    bar.innerHTML = `<div class="dbar"><span class="dbar-t muted">CRM'da kelishuv yo'q</span>
+      <button type="button" class="btn sm btn-primary" data-ca="accept">✅ Buyurtmani qabul qilish</button></div>`;
+    return;
+  }
+  const what = d.items.length ? d.items.map((i) => i.title + (i.qty > 1 ? ` × ${i.qty}` : "")).join(", ") : "Mahsulot tanlanmagan";
+  const p = d.primary;
+  bar.innerHTML = `<div class="dbar">
+    <button type="button" class="dbar-main" data-deal-open="${d.id}" title="Kelishuvni ochish">
+      <span class="dbar-l1"><span class="dbar-st st-${esc(d.stage)}">${esc(info.stages[d.stage] || d.stage)}</span>
+        <b>${fmtPrice(d.total)}</b>${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}</span>
+      <small><span>#${d.id}</span> · <span translate="no">${esc(what)}</span></small></button>
+    ${p ? `<button type="button" class="btn sm btn-primary dbar-next" data-ca="${p}">${CHAT_ACTION[p][0]} <span>${CHAT_ACTION[p][2]}</span></button>` : ""}
+    <button type="button" class="icon-btn dbar-more" data-ca-menu aria-label="Barcha amallar" title="Barcha amallar">⚡</button>
+  </div>`;
+}
+
+function dealActionsMenu(info, pick) {
+  const can = new Set(info.deal ? info.deal.actions : ["accept"]);
+  const m = modal(`<h2>Buyurtma bo'yicha amallar</h2>
+    <p class="sub">Har bir amal CRM'dagi kelishuvni o'zgartiradi va xaridorga chatda xabar bo'lib boradi.</p>
+    <div class="ca-list">${Object.entries(CHAT_ACTION).map(([k, [ic, , verb, hint]]) => `<button type="button" class="ca-row" data-a="${k}" ${can.has(k) ? "" : "disabled"}>
+      <span class="ca-ic">${ic}</span><span><b>${verb}</b><small>${hint}</small></span></button>`).join("")}</div>`);
+  $(".ca-list", m).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b || b.disabled) return;
+    m.close();
+    pick(b.dataset.a);
+  });
+}
+
+function dealActionForm(a, info, run) {
+  const d = info.deal || { total: 0, paidAmount: 0 };
+  const [ic, , verb] = CHAT_ACTION[a];
+  const reasons = a === "cancel" ? info.lostReasons : a === "returned" ? info.returnReasons : null;
+  const amount = a === "paid" ? d.total : a === "refunded" ? d.paidAmount : 0;
+  const m = modal(`<h2>${ic} ${verb}</h2>
+    <form class="form" id="caF" novalidate>
+      ${a === "paid" || a === "refunded" ? `<div class="field"><label for="caAmt">${a === "paid" ? "Qabul qilingan summa" : "Qaytarilgan summa"} *</label>
+        <input id="caAmt" inputmode="numeric" value="${amount ? fmtMoney(amount) : ""}" placeholder="0"></div>` : ""}
+      ${reasons ? `<div class="field"><label>Sabab *</label><div class="rp-list">${Object.entries(reasons).map(([k, l], i) =>
+        `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div></div>` : ""}
+      <div class="field"><label for="caNote">Xaridorga izoh</label>
+        <input id="caNote" maxlength="500" placeholder="${NOTE_HINT[a]}"></div>
+      ${a === "cancel" ? '<p class="muted">Xaridor sababni ko\'rmaydi — faqat izohingizni.</p>' : ""}
+      <div class="form-error"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Yuborish</button></div>
+    </form>`);
+  const f = $("#caF", m);
+  $("[data-x]", m).addEventListener("click", () => m.close());
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy(e.submitter, async () => {
+      try {
+        await run(a, { amount: $("#caAmt", f)?.value.replace(/\s/g, "") || "", reason: $("input[name=r]:checked", f)?.value || "", note: $("#caNote", f).value.trim() });
+        m.close();
+      } catch (err) { formError(f, err.message); }
+    });
+  });
+}
+
 /* buyer: "write to the seller" on a product -> pick what exactly they mean (color, size, quantity) and ask */
 const ITEM_ASK = ["Assalomu alaykum! Bu mahsulot bormi?", "Oxirgi narxi qancha?", "Yetkazib berish bormi?", "Boshqa ranglari bormi?", "O'lchami to'g'ri keladimi?"];
 function askAbout(it, send) {
