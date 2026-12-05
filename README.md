@@ -56,6 +56,16 @@ taqiqlangan so'zlar ro'yxati bo'yicha tekshiriladi.
   xabar boradi, kabinetida «Tekshiruvda» / «Rad etildi: sabab» ko'rinadi. Matn tuzatilsa — yana navbatga tushadi.
 - Videoni tarmoqlarga joylash tasdiqlanguncha kutib turadi. Admin va moderator e'lonlari tekshirilmaydi.
 
+**E'lonlarga shikoyat**: xaridor mahsulot, video yoki do'kon sahifasida «Shikoyat qilish»ni bosadi (qalbaki tovar,
+taqiqlangan tovar, firibgarlik, noto'g'ri narx, haqoratli, boshqa). 3 kishi og'ir sabab bilan shikoyat qilsa, e'lon
+avtomatik moderatsiya navbatiga qaytadi. Admin panel → Shikoyatlar → E'lonlar: rad etish, e'lonni olib tashlash
+(sotuvchi sababni ko'radi) yoki do'konni bloklash. Kuniga bir kishidan 20 tagacha shikoyat.
+
+**Sotuvchini tasdiqlash**: sotuvchi kabinet → «Do'konni tasdiqlash»da faoliyat turi, rasmiy nomi, STIR / JShShIR va
+hujjat rasmini yuboradi. Admin panel → Tasdiqlash arizalari: hujjatni ko'rib tasdiqlash, sabab bilan rad etish yoki
+belgini olish. Tasdiqlangan do'kon nomi yonida ✓ belgi chiqadi, «Hammasi» moderatsiya rejimida ham e'lonlari darhol
+chiqadi. Hujjat rasmlari `private/` papkasida (`PRIVATE_DIR`) — saytda ochiq emas, faqat admin / moderator ko'radi.
+
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
 
@@ -154,6 +164,7 @@ Bot API cheklovi: video 50 MB gacha.
 - `settings.py` — admin panelda kiritiladigan API kalitlari
 - `audit.py` — admin amallari jurnali
 - `moderation.py` — moderatsiya navbati va taqiqlangan so'zlar filtri
+- `trust.py` — e'lonlarga shikoyatlar va sotuvchini tasdiqlash
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)

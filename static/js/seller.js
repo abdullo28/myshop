@@ -106,7 +106,7 @@ page(/^\/open-shop$/, () => {
 }, { auth: true });
 
 /* ================================================================ seller cabinet */
-const SELLER_TITLES = { "": "Bosh sahifa", crm: "Mijozlar (CRM)", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari" };
+const SELLER_TITLES = { "": "Bosh sahifa", crm: "Mijozlar (CRM)", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari", verify: "Do'konni tasdiqlash" };
 const ACTION_LABEL = { confirmed: "Tasdiqlash", shipping: "Yo'lga chiqarish", delivered: "Yetkazildi", cancelled: "Bekor qilish" };
 const SEARCH_IC = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
@@ -126,9 +126,66 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
+
+/* ---------- verification: the seller sends documents, a moderator gives the «verified» mark */
+async function sellerVerify(box) {
+  const v = await api("/api/seller/verification");
+  const d = v.data;
+  const head = v.verified
+    ? `<div class="vf-state ok">${icon("check", 22)}<div><b>Do'koningiz tasdiqlangan</b><small>Nomingiz yonida «Tasdiqlangan sotuvchi» belgisi ko'rinadi${v.at ? " · " + fmtDate(v.at).split(",")[0] : ""}</small></div></div>`
+    : v.status === "pending" ? `<div class="vf-state"><div><b>Arizangiz ko'rib chiqilmoqda</b><small>Odatda 1–2 ish kuni. Natija Telegram'ga keladi.</small></div></div>`
+    : v.status === "rejected" ? `<div class="vf-state bad"><div><b>Ariza rad etildi</b><small>Sabab: ${esc(v.note || "—")}. Ma'lumotlarni to'g'rilab, qayta yuboring.</small></div></div>` : "";
+  const why = `<ul class="vf-why"><li>Nomingiz yonida ✓ belgi — xaridorlar ko'proq ishonadi</li>
+      <li>Moderatsiya «Hammasi» rejimida ham e'lonlaringiz darhol chiqadi (shubhali so'z bo'lmasa)</li>
+      <li>Hujjatlaringiz faqat moderatorlarga ko'rinadi, saytda e'lon qilinmaydi</li></ul>`;
+  if (v.verified || v.status === "pending") {
+    box.innerHTML = `${head}${v.status === "pending" ? `<dl class="vf-data"><dt>Faoliyat turi</dt><dd>${esc(v.kinds[d.kind] || "—")}</dd>
+      <dt>Rasmiy nomi</dt><dd translate="no">${esc(d.legalName)}</dd><dt>STIR / JShShIR</dt><dd translate="no">${esc(d.stir)}</dd>
+      <dt>Hujjatlar</dt><dd>${d.docs}</dd></dl>` : ""}`;
+    return;
+  }
+  const docs = [];
+  box.innerHTML = `${head}<div class="fsec vf-form-wrap">${why}
+    <form class="form" id="vfForm" novalidate>
+      <div class="field"><label>Faoliyat turi *</label><select name="kind">${Object.entries(v.kinds).map(([k, l]) => `<option value="${k}" ${k === d.kind ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="field"><label for="vfName">Rasmiy nomi yoki F.I.Sh. *</label><input id="vfName" name="legalName" maxlength="160" value="${esc(d.legalName)}" placeholder="«Bonu Savdo» MChJ yoki Aliyeva Bonu"></div>
+      <div class="field"><label for="vfStir">STIR (9 xona) yoki JShShIR (14 xona) *</label><input id="vfStir" name="stir" inputmode="numeric" maxlength="20" value="${esc(d.stir)}"></div>
+      <div class="field"><label>Hujjat rasmi * <small class="muted">— guvohnoma yoki my.soliq.uz'dagi ro'yxatdan o'tganlik ma'lumotnomasi, 5 tagacha</small></label>
+        <div class="vf-up"><div id="vfDocs" class="vf-thumbs"></div>
+          <label class="btn sm">${icon("upload", 16)} Rasm yuklash<input type="file" id="vfFile" accept="image/jpeg,image/png,image/webp" hidden multiple></label></div></div>
+      <div class="field"><label>Izoh</label><textarea name="comment" rows="2" maxlength="500" placeholder="Moderator uchun qo'shimcha ma'lumot (ixtiyoriy)"></textarea></div>
+      <div class="form-error"></div>
+      <button class="btn btn-primary big" type="submit">Arizani yuborish</button>
+    </form></div>`;
+  const f = $("#vfForm");
+  const drawDocs = () => { $("#vfDocs").innerHTML = docs.map((x, i) => `<span class="vf-thumb"><img src="${x.preview}" alt=""><button type="button" data-rm="${i}" aria-label="O'chirish">×</button></span>`).join(""); };
+  $("#vfFile").addEventListener("change", async (e) => {
+    for (const file of [...e.target.files].slice(0, 5 - docs.length)) {
+      if (file.size > 5 * 1024 * 1024) { toast(tr("Rasm 5 MB dan oshmasin")); continue; }
+      try {
+        const r = await api("/api/seller/verification/doc", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
+        docs.push({ doc: r.doc, preview: URL.createObjectURL(file) });
+        drawDocs();
+      } catch (err) { toast(err.message); }
+    }
+    e.target.value = "";
+  });
+  $("#vfDocs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rm]");
+    if (b) { docs.splice(Number(b.dataset.rm), 1); drawDocs(); }
+  });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const body = { kind: f.kind.value, legalName: f.legalName.value.trim(), stir: f.stir.value.trim(), comment: f.comment.value.trim(), docs: docs.map((x) => x.doc) };
+    withBusy(e.submitter, async () => {
+      try { await post("/api/seller/verification", body); toast("Ariza yuborildi"); sellerVerify(box); }
+      catch (ex) { formError(f, ex.message); }
+    });
+  });
+}
 
 const videoBtn = () => `<a class="btn btn-primary" href="/add" data-link>${icon("plus", 18)} Video qo'shish</a>`;
 
@@ -147,6 +204,7 @@ async function sellerOverview(box) {
       <a class="stat" href="/seller/videos" data-link><small>Videolar</small><b>${s.videos}</b></a>
       <div class="stat"><small>Video ko'rishlar</small><b>${fmtNum(s.views)}</b></div>
     </div>
+    ${s.shop.verified ? "" : `<div class="notice">${icon("check", 18)} Do'koningizni tasdiqlang — nomingiz yonida ✓ belgi chiqadi va xaridorlar ko'proq ishonadi. <a href="/seller/verify" data-link>Ariza yuborish</a></div>`}
     ${s.lowStock ? `<div class="notice">${icon("box", 18)} ${s.lowStock} ta mahsulot omborda 3 donadan kam qoldi. <a href="/seller/items?tab=low" data-link>Ko'rish</a></div>` : ""}
     <section class="fsec howto">
       <h2>Qanday ishlaydi?</h2>

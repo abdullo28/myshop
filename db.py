@@ -215,6 +215,13 @@ def init():
             _add_column(c, tb, "mod_reason", "TEXT NOT NULL DEFAULT ''")   # why it was rejected (the seller sees it)
             _add_column(c, tb, "mod_at", "INTEGER")
             _add_column(c, tb, "mod_by", "INTEGER")
+        # seller verification (trust.py)
+        _add_column(c, "shops", "verified", "INTEGER NOT NULL DEFAULT 0")
+        _add_column(c, "shops", "verify_status", "TEXT NOT NULL DEFAULT ''")   # '' | pending | approved | rejected
+        _add_column(c, "shops", "verify_data", "TEXT NOT NULL DEFAULT '{}'")  # kind, legal name, STIR, documents
+        _add_column(c, "shops", "verify_note", "TEXT NOT NULL DEFAULT ''")    # why it was rejected / revoked
+        _add_column(c, "shops", "verify_at", "INTEGER")
+        _add_column(c, "shops", "verify_by", "INTEGER")
         c.execute("CREATE INDEX IF NOT EXISTS idx_videos_mod ON videos(moderation, id)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_items_mod ON items(moderation, id)")
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():

@@ -2,7 +2,7 @@
 /* admin panel */
 
 const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
-  videos: "Videolar", moderation: "Moderatsiya", reports: "Shikoyatlar", log: "Amallar jurnali", system: "Tizim sozlamalari" };
+  videos: "Videolar", moderation: "Moderatsiya", reports: "Shikoyatlar", verify: "Sotuvchini tasdiqlash", log: "Amallar jurnali", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   let tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
@@ -13,7 +13,7 @@ page(/^\/admin(?:\/(\w+))?$/, (m) => {
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
   const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos,
-    moderation: adminModeration, reports: adminReports, log: adminLog, system: adminSystem }[tab];
+    moderation: adminModeration, reports: adminReports, verify: adminVerify, log: adminLog, system: adminSystem }[tab];
   adminReload = null;
   paintUnread();
   fn($("#admBody")).catch((err) => { $("#admBody").innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
@@ -121,6 +121,8 @@ async function adminStats(box) {
     ${classifieds() ? "" : `<a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
     <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>`}
     <a class="stat ${s.pending ? "accent" : ""}" href="/admin/moderation" data-link><small>Moderatsiyada</small><b>${s.pending}</b></a>
+    <a class="stat ${s.verifyPending ? "accent" : ""}" href="/admin/verify" data-link><small>Tasdiqlash arizalari</small><b>${s.verifyPending}</b></a>
+    <a class="stat" href="/admin/verify?status=approved" data-link><small>Tasdiqlangan sotuvchilar</small><b>${s.verifiedShops}</b></a>
     <a class="stat ${s.reportsNew ? "accent" : ""}" href="/admin/reports" data-link><small>Yangi shikoyatlar</small><b>${s.reportsNew}</b></a>
     ${classifieds() ? "" : `<div class="stat"><small>Aylanma (yetkazilgan)</small><b>${fmtPrice(s.revenue)}</b></div>`}
     <a class="stat" href="/admin/users?role=admin" data-link><small>Administratorlar</small><b>${s.admins}</b></a>
@@ -141,10 +143,13 @@ const LOG_ACTION = {
   "settings.update": "API kalitlarini o'zgartirdi",
   "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",
   "item.approve": "Mahsulotni tasdiqladi", "item.reject": "Mahsulotni rad etdi",
+  "complaint.dismiss": "E'lon shikoyatini rad etdi", "complaint.hide": "Shikoyat bo'yicha e'lonni olib tashladi",
+  "complaint.block": "Shikoyat bo'yicha do'konni blokladi",
+  "shop.verify": "Do'konni tasdiqladi", "shop.verify_reject": "Tasdiqlash arizasini rad etdi", "shop.unverify": "Tasdiqlangan belgisini oldi",
   "moderation.mode": "Moderatsiya rejimini o'zgartirdi", "moderation.words": "Taqiqlangan so'zlarni o'zgartirdi", "order.status": "Buyurtma statusini o'zgartirdi",
 };
 const LOG_GROUPS = [["", "Barcha amallar"], ["user.*", "Foydalanuvchilar"], ["shop.*", "Do'konlar"], ["video.*", "Videolar"], ["item.*", "Mahsulotlar"], ["moderation.*", "Moderatsiya filtri"],
-  ["report.*", "Shikoyatlar"], ["settings.*", "Sozlamalar"], ["order.*", "Buyurtmalar"]];
+  ["report.*", "Shikoyatlar (chat)"], ["complaint.*", "Shikoyatlar (e'lonlar)"], ["settings.*", "Sozlamalar"], ["order.*", "Buyurtmalar"]];
 const VIDEO_FIELD = { title: "Sarlavha", description: "Tavsif", author: "Muallif", category: "Kategoriya", hidden: "Yashirin" };
 const cut = (v, n = 60) => { v = String(v ?? ""); return v.length > n ? v.slice(0, n) + "…" : v; };
 
@@ -152,6 +157,7 @@ function logTarget(e) {
   const t = e.target, name = esc(t.name || (t.id ? "#" + t.id : ""));
   if (t.type === "user" && t.id) return `<button type="button" class="ucard-link" data-card="${t.id}" translate="no">${name}</button>`;
   if (t.type === "video" && t.id && e.action !== "video.delete") return `<a href="/v/${t.id}" data-link translate="no">${name}</a>`;
+  if (t.type === "item" && t.id) return `<a href="/p/${t.id}" data-link translate="no">${name}</a>`;
   if (t.type === "report") return `<a href="/admin/reports?status=all" data-link translate="no">${name || "—"}</a>`;
   return `<span translate="no">${name}</span>`;
 }
@@ -161,6 +167,8 @@ function logDetails(e) {
   if (d.old !== undefined && e.action === "order.status") out.push(`${state.config.statuses[d.old] || d.old} → ${state.config.statuses[d.new] || d.new}`);
   if (d.reason) out.push(`<span class="lg-reason">${esc(cut(d.reason, 120))}</span>`);
   if (d.category) out.push(esc(d.category));
+  if (d.note) out.push(`<span class="lg-reason">${esc(cut(d.note, 120))}</span>`);
+  if (d.count > 1) out.push(`${d.count} ta shikoyat`);
   if (d.changes) out.push(...Object.entries(d.changes).map(([k, [a, b]]) => k === "hidden"
     ? (b ? tr("yashirildi") : tr("ko'rsatildi"))
     : `${tr(VIDEO_FIELD[k] || k)}: <s>${esc(cut(a, 40))}</s> → ${esc(cut(b, 40))}`));
@@ -792,14 +800,143 @@ async function modSettings() {
   });
 }
 
+/* ================================================================ complaints about listings (items, videos, shops) */
+const COMPLAINT_ACTION = { dismiss: "Rad etildi", hide: "E'lon olib tashlandi", block: "Do'kon bloklandi" };
+const kindChips = (kind, counts) => `<div class="chips">
+    <a class="chip ${kind === "listing" ? "active" : ""}" href="/admin/reports?kind=listing" data-link>E'lonlar${counts?.listing ? ` <b class="cnt">${counts.listing}</b>` : ""}</a>
+    <a class="chip ${kind === "chat" ? "active" : ""}" href="/admin/reports?kind=chat" data-link>Chat xabarlari${counts?.chat ? ` <b class="cnt">${counts.chat}</b>` : ""}</a></div>`;
+
+async function adminComplaints(box) {
+  const st = new URLSearchParams(location.search).get("status") === "done" ? "done" : "new";
+  const load = async () => {
+    const r = await api("/api/admin/complaints?status=" + st);
+    box.innerHTML = `${kindChips("listing", r.counts)}
+      <div class="chips">${[["new", "Yangi"], ["done", "Ko'rib chiqilgan"]].map(([k, l]) =>
+        `<a class="chip ${k === st ? "active" : ""}" href="/admin/reports?kind=listing&status=${k}" data-link>${l}</a>`).join("")}</div>
+      ${r.items.length ? `<div class="rp-cards">${r.items.map(complaintCard).join("")}</div>`
+        : `<div class="empty"><div class="big">🛡</div><p>${st === "new" ? "Yangi shikoyatlar yo'q" : "Shikoyatlar yo'q"}</p></div>`}`;
+    refreshUnread();
+  };
+  await load();
+  box.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-cp]");
+    if (!b) return;
+    const card = b.closest("[data-ct]"), a = b.dataset.cp;
+    let note = "";
+    if (a === "hide") {
+      note = prompt(tr("Sotuvchiga ko'rsatiladigan sabab (bo'sh qolsa — shikoyat sababi):"), "");
+      if (note === null) return;
+    }
+    if (a === "block" && !confirm(tr("Do'kon bloklanadi — uning barcha e'lonlari yopiladi. Davom etilsinmi?"))) return;
+    await withBusy(b, async () => {
+      try { await post(`/api/admin/complaints/${card.dataset.ct}/${card.dataset.cid}`, { action: a, note: note.trim() }); toast(COMPLAINT_ACTION[a]); await load(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+}
+
+function complaintCard(g) {
+  const t = g.target, sh = t.shop;
+  const v = t.video;
+  const img = t.type === "video" ? (v && (thumb(v) ? `<img src="${esc(thumb(v))}" alt="">` : v.source === "myshop" ? framePoster(v, "") : ""))
+    : t.images?.[0] ? `<img src="${esc(t.images[0])}" alt="">` : "";
+  const status = !t.exists ? '<span class="rp-badge danger">o\'chirilgan</span>'
+    : t.moderation === "pending" ? '<span class="rp-badge">Tekshiruvda</span>'
+    : t.moderation === "rejected" ? '<span class="rp-badge danger">Rad etilgan</span>'
+    : sh?.status === "blocked" ? '<span class="rp-badge danger">Do\'kon bloklangan</span>' : "";
+  return `<div class="rp-card cp-card" data-ct="${g.type}" data-cid="${g.id}">
+    <div class="rp-top"><span class="rp-badge rp-reason">${REPORT_WHAT[g.type]}</span>
+      <b>${g.count} ta shikoyat</b><small class="muted">${fmtDate(g.last)}</small> ${status}
+      ${g.action ? `<span class="rp-badge ${g.action === "dismiss" ? "" : "ok"}">${COMPLAINT_ACTION[g.action]}</span>` : ""}</div>
+    <div class="cp-target">${img ? `<a class="cp-img" href="${esc(t.url || "#")}" data-link>${img}</a>` : ""}
+      <div><a href="${esc(t.url || "#")}" data-link translate="no"><b>${esc(t.title || g.snapshot.title || "—")}</b></a>
+        ${t.price ? `<div>${fmtPrice(t.price)}</div>` : ""}
+        ${sh ? `<div class="mod-who"><a href="/s/${esc(sh.slug)}" data-link translate="no">${esc(sh.name)}</a> ${vmark(sh, "sm")}
+          <button class="link" data-card="${sh.ownerId}">kartochka</button></div>` : ""}
+        ${t.text || g.snapshot.text ? `<p class="mod-text" translate="no">${esc(cut(t.text || g.snapshot.text, 300))}</p>` : ""}</div></div>
+    <div class="cp-reports">${g.reports.map((r) => `<div><span class="rp-badge ${["fake", "prohibited", "fraud"].includes(r.reason) ? "danger" : ""}">${esc(r.reasonLabel)}</span>
+      <button class="link" data-card="${r.reporterId}" translate="no">${esc(r.reporter)}</button> <small class="muted">${timeAgo(r.createdAt)}</small>
+      ${r.comment ? `<div class="rp-comment" translate="no">«${esc(r.comment)}»</div>` : ""}</div>`).join("")}</div>
+    ${g.note ? `<div class="mod-reason">Izoh: ${esc(g.note)}${g.resolver ? ` · <span translate="no">${esc(g.resolver)}</span>` : ""}</div>` : ""}
+    ${st_open(g) ? `<div class="rp-acts">
+      <button class="btn sm" data-cp="dismiss">Rad etish</button>
+      ${g.type !== "shop" && t.exists ? `<button class="btn sm" data-cp="hide">E'lonni olib tashlash</button>` : ""}
+      ${sh && sh.status !== "blocked" ? `<button class="btn sm danger" data-cp="block">Do'konni bloklash</button>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+const st_open = (g) => !g.action;
+
+/* ================================================================ seller verification */
+const VERIFY_STATUS = { pending: "Arizalar", approved: "Tasdiqlangan", rejected: "Rad etilgan" };
+async function adminVerify(box) {
+  const st = VERIFY_STATUS[new URLSearchParams(location.search).get("status")] ? new URLSearchParams(location.search).get("status") : "pending";
+  const load = async () => {
+    const r = await api("/api/admin/verifications?status=" + st);
+    box.innerHTML = `<div class="chips">${Object.entries(VERIFY_STATUS).map(([k, l]) =>
+        `<a class="chip ${k === st ? "active" : ""}" href="/admin/verify?status=${k}" data-link>${l}${r.counts[k] ? ` (${r.counts[k]})` : ""}</a>`).join("")}</div>
+      ${r.items.length ? `<div class="rp-cards">${r.items.map(verifyCard).join("")}</div>`
+        : `<div class="empty"><div class="big">🪪</div><p>${st === "pending" ? "Yangi arizalar yo'q" : "Bu yerda hech narsa yo'q"}</p></div>`}`;
+    // document photos are not public: fetched one by one for staff
+    $$("img[data-doc]", box).forEach(async (im) => {
+      try { im.src = (await api("/api/admin/verifications/doc/" + im.dataset.doc)).url; } catch { im.alt = "—"; }
+    });
+    refreshUnread();
+  };
+  await load();
+  box.addEventListener("click", async (e) => {
+    const im = e.target.closest("img[data-doc]");
+    if (im?.src) return modal(`<img class="doc-big" src="${im.src}" alt="">`, { wide: true });
+    const b = e.target.closest("[data-vf]");
+    if (!b) return;
+    const a = b.dataset.vf;
+    let note = "";
+    if (a !== "approve") {
+      note = prompt(tr(a === "reject" ? "Rad etish sababi (sotuvchiga ko'rsatiladi):" : "Belgini olish sababi:"), "");
+      if (note === null) return;
+      if (!note.trim()) return toast(tr("Sababni yozing"));
+    }
+    await withBusy(b, async () => {
+      try { await post(`/api/admin/verifications/${b.closest("[data-sid]").dataset.sid}`, { action: a, note: note.trim(), force: a === "approve" }); toast("Saqlandi"); await load(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+}
+
+function verifyCard(r) {
+  const d = r.data, sh = r.shop;
+  return `<div class="rp-card vf-card" data-sid="${sh.id}">
+    <div class="rp-top">${avatarHtml(sh.name, sh.logo, "avatar sm")}<a href="/s/${esc(sh.slug)}" data-link translate="no"><b>${esc(sh.name)}</b></a> ${vmark({ verified: r.verified }, "sm")}
+      <small class="muted">${d.sentAt ? "Ariza: " + fmtDate(d.sentAt) : ""}</small>
+      ${sh.status === "blocked" ? '<span class="rp-badge danger">bloklangan</span>' : ""}</div>
+    <dl class="vf-data">
+      <dt>Faoliyat turi</dt><dd>${esc(r.kinds[d.kind] || "—")}</dd>
+      <dt>Rasmiy nomi</dt><dd translate="no">${esc(d.legalName || "—")}</dd>
+      <dt>STIR / JShShIR</dt><dd translate="no">${esc(d.stir || "—")}</dd>
+      <dt>Egasi</dt><dd><button class="link" data-card="${r.owner.id}" translate="no">${esc(r.owner.name || "—")}</button>
+        <small class="muted" translate="no">${esc([r.owner.phone, r.owner.email].filter(Boolean).join(" · "))}</small></dd>
+      <dt>Do'kon</dt><dd>${fmtDate(sh.createdAt).split(",")[0]} · ${r.stats.items} mahsulot · ${r.stats.videos} video${r.stats.reports ? ` · <b class="danger-t">${r.stats.reports} shikoyat</b>` : ""}</dd>
+      ${d.comment ? `<dt>Izoh</dt><dd translate="no">${esc(d.comment)}</dd>` : ""}
+      ${r.note ? `<dt>Sabab</dt><dd class="danger-t">${esc(r.note)}</dd>` : ""}
+    </dl>
+    ${Array.isArray(d.docs) && d.docs.length ? `<div class="vf-docs">${d.docs.map((x) => `<img data-doc="${esc(x)}" alt="Hujjat">`).join("")}</div>` : ""}
+    <div class="rp-acts">
+      ${r.verified ? `<button class="btn sm danger" data-vf="revoke">Belgini olish</button>`
+        : `<button class="btn sm btn-primary" data-vf="approve">${icon("check", 16)} Tasdiqlash</button>
+           ${r.status === "pending" ? `<button class="btn sm danger" data-vf="reject">Rad etish</button>` : ""}`}
+    </div>
+  </div>`;
+}
+
 /* complaints about chat messages */
 const REPORT_ACTION = { dismiss: "Rad etildi", delete: "Xabar o'chirildi", block: "Yuboruvchi bloklandi" };
 async function adminReports(box) {
+  if (new URLSearchParams(location.search).get("kind") !== "chat") return adminComplaints(box);
   const st = new URLSearchParams(location.search).get("status") || "new";
   const load = async () => {
     const list = await api("/api/admin/reports?status=" + st);
-    box.innerHTML = `<div class="chips">${[["new", "Yangi"], ["done", "Ko'rib chiqilgan"], ["all", "Hammasi"]].map(([k, l]) =>
-        `<a class="chip ${k === st ? "active" : ""}" href="/admin/reports?status=${k}" data-link>${l}</a>`).join("")}</div>
+    box.innerHTML = `${kindChips("chat")}<div class="chips">${[["new", "Yangi"], ["done", "Ko'rib chiqilgan"], ["all", "Hammasi"]].map(([k, l]) =>
+        `<a class="chip ${k === st ? "active" : ""}" href="/admin/reports?kind=chat&status=${k}" data-link>${l}</a>`).join("")}</div>
       ${list.length ? `<div class="rp-cards">${list.map(reportCard).join("")}</div>`
         : `<div class="empty"><div class="big">🛡</div><p>${st === "new" ? "Yangi shikoyatlar yo'q" : "Shikoyatlar yo'q"}</p></div>`}`;
   };

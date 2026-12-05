@@ -113,6 +113,8 @@ def decide(req, texts, strict=True):
             fail(f"Matnda ruxsat etilmagan so'z bor: «{found['block'][0]}». Uni olib tashlang")
         return "rejected", "block: " + ", ".join(found["block"])
     m = mode(req.c)
+    if m == "all" and req.c.execute("SELECT 1 FROM shops WHERE owner_id=? AND verified=1", (req.user["id"],)).fetchone():
+        m = "flagged"
     flags = ", ".join(found["review"])
     if m == "all" or (m == "flagged" and found["review"]):
         return "pending", flags

@@ -246,6 +246,9 @@ def unread(req):
         out["reports"] = req.c.execute("SELECT COUNT(*) FROM reports WHERE status='new'").fetchone()[0]
         out["moderation"] = req.c.execute("""SELECT (SELECT COUNT(*) FROM videos WHERE moderation='pending')
                                              + (SELECT COUNT(*) FROM items WHERE moderation='pending')""").fetchone()[0]
+        import trust
+        out["reports"] += trust.open_count(req.c)
+        out["verify"] = trust.pending_verifications(req.c)
     return out
 
 

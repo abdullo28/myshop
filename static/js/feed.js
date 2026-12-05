@@ -238,14 +238,14 @@ function showInfo(v) {
   const sh = v.shop;
   const head = sh
     ? `<a href="/s/${esc(sh.slug)}" data-link class="who-link">${avatarHtml(sh.name, sh.logo)}
-        <div class="who"><div class="name"><span>${esc(sh.name)}</span>${I.check}</div>
+        <div class="who"><div class="name"><span>${esc(sh.name)}</span>${vmark(sh, "sm")}</div>
         <div class="handle">@${esc(sh.slug)} · <span data-subs="${sh.id}">${fmtNum(sh.subscribers)}</span> obunachi</div></div></a>
        ${sh.subscribed !== undefined ? subscribeBtn(sh) : ""}`
     : `<div class="who-link">${avatarHtml(v.author || "?")}
         <div class="who"><div class="name"><span>${esc(v.author || "Mehmon")}</span></div>
         <div class="handle">${esc(v.category)}</div></div></div>`;
   info.innerHTML = `
-    <div class="author">${head}<button class="sheet-close" data-act="close-sheet" aria-label="Yopish">${I.close}</button></div>
+    <div class="author">${head}${state.me && v.userId === state.me.id ? "" : reportBtn("video", v.id, v.title, "icon-btn sm report-ic")}<button class="sheet-close" data-act="close-sheet" aria-label="Yopish">${I.close}</button></div>
     <div class="box">
       <div class="tabs">
         <button data-tab="products" class="active">Mahsulotlar (${v.products.length})</button>
@@ -383,7 +383,7 @@ async function quickView(itemId) {
         <h3 class="qv-title">${esc(itemTitle(it))}</h3>
         <small class="stock" data-stock></small>
         ${vOptsHtml(it)}
-        <a class="qv-shop" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo)}<div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)}</small></div></a>
+        <a class="qv-shop" href="/s/${esc(sh.slug)}" data-link>${avatarHtml(sh.name, sh.logo)}<div><b>${esc(sh.name)} ${vmark(sh, "sm")}</b><small>@${esc(sh.slug)}</small></div></a>
         ${desc ? `<div class="qv-desc"><h4>Tavsif</h4><p>${esc(desc)}</p></div>` : ""}
         <a class="qv-more" href="/p/${it.id}" data-link>Mahsulot sahifasini ochish ›</a>
       </div>

@@ -21,7 +21,7 @@ function paintUnread() {
   const u = state.unread || { user: 0, shop: 0 };
   $$("[data-badge]").forEach((b) => {
     const n = { chats: u.shop, mychats: u.user, allchats: u.user + u.shop, orders: state.sellerNew, reports: u.reports,
-      moderation: u.moderation, staff: (u.reports || 0) + (u.moderation || 0) }[b.dataset.badge];
+      moderation: u.moderation, verify: u.verify, staff: (u.reports || 0) + (u.moderation || 0) + (u.verify || 0) }[b.dataset.badge];
     if (n === undefined) return;
     b.textContent = n > 99 ? "99+" : n || "";
     b.hidden = !n;

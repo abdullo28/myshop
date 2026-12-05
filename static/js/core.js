@@ -361,6 +361,53 @@ function navigate(path, replace = false) {
   history[replace ? "replaceState" : "pushState"]({}, "", path);
   route();
 }
+/* ---------- trust: «verified seller» mark and complaints about a listing (item / video / shop) */
+const vmark = (sh, size = "") => sh?.verified ? `<span class="verified ${size}" title="${tr("Tasdiqlangan sotuvchi")}" aria-label="${tr("Tasdiqlangan sotuvchi")}">${I.check}</span>` : "";
+const FLAG_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
+const LISTING_REASONS = [
+  ["fake", "Qalbaki yoki soxta tovar", "Brend nusxasi, rasmdagidan boshqa tovar"],
+  ["prohibited", "Taqiqlangan tovar", "Dori, qurol, kontrabanda va h.k."],
+  ["fraud", "Firibgarlik", "Oldindan pul so'rash, tovar yubormaslik"],
+  ["wrong", "Narx yoki tavsif noto'g'ri", "Narx aldamchi, tavsif tovarga mos emas"],
+  ["offensive", "Haqoratli yoki nomaqbul", "Odobsiz rasm yoki matn"],
+  ["other", "Boshqa sabab", "Sababni izohda yozing"],
+];
+const REPORT_WHAT = { item: "Mahsulot", video: "Video", shop: "Do'kon" };
+const reportBtn = (type, id, title, cls = "btn sm ghost") =>
+  `<button type="button" class="${cls} report-btn" data-report="${type}" data-rid="${id}" data-rtitle="${esc(title || "")}">${FLAG_SVG} <span>Shikoyat qilish</span></button>`;
+function reportListing(type, id, title) {
+  if (!state.me) return loginRedirect();
+  const d = modal(`<h2>Shikoyat qilish</h2>
+    <p class="muted rp-sub">${REPORT_WHAT[type]}: <b translate="no">${esc(title)}</b></p>
+    <form class="form" id="lrf">
+      <div class="rp-list">${LISTING_REASONS.map(([k, l, h], i) => `<label class="rp-opt">
+        <input type="radio" name="reason" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b><small>${h}</small></span></label>`).join("")}</div>
+      <div class="field"><label>Izoh</label><textarea name="comment" rows="3" maxlength="500" placeholder="Nima bo'ldi? (ixtiyoriy)"></textarea></div>
+      <div class="form-error"></div>
+      <p class="muted rp-note">Shikoyat moderatorga yuboriladi. Sotuvchi kim yuborganini bilmaydi.</p>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn danger">Yuborish</button></div>
+    </form>`);
+  const f = $("#lrf", d);
+  $("[data-x]", d).addEventListener("click", () => d.close());
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy(e.submitter, async () => {
+      try {
+        await post("/api/report", { type, id, reason: f.reason.value, comment: f.comment.value.trim() });
+        d.close();
+        toast("Shikoyatingiz yuborildi. Rahmat!");
+      } catch (err) { formError(f, err.message); }
+    });
+  });
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-report]");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  reportListing(b.dataset.report, Number(b.dataset.rid), b.dataset.rtitle);
+}, true);
+
 function loginRedirect() {
   navigate("/login?next=" + encodeURIComponent(location.pathname + location.search));
 }
@@ -425,6 +472,7 @@ const SELLER_NAV = [
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
+  { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
 const sellerNav = () => SELLER_NAV.filter((n) => !n.when || n.when());
@@ -438,6 +486,7 @@ const ADMIN_NAV = [
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
   { path: "/admin/moderation", label: "Moderatsiya", icon: "check", badge: "moderation" },
   { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
+  { path: "/admin/verify", label: "Tasdiqlash arizalari", icon: "store", badge: "verify" },
   { path: "/admin/log", label: "Jurnal", icon: "clock", when: isAdmin },
   { path: "/admin/system", label: "Tizim", icon: "gear", when: isAdmin },
 ];

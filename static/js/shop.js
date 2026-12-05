@@ -146,7 +146,8 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
     <section class="shop-hero">
       ${avatarHtml(sh.name, sh.logo, "avatar xl")}
       <div class="shop-main">
-        <h1>${esc(sh.name)} <span class="verified">${I.check}</span></h1>
+        <h1>${esc(sh.name)} ${vmark(sh)}</h1>
+        ${sh.verified ? '<div class="vbadge">Tasdiqlangan sotuvchi — hujjatlari moderator tomonidan tekshirilgan</div>' : ""}
         <div class="handle">@${esc(sh.slug)} · <b data-subs="${sh.id}">${fmtNum(sh.subscribers)}</b> obunachi · ${d.items.length} mahsulot</div>
         ${sh.description ? `<p class="shop-desc">${esc(sh.description)}</p>` : ""}
         <div class="contacts">
@@ -161,6 +162,7 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
           : `<button class="btn btn-primary follow-big ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>
              <button class="btn" data-chat-shop="${sh.id}">${icon("chat", 18)} Yozish</button>`}
         <button class="btn" id="shareShop">${icon("share", 18)}</button>
+        ${sh.isOwner ? "" : reportBtn("shop", sh.id, sh.name, "btn icon-only")}
       </div>
     </section>
     <div class="ptabs" id="shopTabs">
@@ -220,12 +222,13 @@ page(/^\/p\/(\d+)$/, async (m) => {
         ${classifieds() ? "" : `<div class="deliv">${icon("clock", 18)} Yetkazib berish sana va vaqtini buyurtmada tanlaysiz · To'lov qabul qilganda</div>`}
         <a class="seller-card" href="/s/${esc(sh.slug)}" data-link>
           ${avatarHtml(sh.name, sh.logo)}
-          <div><b>${esc(sh.name)}</b><small>@${esc(sh.slug)} · ${fmtNum(sh.subscribers)} obunachi</small></div>
+          <div><b>${esc(sh.name)} ${vmark(sh, "sm")}</b><small>@${esc(sh.slug)} · ${fmtNum(sh.subscribers)} obunachi</small></div>
           ${sh.isOwner ? "" : `<button class="follow ${sh.subscribed ? "on" : ""}" data-act="subscribe" data-shop="${sh.id}">${sh.subscribed ? "Obunadasiz" : "Obuna bo'lish"}</button>`}
         </a>
         ${sh.isOwner || classifieds() ? "" : `<button class="btn chat-ask" data-chat-shop="${sh.id}" data-chat-item="${it.id}">${icon("chat", 18)} Sotuvchiga savol berish</button>`}
         ${classifieds() && !sh.isOwner ? SAFETY_NOTE : ""}
         ${desc ? `<h3>Tavsif</h3><p class="item-desc">${esc(desc)}</p>` : ""}
+        ${sh.isOwner ? "" : `<div class="report-row">${reportBtn("item", it.id, itemTitle(it))}</div>`}
       </div>
     </div>
     ${it.videos.length ? `<h2 class="sec-title">Ushbu mahsulot videolarda</h2><div class="grid">${it.videos.map(cardHtml).join("")}</div>` : ""}

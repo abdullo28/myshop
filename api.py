@@ -141,6 +141,7 @@ def shop_json(c, row, viewer=None):
         "instagram": row["instagram"], "address": row["address"], "status": row["status"],
         "createdAt": row["created_at"], "subscribers": subs, "subscribed": subscribed,
         "isOwner": bool(viewer and viewer["id"] == row["owner_id"]),
+        "verified": bool(row["verified"]),
     }
 
 
@@ -160,7 +161,8 @@ def item_json(row, shop=None, c=None):
         out["variants"] = [variant_json(v) for v in c.execute(
             "SELECT * FROM item_variants WHERE item_id=? ORDER BY id", (row["id"],))]
     if shop is not None:
-        out["shop"] = {"id": shop["id"], "slug": shop["slug"], "name": shop["name"], "logo": shop["logo"]}
+        out["shop"] = {"id": shop["id"], "slug": shop["slug"], "name": shop["name"], "logo": shop["logo"],
+                       "verified": bool(shop["verified"]) if "verified" in shop.keys() else False}
     return out
 
 
@@ -206,7 +208,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
         where.append("v.moderation = 'approved'")
     w = ("WHERE " + " AND ".join(where)) if where else ""
     rows = c.execute(
-        f"""SELECT v.*, s.slug AS s_slug, s.name AS s_name, s.logo AS s_logo,
+        f"""SELECT v.*, s.slug AS s_slug, s.name AS s_name, s.logo AS s_logo, s.verified AS s_verified,
                    (SELECT COUNT(*) FROM comments m WHERE m.video_id = v.id) AS comment_count,
                    (SELECT COUNT(*) FROM subscriptions x WHERE x.shop_id = v.shop_id) AS s_subs
             FROM videos v LEFT JOIN shops s ON s.id = v.shop_id {w}
@@ -246,7 +248,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
             "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
             "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"], "hidden": bool(r["hidden"]),
             "moderation": r["moderation"], "modReason": r["mod_reason"],
-            "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"],
+            "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"], "verified": bool(r["s_verified"]),
                      "subscribers": r["s_subs"], "subscribed": r["shop_id"] in subscribed} if r["shop_id"] else None,
             "products": prods.get(r["id"], []),
         })
@@ -703,7 +705,8 @@ def get_shop(req, slug):
     return {
         "shop": shop_json(req.c, row, req.user),
         "items": [item_json(i) for i in items],
-        "videos": fetch_videos(req.c, ["v.shop_id = ?"], (row["id"],), viewer=req.user, public=False),
+        "videos": fetch_videos(req.c, ["v.shop_id = ?"], (row["id"],), viewer=req.user,
+                               public=not (req.user and (row["owner_id"] == req.user["id"] or req.user["role"] in ("admin", "moderator")))),
     }
 
 
@@ -1259,7 +1262,10 @@ def admin_stats(req):
         "ordersNew": one("SELECT COUNT(*) FROM orders WHERE status='new'"),
         "revenue": one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE status='delivered'"),
         "newUsers7d": one("SELECT COUNT(*) FROM users WHERE created_at > ?", now() - 7 * 86400),
-        "reportsNew": one("SELECT COUNT(*) FROM reports WHERE status='new'"),
+        "reportsNew": one("SELECT COUNT(*) FROM reports WHERE status='new'")
+                      + one("SELECT COUNT(*) FROM (SELECT 1 FROM listing_reports WHERE status='new' GROUP BY target_type, target_id)"),
+        "verifyPending": one("SELECT COUNT(*) FROM shops WHERE verify_status='pending'"),
+        "verifiedShops": one("SELECT COUNT(*) FROM shops WHERE verified=1"),
     }
 
 
