@@ -35,7 +35,8 @@ const thumb = (v) => v.source === "youtube" ? `https://i.ytimg.com/vi/${encodeUR
 function embedUrl(v) {
   const id = encodeURIComponent(v.videoId);
   if (v.source === "youtube") {
-    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=${state.muted ? 1 : 0}&loop=1&playlist=${id}` +
+    // always start muted so autoplay is never blocked, then turn the sound on via the player API (applySound)
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&loop=1&playlist=${id}` +
       `&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
   }
   return `https://www.instagram.com/reel/${id}/embed/`;
@@ -97,7 +98,7 @@ function slideHtml(v) {
       </div>
     </div>
     <div class="rail">
-      <button class="rbtn" data-act="sound" ${v.source !== "youtube" ? "disabled title=\"Instagram videosida ovoz video ichida boshqariladi\"" : ""} aria-label="Ovoz">${state.muted ? I.soundOff : I.soundOn}</button>
+      <button class="rbtn" data-act="sound" ${v.source !== "youtube" ? "disabled title=\"Instagram videosida ovoz video ichida boshqariladi\"" : ""} aria-label="Ovoz">${soundOn() ? I.soundOn : I.soundOff}</button>
       <div class="spacer"></div>
       <button class="rbtn ${liked ? "on-like" : ""}" data-act="like" aria-label="Yoqdi">${I.heart}</button>
       <div class="rcount" data-c="likes">${fmtNum(v.likes)}</div>
@@ -116,6 +117,27 @@ function slideHtml(v) {
   </section>`;
 }
 
+/* ---------- sound: on by default. Browsers only allow sound after the visitor has interacted with the page,
+   so until the first click / tap / key press the video plays muted, then the sound comes on by itself. */
+let gestured = navigator.userActivation?.hasBeenActive ?? false;
+const soundOn = () => !state.muted && gestured;
+function applySound(f) {
+  const cmd = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+  if (soundOn()) { cmd("unMute"); cmd("setVolume", [100]); } else cmd("mute");
+}
+function applySoundAll() {
+  $$('[data-act="sound"]:not([disabled])').forEach((b) => { b.innerHTML = soundOn() ? I.soundOn : I.soundOff; });
+  $$(".vbox iframe").forEach(applySound);
+}
+for (const ev of ["pointerdown", "pointerup", "touchend", "keydown", "click"]) {
+  document.addEventListener(ev, (e) => {
+    if (gestured || e.target.closest?.('[data-act="sound"]')) return; // the sound button handles itself
+    if (navigator.userActivation && !navigator.userActivation.isActive) return; // e.g. a swipe: not a real tap yet
+    gestured = true;
+    if (!state.muted) applySoundAll();
+  }, { capture: true });
+}
+
 function onSlideVisible(entries) {
   for (const e of entries) {
     const box = e.target.querySelector(".vbox");
@@ -126,6 +148,8 @@ function onSlideVisible(entries) {
       if (!box.querySelector("iframe")) {
         box.querySelector(".caption").insertAdjacentHTML("beforebegin",
           `<iframe src="${esc(embedUrl(v))}" allow="autoplay; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen title="Video"></iframe>`);
+        const f = box.querySelector("iframe");
+        f.addEventListener("load", () => { applySound(f); setTimeout(() => applySound(f), 700); setTimeout(() => applySound(f), 1600); });
       }
       if (state.current?.id !== id) showInfo(v);
       if (!viewed.has(id)) {
@@ -359,10 +383,10 @@ app.addEventListener("click", async (e) => {
   if (act === "prev" || act === "next") {
     track.scrollBy({ top: (act === "next" ? 1 : -1) * track.clientHeight, behavior: "smooth" });
   } else if (act === "sound") {
-    state.muted = !state.muted;
-    $$('[data-act="sound"]:not([disabled])').forEach((b) => { b.innerHTML = state.muted ? I.soundOff : I.soundOn; });
-    $$(".vbox iframe").forEach((f) => f.contentWindow?.postMessage(
-      JSON.stringify({ event: "command", func: state.muted ? "mute" : "unMute", args: [] }), "*"));
+    state.muted = soundOn(); // flip what the user actually hears
+    gestured = true;
+    store.set("muted", state.muted);
+    applySoundAll();
   } else if (act === "like" || act === "save") {
     const isLike = act === "like";
     const undo = isLike ? state.liked.has(v.id) : state.saved.includes(v.id);

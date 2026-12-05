@@ -154,7 +154,7 @@ const state = {
   feed: [], grid: [],
   category: "", q: "",
   current: null, tab: "products",
-  muted: true,
+  muted: store.get("muted", false), // sound is on by default; the choice is remembered
   liked: new Set(store.get("liked", [])),
   saved: store.get("saved", []),
   cart: store.get("cart", []),   // [{itemId, qty}]
