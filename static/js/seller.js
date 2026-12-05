@@ -491,26 +491,62 @@ page(/^\/add$/, async () => {
         <div class="field"><label>Tavsif</label><textarea name="description" maxlength="1000" placeholder="O'lchamlar, rang, yetkazib berish…"></textarea></div>
       </section>
 
-      ${state.me.shop ? `<section class="fsec">
-        <h2>myshop.uz mahsulotlarim <span class="hint">xaridorlar shu yerda buyurtma beradi</span></h2>
-        ${myItems.length ? `<div class="pick-list">${myItems.map((it) => `<label class="pick ${it.active ? "" : "off"}">
-            <input type="checkbox" name="itemIds" value="${it.id}" ${it.active ? "" : "disabled"}>
-            <span class="timg">${it.images[0] ? `<img src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
-            <span class="pick-t"><b>${esc(it.title)}</b><small>${fmtPrice(it.price)} · ${it.active ? it.stock + " dona" : "yashirin"}</small></span>
-          </label>`).join("")}</div>`
-          : `<div class="notice">Hali mahsulot yo'q. <a href="/seller/items" data-link>Mahsulot qo'shing</a>, keyin videoga biriktirasiz.</div>`}
-      </section>` : `<div class="notice">${icon("store", 18)} Xaridorlar sizdan to'g'ridan-to'g'ri buyurtma berishi uchun <a href="/open-shop" data-link>do'kon oching</a>.</div>`}
-
       <section class="fsec">
         <h2>Tashqi havolalar <span class="hint">Uzum Market · Instagram · Telegram · Sayt</span></h2>
         <div id="prodList" style="display:grid;gap:12px"></div>
         <button type="button" class="btn" id="addProd">＋ Havola qo'shish</button>
       </section>
 
+      ${state.me.shop ? `<section class="fsec">
+        <h2>myshop.uz mahsulotlarim <span class="hint">xaridorlar shu yerda buyurtma beradi</span></h2>
+        ${myItems.length ? `<div class="pick-bar">
+            <label class="psearch">${SEARCH_IC}<input id="pickQ" type="search" placeholder="Nomi, SKU yoki ID bo'yicha qidirish"></label>
+            <span class="pick-count" id="pickCount"></span>
+          </div>
+          <div class="pick-list" id="pickList"></div>
+          <div class="pager" id="pickPager"></div>`
+          : `<div class="notice">Hali mahsulot yo'q. <a href="/seller/items" data-link>Mahsulot qo'shing</a>, keyin videoga biriktirasiz.</div>`}
+      </section>` : `<div class="notice">${icon("store", 18)} Xaridorlar sizdan to'g'ridan-to'g'ri buyurtma berishi uchun <a href="/open-shop" data-link>do'kon oching</a>.</div>`}
+
       <div class="form-error" id="formError"></div>
       <button class="btn btn-primary big" type="submit" id="submitBtn">Joylashtirish</button>
     </form>
   </div>`;
+
+  /* myshop products picker: search + 10 per page; selection survives paging and search */
+  const PICK_PER = 10;
+  const picked = new Set();
+  let pickQ = "", pickPage = 0;
+  const drawPick = () => {
+    if (!$("#pickList")) return;
+    const found = myItems.filter((it) => !pickQ || `${it.id} ${it.title} ${it.sku}`.toLowerCase().includes(pickQ));
+    const pages = Math.max(1, Math.ceil(found.length / PICK_PER));
+    pickPage = Math.min(pickPage, pages - 1);
+    const slice = found.slice(pickPage * PICK_PER, (pickPage + 1) * PICK_PER);
+    $("#pickList").innerHTML = slice.length ? slice.map((it) => `<label class="pick ${it.active ? "" : "off"}">
+        <input type="checkbox" value="${it.id}" ${picked.has(it.id) ? "checked" : ""} ${it.active ? "" : "disabled"}>
+        <span class="timg">${it.images[0] ? `<img src="${esc(it.images[0])}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
+        <span class="pick-t"><b>${esc(it.title)}</b><small>${fmtPrice(it.price)} · ${it.active ? it.stock + " dona" : "yashirin"}</small><small>SKU ${esc(it.sku || "—")}</small></span>
+      </label>`).join("") : '<div class="hint">Hech narsa topilmadi</div>';
+    $("#pickCount").textContent = picked.size ? `Tanlandi: ${picked.size}` : "";
+    $("#pickPager").innerHTML = pages > 1 ? `<button type="button" class="icon-btn" data-pg="-1" aria-label="Oldingi" ${pickPage ? "" : "disabled"}>‹</button>
+      <span>${pickPage + 1} / ${pages}</span>
+      <button type="button" class="icon-btn" data-pg="1" aria-label="Keyingi" ${pickPage < pages - 1 ? "" : "disabled"}>›</button>` : "";
+  };
+  if ($("#pickList")) {
+    drawPick();
+    $("#pickQ").addEventListener("input", (e) => { pickQ = e.target.value.trim().toLowerCase(); pickPage = 0; drawPick(); });
+    $("#pickQ").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+    $("#pickList").addEventListener("change", (e) => {
+      const id = Number(e.target.value);
+      if (e.target.checked) picked.add(id); else picked.delete(id);
+      $("#pickCount").textContent = picked.size ? `Tanlandi: ${picked.size}` : "";
+    });
+    $("#pickPager").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pg]");
+      if (b) { pickPage += Number(b.dataset.pg); drawPick(); }
+    });
+  }
 
   const list = $("#prodList");
   const renumber = () => $$(".pcard", list).forEach((c, i) => { c.querySelector(".num").textContent = `${i + 1}-havola`; });
@@ -578,7 +614,7 @@ page(/^\/add$/, async () => {
     const err = $("#formError");
     const fail = (m) => { err.textContent = m; err.className = "form-error show"; err.scrollIntoView({ block: "center", behavior: "smooth" }); };
     const products = [
-      ...$$('input[name="itemIds"]:checked', f).map((c) => ({ itemId: Number(c.value) })),
+      ...[...picked].map((id) => ({ itemId: id })),
       ...$$(".pcard", list).map((c) => {
         const url = c.querySelector(".p-url").value.trim();
         return {

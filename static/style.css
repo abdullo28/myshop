@@ -788,3 +788,13 @@ html[lang="ru"] .side-cats a::first-letter, html[lang="ru"] .chip::first-letter 
 .lang-menu button b { display: inline-block; width: 32px; font-size: 13px; color: var(--muted); }
 .lang-menu button.on { font-weight: 700; }
 .lang-menu button svg { margin-left: auto; color: var(--accent-soft); }
+
+/* add video: myshop products picker */
+.pick-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pick-bar .psearch { flex: 1; min-width: 220px; }
+.pick-count { color: var(--accent-soft); font-weight: 700; font-size: 14px; }
+.pick-t small + small { font-size: 12px; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; color: var(--muted); font-weight: 600; }
+.pager:empty { display: none; }
+.pager .icon-btn { font-size: 20px; }
+.pager .icon-btn:disabled { opacity: .35; cursor: default; }
