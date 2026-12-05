@@ -213,6 +213,10 @@ const EN = {
   "Xabarni faqat 48 soat ichida tahrirlash mumkin": "A message can only be edited within 48 hours",
   "Buyurtma kartochkasini o'chirib bo'lmaydi": "An order card can't be deleted",
   "Ko'rib chiqilgan to'lov chekini o'chirib bo'lmaydi": "A reviewed receipt can't be deleted",
+  "Javob berish": "Reply",
+  "Asl xabar topilmadi": "The original message wasn't found",
+  "Xabar o'chirilgan": "Message deleted",
+  "Javob berilayotgan xabar topilmadi": "The message you're replying to wasn't found",
   "Savatga o'tish": "Go to cart",
   "Do'konda ochish": "Open in store",
   "Saqlanganlardan olib tashlandi": "Removed from saved",
@@ -689,6 +693,7 @@ const EN_PATTERNS = [
   ["{} ta mahsulot", (n) => `${n} ${enPl(n, "product", "products")}`],
   ["#{} — {}", "#{} — {}"],
   ["🛍 {}", "🛍 {}"],
+  ["Javob: {}", "Reply to {}"],
   /* generic — keep last */
   ["{} ko'rish", (n) => `${n} ${enPl(n, "view", "views")}`],
   ["{} obunachi", (n) => `${n} ${enPl(n, "follower", "followers")}`],

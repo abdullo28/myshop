@@ -1279,3 +1279,18 @@ dialog.modal.sheet { width: min(480px, calc(100vw - 24px)); padding: 22px; }
 .cce-t b { color: var(--accent-soft); font-size: 14px; }
 .cce-t small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-edit + .chat-compose { border-top: 0; }
+
+/* chat: replies */
+.cm-quote { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-left: 3px solid var(--accent-soft); border-radius: 6px;
+  background: rgba(139, 92, 246, .14); cursor: pointer; min-width: 0; max-width: 100%; }
+.cm.mine .cm-quote { background: rgba(255,255,255,.16); border-left-color: #fff; }
+.cm-quote > div { display: grid; min-width: 0; }
+.cm-quote b { font-size: 13px; color: var(--accent-soft); }
+.cm.mine .cm-quote b { color: #fff; }
+.cm-quote small { font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-quote img { width: 34px; height: 34px; border-radius: 4px; object-fit: cover; flex: none; }
+.cm.flash { animation: cmFlash 1.4s ease-out; }
+@keyframes cmFlash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.cc-edit.reply .cce-ic { color: var(--accent-soft); }
+.cce-ic svg { width: 18px; height: 18px; }
+.cm-sys .cm-more { display: none; }

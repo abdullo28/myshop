@@ -59,6 +59,7 @@ def init():
         db._add_column(c, "messages", "edited", "INTEGER NOT NULL DEFAULT 0")
         db._add_column(c, "messages", "deleted", "INTEGER NOT NULL DEFAULT 0")
         db._add_column(c, "messages", "updated_at", "INTEGER NOT NULL DEFAULT 0")
+        db._add_column(c, "messages", "reply_to", "INTEGER")   # the message this one answers
         c.execute("CREATE INDEX IF NOT EXISTS idx_messages_upd ON messages(conv_id, updated_at)")
         c.commit()
     finally:
@@ -177,7 +178,15 @@ def message_json(c, m, side, orders):
     if m["kind"] == "status":
         data["label"] = db.EVENT_LABELS.get(data.get("status"), data.get("status", ""))
     mine = m["sender"] == side
-    return {"id": m["id"], "sender": m["sender"], "kind": m["kind"], "text": m["text"], "data": data,
+    reply = None
+    if m["reply_to"]:
+        q = c.execute("SELECT id, sender, kind, text, data, deleted FROM messages WHERE id=?", (m["reply_to"],)).fetchone()
+        if q:
+            qd = json.loads(q["data"] or "{}")
+            reply = {"id": q["id"], "mine": q["sender"] == side, "kind": q["kind"], "deleted": bool(q["deleted"]),
+                     "text": "" if q["deleted"] else (q["text"] if q["kind"] == "text" else preview(q["kind"], q["text"], qd))[:160],
+                     "image": "" if q["deleted"] else (qd.get("image") or "")}
+    return {"id": m["id"], "sender": m["sender"], "kind": m["kind"], "text": m["text"], "data": data, "reply": reply,
             "mine": mine, "createdAt": m["created_at"], "edited": bool(m["edited"]),
             "canEdit": mine and m["kind"] == "text" and api.now() - m["created_at"] < EDIT_WINDOW,
             "canDelete": mine and m["kind"] not in UNDELETABLE
@@ -331,7 +340,13 @@ def send(req, cid):
             data["orderId"] = own_order(req, conv, d.get("orderId"))["id"]
     else:
         fail("Noma'lum xabar turi")
+    reply_to = to_int(d.get("replyTo"))
+    if reply_to and not req.c.execute("SELECT 1 FROM messages WHERE id=? AND conv_id=? AND deleted=0 AND kind!='status'",
+                                      (reply_to, conv["id"])).fetchone():
+        fail("Javob berilayotgan xabar topilmadi")
     mid = add_message(req.c, conv, side, kind, text, data)
+    if reply_to:
+        req.c.execute("UPDATE messages SET reply_to=? WHERE id=?", (reply_to, mid))
     m = req.c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
     return 201, message_json(req.c, m, side, {})
 

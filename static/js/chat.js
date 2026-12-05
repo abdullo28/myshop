@@ -145,6 +145,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   try { r = await api(`/api/chats/${cid}`); } catch (err) { el.innerHTML = `<div class="chat-empty"><p>${esc(err.message)}</p></div>`; return; }
   const chat = r.chat, side = chat.side;
   let msgs = r.messages;
+  let editing = null, replying = null;   // composer modes: editing my message / replying to a message
   let since = r.now;   // server clock: edits / deletions after this moment come with the next poll
   const lastId = () => (msgs.length ? msgs[msgs.length - 1].id : 0);
   const peer = chat.peer;
@@ -158,8 +159,8 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     </header>
     <div class="chat-msgs" id="msgs"></div>
     <div class="cc-edit" id="ccEdit" hidden>
-      <span class="cce-ic">${icon("edit", 18)}</span>
-      <div class="cce-t"><b>Tahrirlash</b><small id="ccEditTxt" translate="no"></small></div>
+      <span class="cce-ic" id="ccBarIc">${icon("edit", 18)}</span>
+      <div class="cce-t"><b id="ccBarT">Tahrirlash</b><small id="ccEditTxt" translate="no"></small></div>
       <button type="button" class="cc-ic" id="ccEditX" aria-label="Bekor qilish" title="Bekor qilish">${icon("close", 20)}</button>
     </div>
     <form class="chat-compose" id="compose" autocomplete="off">
@@ -193,7 +194,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       const d = dayLabel(m.createdAt);
       const sep = d !== day ? `<div class="cm-day"><span>${d}</span></div>` : "";
       day = d;
-      return sep + msgHtml(m, side);
+      return sep + msgHtml(m, side, peer.name);
     }).join("") : `<div class="chat-hello">${icon("comment", 40)}<p>${side === "user"
       ? "Sotuvchiga savolingizni yozing: mahsulot, o'lcham, yetkazib berish yoki to'lov haqida."
       : "Xaridorga birinchi bo'lib yozing."}</p></div>`;
@@ -204,7 +205,9 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   $$("img", box).forEach((im) => im.addEventListener("load", () => { box.scrollTop = box.scrollHeight; }, { once: true }));
 
   const send = async (body) => {
+    if (replying) body = { ...body, replyTo: replying.id };
     const m = await post(`/api/chats/${cid}/messages`, body);
+    stopReply();
     if (!msgs.some((x) => x.id === m.id)) msgs.push(m);
     draw();
     onActivity();
@@ -258,11 +261,14 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#compose", el).requestSubmit(); }
   });
   /* editing one of my text messages */
-  let editing = null;
+
   const editBar = $("#ccEdit", el);
   const startEdit = (m) => {
+    stopReply();
     editing = m;
     editBar.hidden = false;
+    $("#ccBarIc", el).innerHTML = icon("edit", 18);
+    $("#ccBarT", el).textContent = "Tahrirlash";
     $("#ccEditTxt", el).textContent = m.text;
     ta.value = m.text;
     grow();
@@ -278,8 +284,30 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     grow();
     syncBtns();
   };
-  $("#ccEditX", el).addEventListener("click", stopEdit);
-  ta.addEventListener("keydown", (e) => { if (e.key === "Escape" && editing) { e.preventDefault(); stopEdit(); } });
+  /* replying to a message (any message except system lines) */
+
+  const startReply = (m) => {
+    stopEdit();
+    replying = m;
+    editBar.hidden = false;
+    editBar.classList.add("reply");
+    $("#ccBarIc", el).innerHTML = REPLY_IC;
+    $("#ccBarT", el).textContent = m.mine ? "Javob: Siz" : `Javob: ${peer.name}`;
+    $("#ccEditTxt", el).textContent = msgSnippet(m);
+    ta.focus();
+  };
+  function stopReply() {
+    if (!replying) return;
+    replying = null;
+    editBar.hidden = true;
+    editBar.classList.remove("reply");
+  }
+  $("#ccEditX", el).addEventListener("click", () => (editing ? stopEdit() : stopReply()));
+  ta.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !(editing || replying)) return;
+    e.preventDefault();
+    editing ? stopEdit() : stopReply();
+  });
   $("#compose", el).addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
@@ -373,6 +401,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
     const m = msgs.find((q) => q.id === Number(cm.dataset.mid));
     if (!m) return;
     const items = [
+      m.kind !== "status" && `<button type="button" data-pop="reply">${REPLY_IC} Javob berish</button>`,
       m.canEdit && `<button type="button" data-pop="edit">${icon("edit", 16)} Tahrirlash</button>`,
       m.kind === "text" && `<button type="button" data-pop="copy">${icon("link", 16)} Nusxalash</button>`,
       m.canDelete && `<button type="button" data-pop="delete" class="danger">${icon("trash", 16)} O'chirish</button>`,
@@ -389,6 +418,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
       const b = e.target.closest("[data-pop]");
       if (!b) return;
       closePop();
+      if (b.dataset.pop === "reply") return startReply(m);
       if (b.dataset.pop === "edit") return startEdit(m);
       if (b.dataset.pop === "copy") { copyText(m.text); return; }
       if (!confirm("Xabar o'chirilsinmi? U ikkala tomonda ham o'chadi.")) return;
@@ -404,6 +434,12 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   };
   el.addEventListener("click", (e) => { if (!e.target.closest(".cm-pop, [data-mmenu]")) closePop(); });
   box.addEventListener("scroll", closePop);
+  box.addEventListener("dblclick", (e) => {
+    const cm = e.target.closest(".cm[data-mid]");
+    if (!cm || e.target.closest("button, a, img, .vmsg")) return;
+    const m = msgs.find((x) => x.id === Number(cm.dataset.mid));
+    if (m) { getSelection()?.removeAllRanges(); startReply(m); }
+  });
   box.addEventListener("contextmenu", (e) => {
     const cm = e.target.closest(".cm[data-mid]");
     if (!cm || e.target.closest("a, img")) return;
@@ -422,6 +458,16 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
   box.addEventListener("click", async (e) => {
     const mm = e.target.closest("[data-mmenu]");
     if (mm) { const r = mm.getBoundingClientRect(); return openPop(mm.closest(".cm"), r.left - 150, r.bottom + 4); }
+    const q = e.target.closest("[data-goto]");
+    if (q) {
+      const t = $(`.cm[data-mid="${q.dataset.goto}"]`, box);
+      if (!t) return toast("Asl xabar topilmadi");
+      t.scrollIntoView({ block: "center", behavior: "smooth" });
+      t.classList.remove("flash");
+      void t.offsetWidth;
+      t.classList.add("flash");
+      return;
+    }
     const vp = e.target.closest("[data-vplay]");
     if (vp) return voiceToggle(vp.closest(".vmsg"));
     const vb = e.target.closest(".vbars");
@@ -452,6 +498,7 @@ async function conversation(el, cid, params, { onBack, onActivity }) {
 }
 
 /* ---------- voice: recording */
+const REPLY_IC = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5A5.5 5.5 0 0 1 20 14.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>';
 const CLIP_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m20.5 11.4-8.3 8.3a5.4 5.4 0 0 1-7.7-7.7l8.6-8.6a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
 const SMILE_IC = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M8.2 14.2a4.6 4.6 0 0 0 7.6 0"/><circle cx="9" cy="9.8" r=".6" fill="currentColor"/><circle cx="15" cy="9.8" r=".6" fill="currentColor"/></svg>';
 const EMOJI = ["😀", "😂", "😊", "😍", "🥰", "😘", "😉", "😎", "🤔", "😅", "😢", "😭", "😡", "😱", "🙏", "👍",
@@ -577,7 +624,20 @@ function orderMini(o, mid, side, title) {
   </div>`;
 }
 
-function msgHtml(m, side) {
+function msgSnippet(m) {
+  const d = m.data || {};
+  return { text: m.text, voice: "🎤 Ovozli xabar", image: "📷 Rasm", item: "🛍 " + L(d.title, d.titleRu),
+           order: `📦 Buyurtma #${d.orderId}`, receipt: "🧾 To'lov cheki" }[m.kind] || m.text || "";
+}
+
+function quoteHtml(r, peerName) {
+  if (!r) return "";
+  const who = r.mine ? "Siz" : peerName;
+  return `<div class="cm-quote" data-goto="${r.id}">${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}
+    <div><b translate="no">${esc(who)}</b><small ${r.kind === "text" ? 'translate="no"' : ""}>${r.deleted ? "Xabar o'chirilgan" : esc(r.text)}</small></div></div>`;
+}
+
+function msgHtml(m, side, peerName = "") {
   const d = m.data || {};
   if (m.kind === "status") {
     let t;
@@ -608,8 +668,8 @@ function msgHtml(m, side) {
     </div>`;
   }
   const cap = m.text && m.kind !== "text" ? `<div class="cm-text" translate="no">${esc(m.text)}</div>` : "";
-  const menu = m.canEdit || m.canDelete ? `<button type="button" class="cm-more" data-mmenu aria-label="Amallar" title="Amallar">⌄</button>` : "";
-  return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}" data-mid="${m.id}">${menu}${body}${cap}<small class="cm-time">${m.edited ? "tahrirlangan · " : ""}${hhmm(m.createdAt)}</small></div>`;
+  const menu = `<button type="button" class="cm-more" data-mmenu aria-label="Amallar" title="Amallar">⌄</button>`;
+  return `<div class="cm ${m.mine ? "mine" : ""} cm-${m.kind}" data-mid="${m.id}">${menu}${quoteHtml(m.reply, peerName)}${body}${cap}<small class="cm-time">${m.edited ? "tahrirlangan · " : ""}${hhmm(m.createdAt)}</small></div>`;
 }
 
 /* ---------- attach pickers */

@@ -232,6 +232,10 @@ const RU = {
   "Xabarni faqat 48 soat ichida tahrirlash mumkin": "Сообщение можно редактировать только в течение 48 часов",
   "Buyurtma kartochkasini o'chirib bo'lmaydi": "Карточку заказа удалить нельзя",
   "Ko'rib chiqilgan to'lov chekini o'chirib bo'lmaydi": "Проверенный чек удалить нельзя",
+  "Javob berish": "Ответить",
+  "Asl xabar topilmadi": "Исходное сообщение не найдено",
+  "Xabar o'chirilgan": "Сообщение удалено",
+  "Javob berilayotgan xabar topilmadi": "Сообщение, на которое вы отвечаете, не найдено",
   "Savatga o'tish": "Перейти в корзину",
   "Do'konda ochish": "Открыть в магазине",
   "Saqlanganlardan olib tashlandi": "Удалено из сохранённых",
@@ -690,6 +694,7 @@ const RU_PATTERNS = [
   ["{} ta mahsulot", (n) => `${n} ${plural(n, "товар", "товара", "товаров")}`],
   ["#{} — {}", "#{} — {}"],
   ["🛍 {}", "🛍 {}"],
+  ["Javob: {}", "Ответ: {}"],
   /* generic — keep last */
   ["{} sahifasida ko'rish", "Смотреть на {}"],
   ["{} ko'rish", (n) => `${n} ${plural(n, "просмотр", "просмотра", "просмотров")}`],
