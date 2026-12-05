@@ -294,6 +294,18 @@ def open_chat(req):
     return {"id": conversation(req.c, req.user["id"], shop["id"])["id"]}
 
 
+@route("POST", r"/api/chats/(\d+)/client", role="user")
+def chat_client(req, cid):
+    """the seller taps the buyer in the chat header -> the buyer's CRM card"""
+    conv, side = access(req, cid)
+    if side != "shop":
+        fail("Faqat sotuvchi uchun", 403)
+    cl = crm.client_for(req.c, conv["shop_id"], conv["user_id"], touch=False)
+    if not cl:
+        fail("Xaridor topilmadi", 404)
+    return {"id": cl}
+
+
 @route("GET", r"/api/chats/(\d+)/deal", role="user")
 def chat_deal(req, cid):
     """the CRM deal of this chat: the seller gets the commands, the buyer the state of the order"""

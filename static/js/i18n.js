@@ -902,6 +902,8 @@ const RU = {
   "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi.": "Заказов в работе нет. Сюда попадают сделки, для которых в чате нажали «Принять заказ».",
   "Barcha buyurtmalar": "Все заказы",
   "Batafsil": "Подробнее",
+  "ma'lumot": "подробнее",
+  "Xaridor haqida": "О покупателе",
   "Savatga o'tish": "Перейти в корзину",
   "Do'konda ochish": "Открыть в магазине",
   "Saqlanganlardan olib tashlandi": "Удалено из сохранённых",

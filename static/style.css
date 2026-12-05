@@ -1982,3 +1982,6 @@ button.ck:hover { border-color: var(--accent); }
 #soTabs .chip, #bdTabs .chip { text-transform: none; }
 .so-q { margin-top: 12px; }
 .dord-who .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.ch-peer { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; background: none; border: 0; padding: 4px 8px 4px 0; margin: -4px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
+.ch-peer:hover { background: var(--surface-2); }
+.ch-peer .ch-t u { text-decoration: none; color: var(--accent-soft); }

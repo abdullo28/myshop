@@ -247,9 +247,11 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
     <header class="chat-head">
       ${inline ? `<button class="icon-btn chat-back" data-back aria-label="Yopish" title="Yopish">${icon("close", 20)}</button>`
         : `<button class="icon-btn chat-back" data-back aria-label="Orqaga">‹</button>`}
-      ${avatarHtml(peer.name, peer.avatar, "avatar sm")}
+      ${side === "shop" ? `<button type="button" class="ch-peer" data-client title="Xaridor haqida">${avatarHtml(peer.name, peer.avatar, "avatar sm")}
+        <span class="ch-t"><b translate="no">${esc(peer.name)}</b><small>${esc(peer.phone || "Xaridor")} · <u>ma'lumot</u></small></span></button>`
+      : `${avatarHtml(peer.name, peer.avatar, "avatar sm")}
       <div class="ch-t"><b translate="no">${esc(peer.name)}</b>
-        <small>${side === "user" ? `<a href="/s/${esc(peer.slug)}" data-link>@${esc(peer.slug)}</a>` : esc(peer.phone || "Xaridor")}</small></div>
+        <small><a href="/s/${esc(peer.slug)}" data-link>@${esc(peer.slug)}</a></small></div>`}
       <button type="button" class="icon-btn ch-sound" id="chSound"></button>
       ${side === "user" && classifieds() ? `<button type="button" class="btn sm btn-primary ch-deal" id="chDeal" title="Kelishuv taklifini yuborish">🤝 <span>Kelishish</span></button>` : ""}
       ${side === "shop" && peer.phone ? `<a class="icon-btn" href="tel:${esc(peer.phone.replace(/\s/g, ""))}" title="Qo'ng'iroq qilish">${icon("phone", 18)}</a>` : ""}
@@ -667,7 +669,14 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
       } catch (err) { toast(err.message); }
     });
   });
-  el.addEventListener("click", (e) => { if (e.target.closest("[data-back]")) onBack(); });
+  el.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-back]")) return onBack();
+    const who = e.target.closest("[data-client]");
+    if (who) {   // seller: the buyer's CRM card (contacts, purchases, deals, notes)
+      try { const { id } = await api(`/api/chats/${cid}/client`, { method: "POST" }); clientDrawer(id, () => loadBar()); }
+      catch (err) { toast(err.message); }
+    }
+  });
   if (matchMedia("(min-width: 901px)").matches) ta.focus();
 }
 

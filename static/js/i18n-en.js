@@ -883,6 +883,8 @@ const EN = {
   "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi.": "No orders in progress. Deals accepted with «Accept order» in the chat land here.",
   "Barcha buyurtmalar": "All orders",
   "Batafsil": "Details",
+  "ma'lumot": "details",
+  "Xaridor haqida": "About the buyer",
   "Savatga o'tish": "Go to cart",
   "Do'konda ochish": "Open in store",
   "Saqlanganlardan olib tashlandi": "Removed from saved",

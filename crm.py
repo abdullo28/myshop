@@ -149,20 +149,28 @@ def add_task(c, shop_id, deal_id, client_id, kind, text, due_at):
                         VALUES (?,?,?,?,?,?,?)""", (shop_id, deal_id, client_id, kind, text, due_at, api.now())).lastrowid
 
 
+def client_for(c, shop_id, user_id, touch=True):
+    """the shop's client card of a site user; made on first contact"""
+    t = api.now()
+    cl = c.execute("SELECT id FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
+    if cl:
+        if touch:
+            c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, cl["id"]))
+        return cl["id"]
+    u = c.execute("SELECT name, phone FROM users WHERE id=?", (user_id,)).fetchone()
+    if not u:
+        return None
+    return c.execute("""INSERT INTO crm_clients (shop_id, user_id, name, phone, created_at, updated_at)
+                        VALUES (?,?,?,?,?,?)""", (shop_id, user_id, u["name"], u["phone"], t, t)).lastrowid
+
+
 def lead(c, shop_id, user_id, source, item_id=None, line=None):
     """a buyer got in touch -> client card + an open deal (one open deal per client is enough).
     line: the product as the buyer picked it in the chat (variant, quantity)"""
     t = api.now()
-    cl = c.execute("SELECT * FROM crm_clients WHERE shop_id=? AND user_id=?", (shop_id, user_id)).fetchone()
-    if not cl:
-        u = c.execute("SELECT name, phone FROM users WHERE id=?", (user_id,)).fetchone()
-        if not u:
-            return
-        cid = c.execute("""INSERT INTO crm_clients (shop_id, user_id, name, phone, created_at, updated_at)
-                           VALUES (?,?,?,?,?,?)""", (shop_id, user_id, u["name"], u["phone"], t, t)).lastrowid
-    else:
-        cid = cl["id"]
-        c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, cid))
+    cid = client_for(c, shop_id, user_id)
+    if not cid:
+        return
     deal = c.execute(f"SELECT * FROM crm_deals WHERE client_id=? AND stage NOT IN {CLOSED} ORDER BY id DESC LIMIT 1",
                      (cid,)).fetchone()
     line = line or (item_line(c, shop_id, item_id) if item_id else None)
