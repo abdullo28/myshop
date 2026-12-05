@@ -66,6 +66,12 @@ hujjat rasmini yuboradi. Admin panel → Tasdiqlash arizalari: hujjatni ko'rib t
 belgini olish. Tasdiqlangan do'kon nomi yonida ✓ belgi chiqadi, «Hammasi» moderatsiya rejimida ham e'lonlari darhol
 chiqadi. Hujjat rasmlari `private/` papkasida (`PRIVATE_DIR`) — saytda ochiq emas, faqat admin / moderator ko'radi.
 
+**Analitika** (Admin panel → Statistika, faqat admin): 7 / 30 / 90 kunlik ko'rsatkichlar avvalgi davrga
+nisbatan (daromad, buyurtmalar yoki kelishuvlar, yangi foydalanuvchilar, video ko'rishlar, mahsulot ochilishi,
+chatlar), kunlar bo'yicha grafik, savdo voronkasi (video → mahsulot → savat yoki chat → buyurtma → yetkazildi)
+va eng faol do'konlar. Video ko'rish, mahsulot ochish va savatga qo'shish kunlik son sifatida yig'iladi
+(`daily_stats`), kim ko'rgani yozilmaydi. Kunlar Toshkent vaqti bo'yicha.
+
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
 
@@ -165,6 +171,7 @@ Bot API cheklovi: video 50 MB gacha.
 - `audit.py` — admin amallari jurnali
 - `moderation.py` — moderatsiya navbati va taqiqlangan so'zlar filtri
 - `trust.py` — e'lonlarga shikoyatlar va sotuvchini tasdiqlash
+- `analytics.py` — kunlik grafiklar va savdo voronkasi
 - `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `admin.js`
 
 ## Serverga joylash (myshop.uz)

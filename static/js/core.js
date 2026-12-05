@@ -316,7 +316,10 @@ function cartAdd(itemId, qty = 1, silent = false, variantId = null, info = null)
   if (line) line.qty = Math.min(999, line.qty + qty);
   else state.cart.push(variantId ? { itemId, variantId, qty } : { itemId, qty });
   saveCart();
-  if (!silent) cartPop(info, qty);
+  if (!silent) {
+    cartPop(info, qty);
+    fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "cart_add", itemId }) }).catch(() => {});
+  }
 }
 
 /* pop-up card "Savatga qo'shildi" with the product and a link to the cart */

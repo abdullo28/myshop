@@ -1720,3 +1720,40 @@ body.admin-mode .top-btn.create { display: none; }
 .vf-state.bad { border-color: #ef4444; }
 .vf-why { margin: 0 0 14px; padding-left: 18px; color: var(--muted); font-size: 14px; display: grid; gap: 4px; }
 .vf-form-wrap { max-width: 620px; }
+
+/* ---------- admin analytics */
+.an { margin-top: 28px; display: grid; gap: 14px; }
+.an-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.an-head h2 { margin: 0; }
+.an-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.an-kpi { text-align: left; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.an-kpi small { color: var(--muted); }
+.an-kpi b { font-size: 20px; }
+.an-kpi em { font-style: normal; font-size: 13px; color: var(--muted); }
+.an-kpi em.up { color: #16a34a; }
+.an-kpi em.down { color: #dc2626; }
+.an-kpi.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.an-note { margin: -4px 0 0; font-size: 13px; }
+.an-card { border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; background: var(--surface); min-width: 0; }
+.an-title { display: flex; gap: 8px; align-items: baseline; margin-bottom: 10px; }
+.an-chart { position: relative; }
+.an-chart svg { display: block; overflow: visible; }
+.an-grid-l { stroke: var(--line); stroke-width: 1; }
+.an-ax { fill: var(--muted); font-size: 11px; }
+.an-bar { fill: var(--accent); opacity: .85; }
+.an-bar.on { opacity: 1; }
+.an-tip { position: absolute; top: 0; width: 90px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2);
+  border: 1px solid var(--line); pointer-events: none; display: grid; text-align: center; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.an-tip[hidden] { display: none; }
+.an-tip small { color: var(--muted); }
+.an-table { margin-top: 8px; font-size: 13px; }
+.an-table summary { cursor: pointer; color: var(--muted); }
+.an-table table { margin-top: 6px; max-width: 280px; }
+.an-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.funnel { display: grid; gap: 12px; }
+.fn-label { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.fn-track { height: 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; margin: 4px 0 2px; }
+.fn-bar { height: 100%; background: var(--accent); border-radius: 0 6px 6px 0; }
+.an-shops td.num, .an-shops th.num, .an-table .num { text-align: right; white-space: nowrap; }
+.funnel + .an-note { margin-top: 12px; }

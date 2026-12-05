@@ -129,7 +129,120 @@ async function adminStats(box) {
     <a class="stat" href="/admin/users?role=moderator" data-link><small>Moderatorlar</small><b>${s.moderators}</b></a>
     <a class="stat" href="/admin/videos?st=hidden" data-link><small>Yashirilgan videolar</small><b>${s.hiddenVideos}</b></a>
     <div class="stat"><small>Bloklangan</small><b>${s.blocked}</b></div>
-  </div>`;
+  </div>${isAdmin() ? '<section class="an" id="anBox"></section>' : ""}`;
+  if (isAdmin()) await adminAnalytics($("#anBox"));
+}
+
+/* ================================================================ analytics: daily charts + sales funnel (admin) */
+const AN_METRICS = () => [
+  ["revenue", classifieds() ? "Savdo (sotilgan)" : "Daromad", fmtPrice],
+  ["orders", classifieds() ? "Kelishuvlar" : "Buyurtmalar", fmtNum],
+  ["users", "Yangi foydalanuvchilar", fmtNum],
+  ["videoViews", "Video ko'rishlar", fmtNum],
+  ["itemViews", "Mahsulot ochildi", fmtNum],
+  ["chats", "Yangi chatlar", fmtNum],
+];
+const anDay = (d) => d.slice(8, 10) + "." + d.slice(5, 7);
+const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+
+async function adminAnalytics(el) {
+  let days = Number(localStorage.getItem("anDays")) || 30, metric = localStorage.getItem("anMetric") || "revenue", d = null;
+  const draw = () => {
+    const M = AN_METRICS(), m = M.find((x) => x[0] === metric) || M[0];
+    el.innerHTML = `<div class="an-head"><h2>Analitika</h2>
+        <div class="seg" role="group" aria-label="Davr">${[7, 30, 90].map((n) => `<button type="button" class="${n === days ? "on" : ""}" data-days="${n}">${n} kun</button>`).join("")}</div></div>
+      <div class="an-kpis">${M.map(([k, l, f]) => {
+        const cur = d.totals[k] || 0, prev = d.prev[k] || 0;
+        const ch = prev ? Math.round(((cur - prev) / prev) * 100) : null;
+        return `<button type="button" class="an-kpi ${k === m[0] ? "active" : ""}" data-metric="${k}" aria-pressed="${k === m[0]}">
+          <small>${l}</small><b>${f(cur)}</b>
+          <em class="${ch === null ? "" : ch >= 0 ? "up" : "down"}">${ch === null ? (cur ? "yangi" : "—") : `${ch >= 0 ? "▲" : "▼"} ${Math.abs(ch)}%`}</em></button>`;
+      }).join("")}</div>
+      <p class="muted an-note">Avvalgi ${days} kunga nisbatan</p>
+      <div class="an-card"><div class="an-title"><b>${m[1]}</b><small class="muted">kunlar bo'yicha</small></div><div class="an-chart" id="anChart"></div></div>
+      <div class="an-grid">
+        <div class="an-card"><div class="an-title"><b>Savdo voronkasi</b><small class="muted">${days} kun</small></div><div id="anFunnel"></div></div>
+        <div class="an-card"><div class="an-title"><b>Eng faol do'konlar</b><small class="muted">${days} kun</small></div><div id="anShops"></div></div>
+      </div>`;
+    barChart($("#anChart", el), d.days, d.series[m[0]] || [], m[2]);
+    funnelHtml($("#anFunnel", el), d.funnel);
+    $("#anShops", el).innerHTML = d.topShops.length ? `<div class="tbl-wrap flat"><table class="tbl an-shops">
+      <thead><tr><th>Do'kon</th><th class="num">Video ko'rish</th><th class="num">Mahsulot ochildi</th><th class="num">${classifieds() ? "Kelishuv" : "Buyurtma"}</th><th class="num">${classifieds() ? "Savdo" : "Daromad"}</th></tr></thead>
+      <tbody>${d.topShops.map((s) => `<tr><td><a href="/s/${esc(s.slug)}" data-link translate="no">${esc(s.name)}</a> ${vmark(s, "sm")}</td>
+        <td class="num">${fmtNum(s.views)}</td><td class="num">${fmtNum(s.itemViews)}</td><td class="num">${fmtNum(s.orders)}</td><td class="num">${fmtPrice(s.revenue)}</td></tr>`).join("")}</tbody></table></div>`
+      : '<p class="muted">Bu davrda faollik yo\'q</p>';
+  };
+  const load = async () => { d = await api("/api/admin/analytics?days=" + days); draw(); };
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-days]");
+    if (b) { days = Number(b.dataset.days); localStorage.setItem("anDays", days); return load().catch((err) => toast(err.message)); }
+    const k = e.target.closest("[data-metric]");
+    if (k) { metric = k.dataset.metric; localStorage.setItem("anMetric", metric); draw(); }
+  });
+  await load();
+}
+
+/* one series per chart: bars by day, a few recessive grid lines, a tooltip on hover */
+function barChart(box, days, vals, fmt) {
+  const W = Math.max(300, box.clientWidth || 600), H = 220, L = 8, R = 8, T = 12, B = 26;
+  const max = Math.max(...vals, 0);
+  const step = niceStep(max / 3 || 1), top = Math.max(step, Math.ceil(max / step) * step);
+  const pw = W - L - R, ph = H - T - B, n = days.length, slot = pw / n, bw = Math.max(2, Math.min(28, slot - (n > 40 ? 2 : 4)));
+  const y = (v) => T + ph - (v / top) * ph;
+  const grid = [0, 1, 2, 3].map((i) => {
+    const v = (top / 3) * i, yy = y(v);
+    return `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="an-grid-l"/>
+      ${i ? `<text x="${L + 2}" y="${yy - 4}" class="an-ax">${fmtShort(v)}</text>` : ""}`;
+  }).join("");
+  const every = Math.ceil(n / 8);
+  const bars = vals.map((v, i) => {
+    const x = L + i * slot + (slot - bw) / 2, h = Math.max(v ? 2 : 0, (v / top) * ph), r = Math.min(4, bw / 2, h);
+    // rounded only at the data end, square on the baseline
+    const path = h ? `M${x},${T + ph} V${T + ph - h + r} Q${x},${T + ph - h} ${x + r},${T + ph - h} H${x + bw - r} Q${x + bw},${T + ph - h} ${x + bw},${T + ph - h + r} V${T + ph} Z` : "";
+    return `${path ? `<path d="${path}" class="an-bar" data-i="${i}"/>` : ""}
+      ${i % every === 0 || i === n - 1 ? `<text x="${x + bw / 2}" y="${H - 8}" class="an-ax" text-anchor="middle">${anDay(days[i])}</text>` : ""}`;
+  }).join("");
+  const total = vals.reduce((a, b) => a + b, 0);
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${tr("Jami")}: ${fmt(total)}">${grid}${bars}
+      <rect class="an-hit" x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/></svg>
+    <div class="an-tip" hidden></div>
+    <details class="an-table"><summary>Jadval ko'rinishida</summary><table class="tbl"><tbody>${days.map((dd, i) => `<tr><td>${anDay(dd)}</td><td class="num">${fmt(vals[i])}</td></tr>`).join("")}</tbody></table></details>`;
+  const svg = $("svg", box), tip = $(".an-tip", box);
+  const move = (e) => {
+    const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W;
+    const i = Math.min(n - 1, Math.max(0, Math.floor((x - L) / slot)));
+    $$(".an-bar", box).forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
+    tip.innerHTML = `<small>${anDay(days[i])}.${days[i].slice(0, 4)}</small><b>${fmt(vals[i])}</b>`;
+    tip.hidden = false;
+    const px = ((L + i * slot + slot / 2) / W) * r.width;
+    tip.style.left = Math.min(r.width - 90, Math.max(0, px - 45)) + "px";
+  };
+  svg.addEventListener("mousemove", move);
+  svg.addEventListener("mouseleave", () => { tip.hidden = true; $$(".an-bar.on", box).forEach((b) => b.classList.remove("on")); });
+}
+function niceStep(x) {
+  const p = Math.pow(10, Math.floor(Math.log10(x))), f = x / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+function fmtShort(v) {
+  if (v >= 1e9) return Math.round(v / 1e8) / 10 + " mlrd";
+  if (v >= 1e6) return Math.round(v / 1e5) / 10 + " mln";
+  if (v >= 1e3) return Math.round(v / 100) / 10 + " ming";
+  return String(Math.round(v));
+}
+
+function funnelHtml(box, steps) {
+  const top = steps[0]?.n || 0;
+  box.innerHTML = `<div class="funnel">${steps.map((s, i) => {
+    const w = top ? Math.max(1.5, (s.n / top) * 100) : 0;
+    const conv = i ? pct(s.n, steps[i - 1].n) : null;
+    return `<div class="fn-row">
+      <div class="fn-label"><span>${s.label}</span><b>${fmtNum(s.n)}</b></div>
+      <div class="fn-track"><div class="fn-bar" style="width:${w}%"></div></div>
+      <small class="muted">${i ? `${conv}% oldingi bosqichdan · ${pct(s.n, top)}% boshidan` : "100%"}</small>
+    </div>`;
+  }).join("")}</div>
+  <p class="muted an-note">Sonlar — hodisalar soni (bir kishi bir necha marta ko'rishi mumkin).</p>`;
 }
 
 /* ================================================================ admin actions log */

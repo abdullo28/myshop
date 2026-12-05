@@ -25,6 +25,7 @@ import settings  # noqa: F401  (API keys entered in the admin panel)
 import audit  # noqa: F401  (admin actions log)
 import moderation  # noqa: F401  (listings queue, banned words)
 import trust  # noqa: F401  (complaints about listings, seller verification)
+import analytics  # noqa: F401  (charts and the sales funnel)
 import auth
 import db
 from web import ROUTES, FileResult, HttpError, Redirect, Request

@@ -467,10 +467,13 @@ def bump(req, vid, what):
     col = {"like": "likes", "save": "saves", "view": "views"}[what]
     undo = what != "view" and bool(req.body.get("undo"))
     req.c.execute(f"UPDATE videos SET {col} = MAX(0, {col} + ?) WHERE id = ?", (-1 if undo else 1, int(vid)))
-    row = req.c.execute("SELECT likes, saves, views FROM videos WHERE id=?", (int(vid),)).fetchone()
+    row = req.c.execute("SELECT likes, saves, views, shop_id FROM videos WHERE id=?", (int(vid),)).fetchone()
     if not row:
         fail("Video topilmadi", 404)
-    return dict(row)
+    if what == "view":
+        import analytics
+        analytics.bump(req.c, "video_view", row["shop_id"])
+    return {"likes": row["likes"], "saves": row["saves"], "views": row["views"]}
 
 
 @route("GET", r"/api/videos/(\d+)/comments")
@@ -886,6 +889,9 @@ def get_item(req, item_id):
     owner = req.user and shop and (shop["owner_id"] == req.user["id"] or req.user["role"] in ("admin", "moderator"))
     if not row or ((not row["active"] or row["moderation"] != "approved" or shop["status"] != "active") and not owner):
         fail("Mahsulot topilmadi", 404)
+    if not owner:
+        import analytics
+        analytics.bump(req.c, "item_view", shop["id"])
     out = item_json(row, shop, req.c)
     out["shop"] = shop_json(req.c, shop, req.user)
     out["videos"] = fetch_videos(
