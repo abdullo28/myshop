@@ -152,7 +152,7 @@ const state = {
   config: null,
   me: null,
   categories: [],
-  feed: [], grid: [],
+  feed: [], grid: [], home: [],   // home = recommendations of the main feed
   category: "", q: "",
   current: null, tab: "products",
   muted: store.get("muted", false), // sound is on by default; the choice is remembered

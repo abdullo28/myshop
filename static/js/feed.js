@@ -54,9 +54,13 @@ async function renderFeed(startId) {
     <div class="stage"><div class="track" id="track"></div></div>
     <aside class="info" id="info"></aside>
   </div>`;
-  let list = state.grid.some((v) => v.id === startId) ? state.grid : state.feed;
-  if (!list.length || (startId && !list.some((v) => v.id === startId))) {
-    list = await api("/api/videos?sort=new").catch(() => []);
+  /* "Lenta" (/) always plays the recommendations; a video opened from a grid page
+     (saved, catalog, shop, product…) plays inside that list */
+  let list;
+  if (startId && state.grid.some((v) => v.id === startId)) list = state.grid;
+  else {
+    if (!state.home.length) state.home = await api("/api/videos?sort=foryou").catch(() => []);
+    list = state.home;
     if (startId && !list.some((v) => v.id === startId)) {
       try { list = [await api("/api/videos/" + startId), ...list]; } catch (err) { toast(err.message); }
     }

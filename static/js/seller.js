@@ -1121,7 +1121,7 @@ page(/^\/add$/, async () => {
       try {
         const v = await post("/api/videos", payload);
         toast("Video joylashtirildi!");
-        state.feed = []; state.grid = [];
+        state.feed = []; state.grid = []; state.home = [];
         navigate("/v/" + v.id);
       } catch (ex) { fail(ex.message); }
     });

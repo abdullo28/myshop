@@ -285,6 +285,12 @@ def list_videos(req):
         where.append("v.shop_id IN (SELECT shop_id FROM subscriptions WHERE user_id = ?)")
         params.append(req.user["id"])
     order = {"popular": "(v.likes * 3 + v.saves * 4 + v.views) DESC, v.id DESC"}.get(req.q("sort"), "v.id DESC")
+    if req.q("sort") == "foryou":
+        # recommendations: engagement, cooled down by age (hours); shops the viewer follows count double
+        age = "((strftime('%s','now') - v.created_at) / 3600.0 + 2)"
+        boost = (f"(CASE WHEN v.shop_id IN (SELECT shop_id FROM subscriptions WHERE user_id = {int(req.user['id'])}) "
+                 "THEN 2.0 ELSE 1.0 END)") if req.user else "1.0"
+        order = f"((v.likes * 3 + v.saves * 4 + v.views + 5) * {boost} / {age}) DESC, v.id DESC"
     return fetch_videos(req.c, where, params, order, 60, to_int(req.q("offset"), 0, 0), viewer=req.user)
 
 
