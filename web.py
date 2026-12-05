@@ -24,6 +24,12 @@ def route(method, pattern, role=None, raw=False):
     return deco
 
 
+class FileResult:
+    """a route may return this instead of JSON: a file download"""
+    def __init__(self, data, filename, ctype="application/octet-stream"):
+        self.data, self.filename, self.ctype = data, filename, ctype
+
+
 class Request:
     def __init__(self, method, path, query, body, raw, c, user, cookies, headers):
         self.method = method

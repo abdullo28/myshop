@@ -345,7 +345,10 @@ async function renderCart() {
   body.innerHTML = `<div class="cart-grid">
     <div class="cart-list">${Object.values(groups).map((g) => `
       <section class="fsec cart-shop">
-        <a class="cart-shop-head" href="/s/${esc(g.shop.slug)}" data-link>${avatarHtml(g.shop.name, g.shop.logo, "avatar sm")}<b>${esc(g.shop.name)}</b></a>
+        <div class="cart-shop-top">
+          <a class="cart-shop-head" href="/s/${esc(g.shop.slug)}" data-link>${avatarHtml(g.shop.name, g.shop.logo, "avatar sm")}<b>${esc(g.shop.name)}</b></a>
+          <button type="button" class="cart-clear" data-cclear="${g.shop.id}">${I.trash}<span>Barchasini o'chirish</span></button>
+        </div>
         ${g.lines.map((l) => {
           const it = l.item;
           const problem = l.needsChoice ? "Variantni tanlang" : !l.available ? "Sotuvda yo'q"
@@ -372,6 +375,25 @@ async function renderCart() {
     </aside>
   </div>`;
   body.onclick = (e) => {
+    const clear = e.target.closest("[data-cclear]");
+    if (clear) {
+      const shopId = Number(clear.dataset.cclear);
+      const ids = new Set(lines.filter((l) => l.item.shop.id === shopId).map((l) => l.itemId));
+      const n = state.cart.filter((x) => ids.has(x.itemId)).length;
+      const d = modal(`<h2>Savatni tozalash</h2>
+        <p class="sub">Bu do'kondagi ${n} ta mahsulot savatdan o'chiriladi.</p>
+        <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button>
+          <button type="button" class="btn btn-danger" data-ok>O'chirish</button></div>`);
+      d.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-x]")) return d.close();
+        if (!ev.target.closest("[data-ok]")) return;
+        state.cart = state.cart.filter((x) => !ids.has(x.itemId));
+        saveCart();
+        d.close();
+        renderCart();
+      });
+      return;
+    }
     const line = e.target.closest(".cline");
     if (!line) return;
     const [itemId, variantId] = line.dataset.key.split(":").map(Number);
@@ -486,12 +508,15 @@ page(/^\/orders$/, async (m, params) => {
       body.innerHTML = `<div class="empty"><div class="big">📦</div><p>Hali buyurtmalar yo'q.</p><a class="btn btn-primary" href="/" data-link>Xarid qilish</a></div>`;
       return;
     }
-    body.innerHTML = orders.map((o) => `<article class="order fsec ${fresh.has(o.id) ? "fresh" : ""}">
+    const made = orders.filter((o) => fresh.has(o.id));
+    body.innerHTML = (made.length > 1 ? `<div class="note split-note"><span>🛍 Har bir do'kon uchun alohida buyurtma yaratildi, har birining o'z raqami va holati bor:</span>
+      ${made.map((o) => `<b>#${o.id}</b> — ${esc(o.shop.name)}`).join(", ")}</div>` : "") + orders.map((o) => `<article class="order fsec ${fresh.has(o.id) ? "fresh" : ""}">
       <header class="order-head">
         <div><b>Buyurtma #${o.id}</b> ${statusBadge(o)}<small>${fmtDate(o.createdAt)}</small></div>
         <a class="order-shop" href="/s/${esc(o.shop.slug)}" data-link>${esc(o.shop.name)}</a>
       </header>
       ${orderItemsHtml(o)}
+      ${o.edited ? `<div class="note edited-note">✏️ Sotuvchi buyurtmani o'zgartirdi (ba'zi mahsulotlar mavjud emas edi). Tafsilotlar «Buyurtma tarixi»da.</div>` : ""}
       <div class="order-meta">
         <span>${icon("pin", 16)} ${esc(o.customer.region)}, ${esc(o.customer.address)}</span>
         <span>${icon("clock", 16)} ${fmtDay(o.deliveryDate)}, ${esc(o.deliveryTime)}</span>

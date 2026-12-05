@@ -305,7 +305,7 @@ function cartPop(info, qty = 1) {
       else if (e.target.closest("[data-close]")) hide();
     });
     el.addEventListener("mouseenter", () => clearTimeout(cartPopTimer));
-    el.addEventListener("mouseleave", () => { cartPopTimer = setTimeout(hide, 2500); });
+    el.addEventListener("mouseleave", () => { cartPopTimer = setTimeout(hide, 2000); });
   }
   function hide() { el.classList.remove("show"); }
   const n = state.cart.reduce((a, l) => a + l.qty, 0);
@@ -320,7 +320,7 @@ function cartPop(info, qty = 1) {
   void el.offsetWidth; // restart the animation
   el.classList.add("show");
   clearTimeout(cartPopTimer);
-  cartPopTimer = setTimeout(hide, 4000);
+  cartPopTimer = setTimeout(hide, 2000);
 }
 
 /* ================================================================ router */

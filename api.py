@@ -174,11 +174,13 @@ def order_json(c, o, with_user=False):
         "customer": {"name": o["customer_name"], "phone": o["phone"], "region": o["region"], "address": o["address"]},
         "deliveryDate": o["delivery_date"], "deliveryTime": o["delivery_time"], "comment": o["comment"],
         "total": o["total"], "createdAt": o["created_at"], "updatedAt": o["updated_at"],
-        "items": [{"itemId": i["item_id"], "title": i["title"], "price": i["price"], "qty": i["qty"],
+        "editable": o["status"] in db.EDITABLE_STATUSES,
+        "edited": any(e["status"] == "edited" for e in events),
+        "items": [{"id": i["id"], "itemId": i["item_id"], "title": i["title"], "price": i["price"], "qty": i["qty"],
                    "image": i["image"], "sku": i["sku"] or i["cur_sku"] or "", "titleRu": i["title_ru"],
                    "variantId": i["variant_id"], "variant": i["variant"], "variantRu": i["variant_ru"]}
                   for i in items],
-        "events": [{"status": e["status"], "label": db.ORDER_STATUSES.get(e["status"], e["status"]),
+        "events": [{"status": e["status"], "label": db.EVENT_LABELS.get(e["status"], e["status"]),
                     "actor": e["actor"], "note": e["note"], "createdAt": e["created_at"]} for e in events],
     }
     if with_user:
@@ -524,6 +526,20 @@ def validate_shop(d, creating):
     return out
 
 
+SLUG_RE = r"[a-z0-9][a-z0-9_-]{2,29}"
+
+
+@route("GET", r"/api/slug-check")
+def slug_check(req):
+    """live check of a shop address while the seller types it"""
+    slug = s(req.query.get("slug"), 30).lower()
+    if not re.fullmatch(SLUG_RE, slug):
+        return {"ok": False, "error": "Do'kon manzili 3–30 ta lotin harfi, raqam, '-' yoki '_' dan iborat bo'lsin"}
+    if slug in RESERVED_SLUGS or req.c.execute("SELECT 1 FROM shops WHERE slug=?", (slug,)).fetchone():
+        return {"ok": False, "error": "Bu manzil band, boshqasini tanlang"}
+    return {"ok": True}
+
+
 @route("POST", r"/api/shops", role="user")
 def create_shop(req):
     if req.c.execute("SELECT 1 FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone():
@@ -787,6 +803,12 @@ def check_sku(req, sku, item_id=0):
 def create_item(req):
     d = validate_item(req.body)
     check_sku(req, d["sku"])
+    iid = insert_item(req, d)
+    return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone(), c=req.c)
+
+
+def insert_item(req, d):
+    """d: output of validate_item -> new item id (also used by the Excel import)"""
     cur = req.c.execute(
         """INSERT INTO items (shop_id, title, title_ru, sku, description, description_ru, price, old_price, images,
            stock, active, options, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -797,7 +819,7 @@ def create_item(req):
     if not d["sku"]:
         req.c.execute("UPDATE items SET sku=? WHERE id=?", (sku, iid))
     save_variants(req, iid, sku, d["variants"])
-    return 201, item_json(req.c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone(), c=req.c)
+    return iid
 
 
 def own_item(req, item_id):
@@ -992,6 +1014,58 @@ def set_order_status(req, o, status, actor):
     cust = req.c.execute("SELECT tg_id FROM users WHERE id=?", (o["user_id"],)).fetchone()
     auth.notify_telegram(cust["tg_id"] if cust else None,
                          f"📦 Buyurtma #{o['id']}: <b>{db.ORDER_STATUSES[status]}</b>")
+    return order_json(req.c, req.c.execute("SELECT * FROM orders WHERE id=?", (o["id"],)).fetchone())
+
+
+@route("POST", r"/api/seller/orders/(\d+)/edit", role="seller")
+def seller_order_edit(req, oid):
+    """the seller lowers quantities / removes lines that turned out to be unavailable.
+    body: {"items": [{"id": <order item id>, "qty": <new qty, 0 = remove>}], "note": "..."}"""
+    o = req.c.execute("SELECT * FROM orders WHERE id=? AND shop_id=?", (int(oid), req.shop["id"])).fetchone()
+    if not o:
+        fail("Buyurtma topilmadi", 404)
+    if o["status"] not in db.EDITABLE_STATUSES:
+        fail("Faqat yangi yoki tasdiqlangan buyurtmani o'zgartirish mumkin")
+    rows = {r["id"]: r for r in req.c.execute("SELECT * FROM order_items WHERE order_id=?", (o["id"],))}
+    new_qty = {}
+    for ln in (req.body.get("items") or [])[:100]:
+        iid, q = to_int(ln.get("id")), to_int(ln.get("qty"), -1)
+        if iid not in rows:
+            fail("Buyurtmadagi mahsulot topilmadi")
+        if not 0 <= q <= rows[iid]["qty"]:
+            fail("Sonini faqat kamaytirish mumkin")
+        new_qty[iid] = q
+    changes = {iid: q for iid, q in new_qty.items() if q != rows[iid]["qty"]}
+    if not changes:
+        fail("Hech narsa o'zgartirilmadi")
+    if all(new_qty.get(iid, r["qty"]) == 0 for iid, r in rows.items()):
+        fail("Barcha mahsulotlarni olib tashlab bo'lmaydi — buyurtmani bekor qiling")
+
+    notes = []
+    for iid, q in changes.items():
+        r = rows[iid]
+        back = r["qty"] - q                      # put the freed pieces back on the shelf
+        if r["variant_id"]:
+            req.c.execute("UPDATE item_variants SET stock = stock + ? WHERE id=?", (back, r["variant_id"]))
+        if r["item_id"]:
+            req.c.execute("UPDATE items SET stock = stock + ? WHERE id=?", (back, r["item_id"]))
+        name = r["title"] + (f" ({r['variant']})" if r["variant"] else "")
+        if q == 0:
+            req.c.execute("DELETE FROM order_items WHERE id=?", (iid,))
+            notes.append(f"«{name}» olib tashlandi")
+        else:
+            req.c.execute("UPDATE order_items SET qty=? WHERE id=?", (q, iid))
+            notes.append(f"«{name}»: {r['qty']} → {q} dona")
+    total = req.c.execute("SELECT COALESCE(SUM(price * qty), 0) FROM order_items WHERE order_id=?",
+                          (o["id"],)).fetchone()[0]
+    req.c.execute("UPDATE orders SET total=?, updated_at=? WHERE id=?", (total, now(), o["id"]))
+    reason = s(req.body.get("note"), 300)
+    note = "; ".join(notes) + (f". Sabab: {reason}" if reason else "")
+    add_event(req.c, o["id"], "edited", "seller", note)
+    cust = req.c.execute("SELECT tg_id FROM users WHERE id=?", (o["user_id"],)).fetchone()
+    auth.notify_telegram(cust["tg_id"] if cust else None,
+                         f"✏️ Buyurtma #{o['id']} o'zgartirildi\n{html.escape(note)}\n"
+                         f"Yangi summa: {f'{total:,}'.replace(',', ' ')} so'm")
     return order_json(req.c, req.c.execute("SELECT * FROM orders WHERE id=?", (o["id"],)).fetchone())
 
 

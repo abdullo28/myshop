@@ -14,6 +14,10 @@ ORDER_STATUSES = {
     "delivered": "Yetkazildi",
     "cancelled": "Bekor qilindi",
 }
+# history entries that are not a status change
+EVENT_LABELS = {**ORDER_STATUSES, "edited": "Buyurtma o'zgartirildi"}
+# statuses in which the seller may still change the order contents
+EDITABLE_STATUSES = ("new", "confirmed")
 # seller may move an order only forward along this chain (or cancel it)
 ORDER_FLOW = {
     "new": ("confirmed", "cancelled"),

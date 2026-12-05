@@ -16,9 +16,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import api  # noqa: F401  (registers routes)
+import bulk  # noqa: F401  (Excel import / export routes)
 import auth
 import db
-from web import ROUTES, HttpError, Request
+from web import ROUTES, FileResult, HttpError, Request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -54,6 +55,16 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Set-Cookie", c)
         self.end_headers()
         self.wfile.write(body)
+
+    def send_file(self, f):
+        from urllib.parse import quote
+        self.send_response(200)
+        self.send_header("Content-Type", f.ctype)
+        self.send_header("Content-Length", str(len(f.data)))
+        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(f.filename)}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(f.data)
 
     # ------------------------------------------------------------ static
     def do_GET(self):
@@ -148,6 +159,8 @@ class Handler(SimpleHTTPRequestHandler):
             if isinstance(result, tuple):
                 status, result = result
             c.commit()
+            if isinstance(result, FileResult):
+                return self.send_file(result)
             self.send_json(result, status, req.set_cookies)
         except HttpError as e:
             c.rollback()

@@ -94,7 +94,7 @@ function slideHtml(v) {
       <div class="caption">
         <div class="t">${esc(v.title)}</div>
         <div class="v">${fmtNum(v.views)} ko'rish</div>
-        <button class="shop-pill" data-act="sheet">${I.bag} Mahsulotlar (${v.products.length})</button>
+        ${vprodHtml(v)}
       </div>
     </div>
     <div class="rail">
@@ -138,6 +138,48 @@ for (const ev of ["pointerdown", "pointerup", "touchend", "keydown", "click"]) {
   }, { capture: true });
 }
 
+/* ---------- Instagram: its embed is a whole post card (profile header, likes, comment box).
+   The card is loaded at a fixed 400px width, where the video sits at a known place
+   (a 400x500 frame under the 54px header, the 9:16 video centred in it), and is then
+   scaled and shifted so that only the video fills the slide. */
+const IG = { w: 400, h: 1000, vx: 200, vy: 54 + 250, vw: 281.25, vh: 500 };
+function fitInstagram(box) {
+  const f = box.querySelector("iframe.ig");
+  if (!f) return;
+  const B = box.clientWidth, H = box.clientHeight;
+  const s = Math.max(B / IG.vw, H / IG.vh);
+  f.style.transform = `translate(${B / 2 - IG.vx * s}px, ${H / 2 - IG.vy * s}px) scale(${s})`;
+}
+const igResize = new ResizeObserver((entries) => entries.forEach((e) => fitInstagram(e.target)));
+
+/* phone: the video's products on top of it; several products -> swipe or ‹ › buttons */
+const VP_HIDE = `<button type="button" class="vp-hide" data-act="prod-hide" aria-label="Mahsulotni yashirish">Yashirish <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>`;
+function vprodHtml(v) {
+  const n = v.products.length;
+  if (!n) return "";
+  // hidden card -> a small "Mahsulotlar" chip in the corner brings it back (body.prod-hidden, for all videos)
+  const show = `<button type="button" class="vp-show" data-act="prod-show">${I.bag} Mahsulotlar (${n})</button>`;
+  if (n === 1) return `<div class="vprod">${VP_HIDE}${productHtml(v.products[0])}</div>${show}`;
+  return `<div class="vprod multi">${VP_HIDE}
+    <div class="vp-track">${v.products.map((p) => `<div class="vp-slide">${productHtml(p)}</div>`).join("")}</div>
+    <button type="button" class="vp-arrow prev" data-vp="-1" aria-label="Oldingi mahsulot" hidden>${I.up}</button>
+    <button type="button" class="vp-arrow next" data-vp="1" aria-label="Keyingi mahsulot">${I.up}</button>
+    <div class="vp-dots">${v.products.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}<span>1/${n}</span></div>
+  </div>${show}`;
+}
+function vprodSync(track) {
+  const box = track.closest(".vprod");
+  const n = track.children.length;
+  const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+  box.querySelectorAll(".vp-dots i").forEach((d, j) => d.classList.toggle("on", j === i));
+  box.querySelector(".vp-dots span").textContent = `${i + 1}/${n}`;
+  box.querySelector(".vp-arrow.prev").hidden = i <= 0;
+  box.querySelector(".vp-arrow.next").hidden = i >= n - 1;
+}
+document.addEventListener("scroll", (e) => {
+  if (e.target.classList?.contains("vp-track")) vprodSync(e.target);
+}, { capture: true, passive: true });
+
 function onSlideVisible(entries) {
   for (const e of entries) {
     const box = e.target.querySelector(".vbox");
@@ -146,10 +188,12 @@ function onSlideVisible(entries) {
       const v = state.feed.find((x) => x.id === id);
       if (location.pathname !== "/v/" + id) history.replaceState({}, "", "/v/" + id);
       if (!box.querySelector("iframe")) {
+        const ig = v.source === "instagram";
         box.querySelector(".caption").insertAdjacentHTML("beforebegin",
-          `<iframe src="${esc(embedUrl(v))}" allow="autoplay; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen title="Video"></iframe>`);
+          `<iframe src="${esc(embedUrl(v))}" ${ig ? 'class="ig" scrolling="no"' : ""} allow="autoplay; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen title="Video"></iframe>`);
         const f = box.querySelector("iframe");
-        f.addEventListener("load", () => { applySound(f); setTimeout(() => applySound(f), 700); setTimeout(() => applySound(f), 1600); });
+        if (ig) { fitInstagram(box); igResize.observe(box); }
+        else f.addEventListener("load", () => { applySound(f); setTimeout(() => applySound(f), 700); setTimeout(() => applySound(f), 1600); });
       }
       if (state.current?.id !== id) showInfo(v);
       if (!viewed.has(id)) {
@@ -158,6 +202,7 @@ function onSlideVisible(entries) {
       }
     } else {
       box.querySelector("iframe")?.remove();
+      igResize.unobserve(box);
     }
   }
 }
@@ -287,6 +332,9 @@ async function quickView(itemId) {
   let it;
   try { it = await api("/api/items/" + itemId); } catch (err) { return toast(err.message); }
   closeQuickView();
+  const phone = matchMedia("(max-width: 900px)").matches;
+  const fromCard = phone && !info.classList.contains("open");
+  if (phone) openSheet();
   const imgs = it.images.length ? it.images : [""];
   const sh = it.shop;
   const desc = L(it.description, it.descriptionRu);
@@ -294,6 +342,7 @@ async function quickView(itemId) {
   const qv = document.createElement("div");
   qv.className = "qv";
   qv.id = "qv";
+  if (fromCard) qv.dataset.fromCard = "1";
   qv.innerHTML = `
     <button type="button" class="qv-x" data-qv-close aria-label="Yopish">${I.close}</button>
     <div class="qv-scroll">
@@ -338,6 +387,7 @@ function closeQuickView() {
   const qv = $("#qv");
   if (!qv) return;
   qv.id = "";
+  if (qv.dataset.fromCard) closeSheet();
   qv.classList.remove("show");
   setTimeout(() => qv.remove(), 250);
 }
@@ -348,9 +398,20 @@ app.addEventListener("click", async (e) => {
   const tabBtn = e.target.closest(".info .tabs button");
   if (tabBtn) { state.tab = tabBtn.dataset.tab; return renderTab(); }
 
+  const vpBtn = e.target.closest("[data-vp]");
+  if (vpBtn) {
+    const track = vpBtn.closest(".vprod").querySelector(".vp-track");
+    track.scrollBy({ left: Number(vpBtn.dataset.vp) * track.clientWidth, behavior: "smooth" });
+    return;
+  }
+
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const act = el.dataset.act;
+  if (act === "prod-hide" || act === "prod-show") {
+    document.body.classList.toggle("prod-hidden", act === "prod-hide");
+    return;
+  }
 
   if (act === "add-cart") {
     // feed product row or catalog card: take the name and picture from it for the pop-up

@@ -22,7 +22,8 @@ function shopFormHtml(sh = {}, creating) {
           <div class="field"><label>Do'kon nomi *</label><input name="name" maxlength="60" value="${esc(sh.name || "")}" required placeholder="Masalan: Moda Butik"></div>
           ${creating ? `<div class="field"><label>Do'kon manzili *</label>
             <div class="slug-in"><span>myshop.uz/s/</span><input name="slug" maxlength="30" required placeholder="moda-butik"></div>
-            <div class="hint">Lotin harflari, raqam va «-». Keyin o'zgartirib bo'lmaydi.</div></div>`
+            <div class="hint">Lotin harflari, raqam va «-». Keyin o'zgartirib bo'lmaydi.</div>
+            <div class="slug-msg" id="slugMsg" hidden></div></div>`
           : `<div class="field"><label>Do'kon manzili</label><div class="slug-in"><span>myshop.uz/s/</span><input value="${esc(sh.slug)}" disabled></div></div>`}
         </div>
       </div>
@@ -45,8 +46,27 @@ function shopFormHtml(sh = {}, creating) {
 function bindShopForm(form, onSubmit) {
   const name = form.name, slug = form.slug;
   let slugTouched = false;
-  slug?.addEventListener("input", () => { slugTouched = true; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""); });
-  name.addEventListener("input", () => { if (slug && !slugTouched) slug.value = translit(name.value); });
+  /* live check: "Bu manzil band" right while typing (debounced, ignores stale answers) */
+  const msg = $("#slugMsg", form);
+  let checkTimer, checkSeq = 0;
+  const checkSlug = () => {
+    clearTimeout(checkTimer);
+    const v = slug.value.trim();
+    if (!v) { msg.hidden = true; slug.closest(".slug-in").classList.remove("bad", "good"); return; }
+    checkTimer = setTimeout(async () => {
+      const seq = ++checkSeq;
+      let r;
+      try { r = await api("/api/slug-check?slug=" + encodeURIComponent(v)); } catch { return; }
+      if (seq !== checkSeq || slug.value.trim() !== v) return;
+      msg.hidden = false;
+      msg.className = "slug-msg " + (r.ok ? "good" : "bad");
+      msg.textContent = r.ok ? "Manzil bo'sh ✓" : r.error;
+      slug.closest(".slug-in").classList.toggle("bad", !r.ok);
+      slug.closest(".slug-in").classList.toggle("good", r.ok);
+    }, 350);
+  };
+  slug?.addEventListener("input", () => { slugTouched = true; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""); checkSlug(); });
+  name.addEventListener("input", () => { if (slug && !slugTouched) { slug.value = translit(name.value); checkSlug(); } });
   $("#logoFile", form).addEventListener("change", async (e) => {
     try {
       const url = await uploadImage(e.target.files[0]);
@@ -226,18 +246,12 @@ function orderRowHtml(o) {
 function orderDrawer(order, onChange) {
   const d = modal(`<div class="drawer-body" id="drBody"></div>`, { drawer: true });
   const body = $("#drBody", d);
-  const render = (o) => {
-    const tel = o.customer.phone.replace(/\s/g, "");
-    const qty = o.items.reduce((a, i) => a + i.qty, 0);
-    body.innerHTML = `
-      <header class="dr-head">
-        <h2>Buyurtma № ${o.id}</h2>
-        <div class="dr-meta">${statusBadge(o)}<small>${fmtDate(o.createdAt)}</small></div>
-      </header>
-      ${o.next.length ? `<div class="dr-acts">${o.next.map((st) => `<button class="btn ${st === "cancelled" ? "danger" : "btn-primary"}" data-st="${st}">${ACTION_LABEL[st]}</button>`).join("")}</div>` : ""}
-
-      <section class="dr-sec">
-        <h3>Mahsulotlar <span>${qty} dona</span></h3>
+  let cur = order;
+  let draft = null; // edit mode: { [order item id]: qty }
+  const itemsView = (o) => `
+        <h3>Mahsulotlar <span>${o.items.reduce((a, i) => a + i.qty, 0)} dona</span>
+          ${o.editable ? `<button type="button" class="btn sm" data-edit>${icon("edit", 15)} O'zgartirish</button>` : ""}</h3>
+        ${o.edited ? `<div class="note edited-note">✏️ Buyurtma sotuvchi tomonidan o'zgartirilgan — tafsilotlar «Tarix» bo'limida</div>` : ""}
         ${o.items.map((i) => `<div class="dr-item">${sthumb(i.image)}
           <div class="dr-item-t">${i.itemId ? `<a href="/p/${i.itemId}" target="_blank" class="tname">${esc(L(i.title, i.titleRu))}</a>` : `<span class="tname">${esc(L(i.title, i.titleRu))}</span>`}
             ${i.variant ? `<small class="vlabel">${esc(L(i.variant, i.variantRu))}</small>` : ""}
@@ -245,8 +259,39 @@ function orderDrawer(order, onChange) {
             <small>${i.qty} × ${fmtPrice(i.price)}</small></div>
           <b>${fmtPrice(i.price * i.qty)}</b></div>`).join("")}
         <div class="dr-total"><span>Jami</span><b>${fmtPrice(o.total)}</b></div>
-        <small class="muted">To'lov — qabul qilganda (naqd yoki karta)</small>
-      </section>
+        <small class="muted">To'lov — qabul qilganda (naqd yoki karta)</small>`;
+  const itemsEdit = (o) => {
+    const total = o.items.reduce((a, i) => a + i.price * draft[i.id], 0);
+    return `
+        <h3>Buyurtmani o'zgartirish</h3>
+        <div class="note">Yo'q bo'lgan mahsulotni olib tashlang yoki sonini kamaytiring. Ombordagi qoldiq avtomatik qaytariladi, xaridor o'zgarishni ko'radi.</div>
+        ${o.items.map((i) => {
+          const q = draft[i.id];
+          return `<div class="dr-item ${q ? "" : "removed"}" data-oi="${i.id}">${sthumb(i.image)}
+          <div class="dr-item-t"><span class="tname">${esc(L(i.title, i.titleRu))}</span>
+            ${i.variant ? `<small class="vlabel">${esc(L(i.variant, i.variantRu))}</small>` : ""}
+            ${q ? `<small>${fmtPrice(i.price)} · buyurtmada ${i.qty} dona</small>` : `<small class="warn">Olib tashlanadi</small>`}</div>
+          ${q ? `<div class="qty sm"><button type="button" data-dq="-1">−</button><span>${q}</span><button type="button" data-dq="1" ${q >= i.qty ? "disabled" : ""}>+</button></div>
+            <button type="button" class="icon-btn" data-drm title="Olib tashlash" aria-label="Olib tashlash">${I.trash}</button>`
+            : `<button type="button" class="btn sm" data-dundo>Qaytarish</button>`}</div>`;
+        }).join("")}
+        <div class="dr-total"><span>Yangi summa</span><b>${fmtPrice(total)}</b></div>
+        <div class="field"><label>Sababi (xaridor ko'radi)</label><input id="editNote" maxlength="300" placeholder="Masalan: qora rangi tugab qoldi"></div>
+        <div class="form-error" id="editErr"></div>
+        <div class="dr-acts"><button type="button" class="btn" data-ecancel>Bekor qilish</button>
+          <button type="button" class="btn btn-primary" data-esave>Saqlash</button></div>`;
+  };
+  const render = (o) => {
+    cur = o;
+    const tel = o.customer.phone.replace(/\s/g, "");
+    body.innerHTML = `
+      <header class="dr-head">
+        <h2>Buyurtma № ${o.id}</h2>
+        <div class="dr-meta">${statusBadge(o)}<small>${fmtDate(o.createdAt)}</small></div>
+      </header>
+      ${o.next.length && !draft ? `<div class="dr-acts">${o.next.map((st) => `<button class="btn ${st === "cancelled" ? "danger" : "btn-primary"}" data-st="${st}">${ACTION_LABEL[st]}</button>`).join("")}</div>` : ""}
+
+      <section class="dr-sec ${draft ? "editing" : ""}">${draft ? itemsEdit(o) : itemsView(o)}</section>
 
       <section class="dr-sec">
         <h3>Xaridor</h3>
@@ -276,6 +321,44 @@ function orderDrawer(order, onChange) {
   body.addEventListener("click", async (e) => {
     const c = e.target.closest("[data-copy]");
     if (c) return copyText(c.dataset.copy);
+    /* edit mode */
+    if (e.target.closest("[data-edit]")) {
+      draft = Object.fromEntries(cur.items.map((i) => [i.id, i.qty]));
+      return render(cur);
+    }
+    if (e.target.closest("[data-ecancel]")) { draft = null; return render(cur); }
+    const row = e.target.closest("[data-oi]");
+    if (row && draft) {
+      const id = Number(row.dataset.oi);
+      const max = cur.items.find((i) => i.id === id).qty;
+      const dq = e.target.closest("[data-dq]");
+      const keep = $("#editNote", body).value;
+      if (dq) draft[id] = Math.max(0, Math.min(max, draft[id] + Number(dq.dataset.dq)));
+      else if (e.target.closest("[data-drm]")) draft[id] = 0;
+      else if (e.target.closest("[data-dundo]")) draft[id] = max;
+      else return;
+      render(cur);
+      $("#editNote", body).value = keep;
+      return;
+    }
+    const save = e.target.closest("[data-esave]");
+    if (save) {
+      const err = $("#editErr", body);
+      const items = cur.items.filter((i) => draft[i.id] !== i.qty).map((i) => ({ id: i.id, qty: draft[i.id] }));
+      if (!items.length) { err.textContent = "Hech narsa o'zgartirilmadi"; err.classList.add("show"); return; }
+      if (cur.items.every((i) => !draft[i.id])) {
+        err.textContent = "Barcha mahsulotlarni olib tashlab bo'lmaydi — buyurtmani bekor qiling"; err.classList.add("show"); return;
+      }
+      return withBusy(save, async () => {
+        try {
+          const o = await post(`/api/seller/orders/${order.id}/edit`, { items, note: $("#editNote", body).value.trim() });
+          draft = null;
+          toast("Buyurtma o'zgartirildi");
+          render(o);
+          onChange();
+        } catch (ex) { err.textContent = ex.message; err.classList.add("show"); }
+      });
+    }
     const b = e.target.closest("[data-st]");
     if (!b) return;
     let note = "";
@@ -294,6 +377,58 @@ function orderDrawer(order, onChange) {
   });
 }
 
+/* ---------- Excel: download a file, fill it in, upload it back (prices / new products) */
+function excelModal(o) {
+  const d = modal(`<h2>${esc(o.title)}</h2>
+    <div class="xsteps">
+      <div class="xstep"><small>1-QADAM</small><b>${esc(o.step1)}</b><p>${esc(o.step1Sub)}</p>
+        <a class="btn btn-primary sm" href="${o.file}" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg> Faylni yuklab olish</a></div>
+      <div class="xstep"><small>2-QADAM</small><b>${esc(o.step2)}</b><p>${esc(o.step2Sub)}</p></div>
+      <div class="xstep"><small>3-QADAM</small><b>${esc(o.step3)}</b><p>${esc(o.step3Sub)}</p></div>
+    </div>
+    <label class="xdrop" id="xDrop">
+      <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden id="xFile">
+      <span class="xplus">+</span><b id="xName">Tayyor faylni biriktiring</b>
+      <small>Plyusni bosing yoki faylni shu yerga tashlang</small>
+    </label>
+    <div class="xresult" id="xRes" hidden></div>
+    <div class="modal-foot"><button type="button" class="btn" data-x>Yopish</button>
+      <button type="button" class="btn btn-primary" id="xUp" disabled>Yuklash</button></div>`, { wide: true });
+  let file = null;
+  const res = $("#xRes", d);
+  const pick = (f) => {
+    if (!f) return;
+    if (!/\.xlsx$/i.test(f.name)) { toast("Excel (.xlsx) faylni tanlang"); return; }
+    file = f;
+    $("#xName", d).textContent = f.name;
+    $("#xDrop", d).classList.add("has");
+    $("#xUp", d).disabled = false;
+    res.hidden = true;
+  };
+  $("#xFile", d).addEventListener("change", (e) => pick(e.target.files[0]));
+  const drop = $("#xDrop", d);
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); });
+  d.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) d.close(); });
+  $("#xUp", d).addEventListener("click", (e) => withBusy(e.currentTarget, async () => {
+    try {
+      const r = await fetch(o.upload, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } })
+        .then(async (x) => { const j = await x.json(); if (!x.ok) throw new Error(j.error || "Xatolik"); return j; });
+      res.hidden = false;
+      if (r.ok) {
+        res.className = "xresult good";
+        res.innerHTML = `✅ ${esc(o.done(r))}`;
+        o.onDone?.();
+      } else {
+        res.className = "xresult bad";
+        res.innerHTML = `<b>Faylda xatolar bor — hech narsa o'zgartirilmadi. Tuzatib, qayta yuklang:</b>
+          <ul>${r.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${r.more ? `<small>… yana ${r.more} ta xato</small>` : ""}`;
+      }
+    } catch (err) { res.hidden = false; res.className = "xresult bad"; res.textContent = err.message; }
+  }));
+}
+
 /* ---------- items */
 const ITEM_TABS = [
   ["", "Barcha mahsulotlar", () => true],
@@ -310,7 +445,15 @@ function itemStatus(it) {
 }
 
 async function sellerItems(box, params) {
-  $("#spActs").innerHTML = `<button class="btn btn-primary" id="newItem">${icon("plus", 18)} Mahsulot qo'shish</button>`;
+  $("#spActs").innerHTML = `<button class="btn" id="bulkPrices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1M18.5 3v4.2h-4.2M5.5 21v-4.2h4.2"/></svg> Narxlarni yangilash</button>
+    <div class="split-btn">
+      <button class="btn btn-primary" id="newItem">${icon("plus", 18)} Mahsulot qo'shish</button>
+      <button class="btn btn-primary" id="newItemMore" aria-label="Boshqa usullar">▾</button>
+      <div class="dd-menu" id="newItemMenu" hidden>
+        <button type="button" data-new="manual">${icon("edit", 16)} Qo'lda yaratish</button>
+        <button type="button" data-new="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg> Fayldan yuklash (Excel)</button>
+      </div>
+    </div>`;
   let tab = params.get("tab") || "";
   let q = "";
   let items = [];
@@ -344,6 +487,44 @@ async function sellerItems(box, params) {
   const load = async () => { items = await api("/api/seller/items"); draw(); };
   await load();
   $("#newItem").addEventListener("click", () => navigate("/seller/items/new"));
+  const menu = $("#newItemMenu");
+  const more = $("#newItemMore");
+  const setMenu = (open) => { menu.hidden = !open; more.setAttribute("aria-expanded", open); };
+  more.addEventListener("click", (e) => { e.stopPropagation(); setMenu(menu.hidden); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
+  document.addEventListener("click", () => setMenu(false));
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-new]");
+    if (!b) return;
+    setMenu(false);
+    if (b.dataset.new === "manual") return navigate("/seller/items/new");
+    excelModal({
+      title: "Mahsulotlarni fayldan yaratish",
+      step1: "Excel shablonini yuklab oling",
+      step1Sub: "Shablon orqali bir nechta mahsulotni bir vaqtda yaratasiz. Avval «Yo'riqnoma» varag'ini o'qib chiqing.",
+      file: "/api/seller/items-template.xlsx",
+      step2: "Mahsulotlar ma'lumotini shablonga kiriting",
+      step2Sub: "Har bir qator — bitta SKU. * belgili ustunlarni bo'sh qoldirmang. Ustunlar nomi va tartibini o'zgartirmang.",
+      step3: "Tayyor faylni yuklang",
+      step3Sub: "Barcha qatorlar xatosiz bo'lsa, mahsulotlar darhol do'koningizda yaratiladi.",
+      upload: "/api/seller/items-import",
+      done: (r) => `${r.created} ta mahsulot yaratildi`,
+      onDone: load,
+    });
+  });
+  $("#bulkPrices").addEventListener("click", () => excelModal({
+    title: "Narxlarni yangilash",
+    step1: "Excel faylni yuklab oling",
+    step1Sub: "Faylda barcha mahsulotlaringiz va ularning variantlari joriy narxlari bilan bor.",
+    file: "/api/seller/prices.xlsx",
+    step2: "Faylda narxlarni o'zgartiring",
+    step2Sub: "Har bir qator — bitta SKU. Kerakli qatorlarda yangi narxni yozing va faylni saqlang. Narxni bo'sh qoldirmang.",
+    step3: "Faylni qayta yuklang",
+    step3Sub: "O'zgargan narxlar yuklangandan so'ng darhol saytda yangilanadi.",
+    upload: "/api/seller/prices",
+    done: (r) => r.updated ? `${r.updated} ta narx yangilandi` : "Narxlar o'zgarmagan",
+    onDone: load,
+  }));
   $("#itTabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
     if (!b) return;
