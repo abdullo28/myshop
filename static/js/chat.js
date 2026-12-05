@@ -949,8 +949,9 @@ const CHAT_ACTION = {
   cancel: ["❌", "Buyurtma bekor qilindi", "Bekor qilish", "Sabab CRM statistikasida ko'rinadi"],
   returned: ["↩️", "Vozvrat qabul qilindi", "Vozvrat", "Mahsulot qaytarildi — sababi bilan"],
   refunded: ["💸", "Pul qaytarildi", "Pulni qaytarish", "To'lov qaytarilgani belgilanadi"],
+  delivery: ["📝", "Yetkazish ma'lumoti yangilandi", "Kuryer ma'lumotini tahrirlash", "Trek raqam, narx yoki chek rasmini qo'shish / o'zgartirish"],
 };
-const ACTION_FORM = new Set(["paid", "shipping", "cancel", "returned", "refunded"]);
+const ACTION_FORM = new Set(["paid", "shipping", "cancel", "returned", "refunded", "delivery"]);
 const COURIERS = ["Yandex Dostavka", "Express24", "BTS Express", "Fargo", "UzPost", "Starex", "O'z kuryerimiz"];
 const DLV_PAYER = { buyer: "Xaridor to'laydi", seller: "Sotuvchi to'laydi" };
 /* courier info of a shipped order: chat card, order pages, CRM drawer */
@@ -964,10 +965,71 @@ function deliveryHtml(v) {
       ${v.tracking ? `<div><span>Trek raqam:</span> <b translate="no">${esc(v.tracking)}</b></div>` : ""}
       ${fee ? `<div><span>Yetkazish:</span> <b>${fee}</b></div>` : ""}</div></div>`;
 }
+/* the courier fields: the "on the way" command, and editing them later (tracking number known later, a typo) */
+function deliveryFieldsHtml(v = {}) {
+  const payer = v.payer || "buyer";
+  return `<div class="field"><label for="caSvc">Yetkazib berish xizmati</label>
+      <div class="ask-quick">${COURIERS.map((c) => `<button type="button" data-svc="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+      <input id="caSvc" maxlength="60" value="${esc(v.service || "")}" placeholder="Masalan: BTS Express" translate="no"></div>
+    <div class="field"><label for="caTrack">Trek / yuk xati raqami</label><input id="caTrack" maxlength="60" value="${esc(v.tracking || "")}" placeholder="Masalan: BTS-123456" translate="no"></div>
+    <div class="field"><label for="caFee">Yetkazish narxi</label><input id="caFee" inputmode="numeric" value="${v.fee ? fmtMoney(v.fee) : ""}" placeholder="0 — bepul bo'lsa bo'sh qoldiring"></div>
+    <div class="field"><label>Yetkazishni kim to'laydi?</label><div class="dlv-pay">${Object.entries(DLV_PAYER).map(([k, l]) =>
+      `<label class="rp-opt"><input type="radio" name="payer" value="${k}" ${k === payer ? "checked" : ""}><span><b>${l}</b></span></label>`).join("")}</div></div>
+    <div class="field"><label>Chek yoki yuk xati rasmi</label>
+      <label class="btn sm dlv-up"><input type="file" id="caPhoto" accept="image/*" hidden>📷 <span>${v.photo ? "Rasmni almashtirish" : "Rasm biriktirish"}</span></label>
+      <div id="caPhPrev" class="dlv-prev" hidden></div></div>`;
+}
+/* wires the fields of deliveryFieldsHtml inside form f -> a function that reads them */
+function bindDelivery(f, v = {}) {
+  let photo = v.photo || "";
+  const prev = $("#caPhPrev", f);
+  const show = () => {
+    prev.hidden = !photo;
+    prev.innerHTML = photo ? `<img src="${esc(photo)}" alt=""><button type="button" class="icon-btn sm" data-ph-x aria-label="Olib tashlash">${icon("close", 16)}</button>` : "";
+  };
+  show();
+  f.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-svc]");
+    if (b) $("#caSvc", f).value = b.dataset.svc;
+    if (e.target.closest("[data-ph-x]")) { photo = ""; $("#caPhoto", f).value = ""; show(); }
+  });
+  $("#caPhoto", f).addEventListener("change", async (e) => {
+    prev.hidden = false;
+    prev.innerHTML = '<div class="skeleton" style="width:72px;height:72px;border-radius:10px"></div>';
+    try { photo = await uploadImage(e.target.files[0]); } catch (err) { formError(f, err.message); }
+    show();
+  });
+  return () => ({ service: $("#caSvc", f).value.trim(), tracking: $("#caTrack", f).value.trim(),
+    fee: $("#caFee", f).value.replace(/\s/g, ""), payer: $("input[name=payer]:checked", f)?.value || "", photo });
+}
+/* CRM drawer / orders page: edit the courier info -> the buyer gets a line in the chat */
+function editDelivery(deal, done) {
+  const m = modal(`<h2>📝 Kuryer ma'lumoti</h2>
+    <form class="form" id="caF" novalidate>${deliveryFieldsHtml(deal.delivery || {})}
+      <p class="muted">Saqlangach, xaridorga chatda yangilangan ma'lumot boradi.</p>
+      <div class="form-error"></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Saqlash</button></div>
+    </form>`);
+  const f = $("#caF", m);
+  $("[data-x]", m).addEventListener("click", () => m.close());
+  const read = bindDelivery(f, deal.delivery || {});
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy(e.submitter, async () => {
+      try {
+        const r = await api(`/api/crm/deals/${deal.id}/delivery`, { method: "PUT", body: JSON.stringify(read()) });
+        m.close();
+        toast(r.notified ? "Saqlandi — xaridorga chatda xabar yuborildi" : "Saqlandi");
+        done?.(r.delivery);
+      } catch (err) { formError(f, err.message); }
+    });
+  });
+}
 const PAY_BADGE = { paid: ["paid", "💳 To'langan"], refunded: ["refunded", "💸 Pul qaytarilgan"] };
 const NOTE_HINT = {
   accept: "Masalan: ertaga 14:00 gacha tayyor bo'ladi", paid: "Masalan: Click orqali qabul qilindi",
   shipping: "Masalan: kuryer bugun 18:00 gacha yetkazadi", delivered: "Masalan: xaridingiz uchun rahmat!",
+  delivery: "Masalan: trek raqam qo'shildi",
   cancel: "Xaridorga qisqa tushuntirish", returned: "Masalan: pul 3 kun ichida qaytariladi", refunded: "Masalan: kartangizga qaytarildi",
 };
 
@@ -997,7 +1059,7 @@ function paintDealBar(bar, info, side) {
       <span class="dbar-l1"><span class="dbar-st st-${esc(d.stage)}">${esc(info.stages[d.stage] || d.stage)}</span>
         <b>${fmtPrice(d.total)}</b>${PAY_BADGE[d.payment] ? `<span class="dbar-pay ${PAY_BADGE[d.payment][0]}">${PAY_BADGE[d.payment][1]}</span>` : ""}</span>
       <small><span>#${d.id}</span> · <span translate="no">${esc(what)}</span></small></button>
-    ${list}${p ? `<button type="button" class="btn sm btn-primary dbar-next" data-ca="${p}">${CHAT_ACTION[p][0]} <span>${CHAT_ACTION[p][2]}</span></button>` : ""}
+    ${list}${d.actions.includes("delivery") ? `<button type="button" class="icon-btn dbar-more" data-ca="delivery" aria-label="Kuryer ma'lumoti" title="${d.delivery?.tracking ? "Kuryer ma'lumotini tahrirlash" : "Trek raqam qo'shish"}">📝</button>` : ""}${p ? `<button type="button" class="btn sm btn-primary dbar-next" data-ca="${p}">${CHAT_ACTION[p][0]} <span>${CHAT_ACTION[p][2]}</span></button>` : ""}
     <button type="button" class="icon-btn dbar-more" data-ca-menu aria-label="Barcha amallar" title="Barcha amallar">⚡</button>
   </div>`;
 }
@@ -1041,50 +1103,24 @@ function dealActionForm(a, info, run) {
     <form class="form" id="caF" novalidate>
       ${a === "paid" || a === "refunded" ? `<div class="field"><label for="caAmt">${a === "paid" ? "Qabul qilingan summa" : "Qaytarilgan summa"} *</label>
         <input id="caAmt" inputmode="numeric" value="${amount ? fmtMoney(amount) : ""}" placeholder="0"></div>` : ""}
-      ${a === "shipping" ? `<div class="field"><label for="caSvc">Yetkazib berish xizmati</label>
-          <div class="ask-quick">${COURIERS.map((c) => `<button type="button" data-svc="${esc(c)}">${esc(c)}</button>`).join("")}</div>
-          <input id="caSvc" maxlength="60" placeholder="Masalan: BTS Express" translate="no"></div>
-        <div class="field"><label for="caTrack">Trek / yuk xati raqami</label><input id="caTrack" maxlength="60" placeholder="Masalan: BTS-123456" translate="no"></div>
-        <div class="field"><label for="caFee">Yetkazish narxi</label><input id="caFee" inputmode="numeric" placeholder="0 — bepul bo'lsa bo'sh qoldiring"></div>
-        <div class="field"><label>Yetkazishni kim to'laydi?</label><div class="dlv-pay">${Object.entries(DLV_PAYER).map(([k, l], i) =>
-          `<label class="rp-opt"><input type="radio" name="payer" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div></div>
-        <div class="field"><label>Chek yoki yuk xati rasmi</label>
-          <label class="btn sm dlv-up"><input type="file" id="caPhoto" accept="image/*" hidden>📷 <span>Rasm biriktirish</span></label>
-          <div id="caPhPrev" class="dlv-prev" hidden></div></div>` : ""}
+      ${a === "shipping" || a === "delivery" ? deliveryFieldsHtml(a === "delivery" ? d.delivery || {} : {}) : ""}
       ${reasons ? `<div class="field"><label>Sabab *</label><div class="rp-list">${Object.entries(reasons).map(([k, l], i) =>
         `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div></div>` : ""}
       <div class="field"><label for="caNote">Xaridorga izoh</label>
         <input id="caNote" maxlength="500" placeholder="${NOTE_HINT[a]}"></div>
       ${a === "cancel" ? '<p class="muted">Xaridor sababni ko\'rmaydi — faqat izohingizni.</p>' : ""}
       <div class="form-error"></div>
-      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Yuborish</button></div>
+      <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">${a === "delivery" ? "Saqlash" : "Yuborish"}</button></div>
     </form>`);
   const f = $("#caF", m);
   $("[data-x]", m).addEventListener("click", () => m.close());
-  let photo = "";
-  if (a === "shipping") {
-    f.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-svc]");
-      if (b) $("#caSvc", f).value = b.dataset.svc;
-      if (e.target.closest("[data-ph-x]")) { photo = ""; $("#caPhPrev", f).hidden = true; $("#caPhoto", f).value = ""; }
-    });
-    $("#caPhoto", f).addEventListener("change", async (e) => {
-      const prev = $("#caPhPrev", f);
-      prev.hidden = false;
-      prev.innerHTML = '<div class="skeleton" style="width:72px;height:72px;border-radius:10px"></div>';
-      try {
-        photo = await uploadImage(e.target.files[0]);
-        prev.innerHTML = `<img src="${esc(photo)}" alt=""><button type="button" class="icon-btn sm" data-ph-x aria-label="Olib tashlash">${icon("close", 16)}</button>`;
-      } catch (err) { photo = ""; prev.hidden = true; formError(f, err.message); }
-    });
-  }
+  const readDelivery = a === "shipping" || a === "delivery" ? bindDelivery(f, a === "delivery" ? d.delivery || {} : {}) : null;
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
       try {
         await run(a, { amount: $("#caAmt", f)?.value.replace(/\s/g, "") || "", reason: $("input[name=r]:checked", f)?.value || "", note: $("#caNote", f).value.trim(),
-          ...(a === "shipping" ? { delivery: { service: $("#caSvc", f).value.trim(), tracking: $("#caTrack", f).value.trim(),
-            fee: $("#caFee", f).value.replace(/\s/g, ""), payer: $("input[name=payer]:checked", f)?.value || "", photo } } : {}) });
+          ...(readDelivery ? { delivery: readDelivery() } : {}) });
         m.close();
       } catch (err) { formError(f, err.message); }
     });

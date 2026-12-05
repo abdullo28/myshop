@@ -430,7 +430,9 @@ async function dealView(id, onChange) {
           : `<button type="button" class="btn sm won" data-stage="won">✓ Sotildi</button><button type="button" class="btn sm lost" data-stage="lost">✕ Bekor qilindi</button>`}</div>
         ${c.convId ? `<small class="dv-hint">💬 Bosqich o'zgarsa, xaridorga chatda xabar boradi</small>` : ""}
       </section>
-      ${deal.delivery ? `<section class="dr-sec"><h3>Yetkazib berish</h3>${deliveryHtml(deal.delivery)}</section>` : ""}
+      ${deal.delivery || ["shipping", "won"].includes(deal.stage) ? `<section class="dr-sec"><h3 class="dv-h">Yetkazib berish
+        ${["shipping", "won"].includes(deal.stage) ? `<button type="button" class="btn sm" id="dvDlv">📝 ${deal.delivery ? "Tahrirlash" : "Qo'shish"}</button>` : ""}</h3>
+        ${deal.delivery ? deliveryHtml(deal.delivery) : '<p class="muted">Kuryer xizmati va trek raqam hali kiritilmagan.</p>'}</section>` : ""}
       ${open ? `<section class="dr-sec dv-next ${deal.tasks.length ? "" : "empty"}">
         <h3>Keyingi qadam ${deal.tasks.length ? "" : '<span class="warn-t">⚠ belgilanmagan</span>'}</h3>
         ${deal.tasks.map((t) => { const due = dueText(t.dueAt); return `<div class="dv-task ${due.cls}" data-tid="${t.id}">
@@ -477,6 +479,9 @@ async function dealView(id, onChange) {
     if (t.closest("[data-close-modal]")) return dlg.close();
     const oc = t.closest("[data-open-client]");
     if (oc) { dlg.close(); return clientDrawer(Number(oc.dataset.openClient), onChange); }
+    if (t.closest("#dvDlv")) {
+      return editDelivery(deal, async () => { deal = await api("/api/crm/deals/" + id); render(); changed(); });
+    }
     const st = t.closest("[data-stage]");
     if (st && st.dataset.stage !== deal.stage) {
       return moveStage(deal, st.dataset.stage, (nd) => {
@@ -596,7 +601,7 @@ function linesHtml(lines) {
     </div>`).join("") : '<div class="muted">Mahsulot qo\'shilmagan</div>';
 }
 
-const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅", payment: "💳" };
+const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅", payment: "💳", delivery: "🚚" };
 function crmFeedHtml(list) {
   if (!list.length) return '<p class="muted">Hali hech narsa yo\'q</p>';
   return `<ol class="feed">${list.map((e) => {
@@ -607,6 +612,7 @@ function crmFeedHtml(list) {
     else if (e.kind === "offer") what = `<b>Chatda taklif yubordi</b> · <span translate="no">${esc(e.text)}</span>${d.price ? ` · ${d.qty} × ${fmtPrice(d.price)}` : ""}`;
     else if (e.kind === "stage") what = `<b>${CRM_STAGE[d.old] || d.old} → ${CRM_STAGE[d.new] || d.new}</b>${d.reason ? ` · ${(d.new === "returned" ? CRM_RETURN : CRM_LOST)[d.reason] || d.reason}` : ""}`;
     else if (e.kind === "payment") what = `<b>${d.status === "refunded" ? "Pul qaytarildi" : "To'lov tasdiqlandi"}</b> · ${fmtPrice(d.amount)}`;
+    else if (e.kind === "delivery") what = `<b>Kuryer ma'lumoti</b>${[d.service, d.tracking].filter(Boolean).map((x) => ` · <span translate="no">${esc(x)}</span>`).join("")}${d.fee ? ` · ${fmtPrice(d.fee)}` : ""}`;
     else if (e.kind === "call") what = `<b>Qo'ng'iroq: ${CRM_CALL[d.result] || ""}</b>${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else if (e.kind === "task") what = `<b>Bajarildi: ${CRM_TASK[d.tkind] || ""}</b>${d.task ? ` · <span translate="no">${esc(d.task)}</span>` : ""}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else what = `<p translate="no">${esc(e.text)}</p>`;
@@ -808,6 +814,7 @@ function orderCardHtml(o, side) {
       ${side === "user"
         ? (o.convId ? `<a class="btn sm btn-primary" href="/chats?c=${o.convId}" data-link>${icon("chat", 16)} Sotuvchiga yozish</a>` : "")
         : `${o.nextActions.map((a) => `<button type="button" class="btn sm btn-primary" data-ostage="${a === "shipping" ? "shipping" : "won"}"><span>${CHAT_ACTION[a][0]}</span> <span>${CHAT_ACTION[a][2]}</span></button>`).join("")}
+           ${["shipping", "won"].includes(o.stage) ? `<button type="button" class="btn sm" data-odlv>📝 <span>${o.delivery?.tracking ? "Kuryer" : "Trek raqam"}</span></button>` : ""}
            ${o.client.convId ? `<a class="btn sm" href="/seller/chats?c=${o.client.convId}" data-link>${icon("chat", 16)} Chat</a>` : ""}
            <button type="button" class="btn sm" data-oopen>Batafsil</button>`}
     </div>
@@ -865,6 +872,7 @@ async function sellerDealOrders(box, params) {
     const oc = e.target.closest("[data-open-client]");
     if (oc) return clientDrawer(Number(oc.dataset.openClient), load);
     if (e.target.closest("[data-oopen]")) return dealView(id, load);
+    if (e.target.closest("[data-odlv]")) return editDelivery(data.orders.find((x) => x.id === id), load);
     const b = e.target.closest("[data-ostage]");
     if (b) {
       const o = data.orders.find((x) => x.id === id);

@@ -92,7 +92,10 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   Xaridor chat tepasida buyurtmasi qayerdaligini ko'radi. Yopilgan kelishuvdan keyin yangi buyurtma — yangi kelishuv.
   «Yo'lga chiqarish»da kuryer ma'lumoti qo'shiladi: yetkazib berish xizmati, trek / yuk xati raqami, yetkazish
   narxi va uni kim to'lashi (xaridor yoki sotuvchi), chek yoki yuk xati rasmi. Bular chatdagi xabarda,
-  «Buyurtmalarim»da va CRM kartasida ko'rinadi.
+  «Buyurtmalarim»da va CRM kartasida ko'rinadi. Yo'lga chiqqan yoki yetkazilgan buyurtmada kuryer ma'lumotini
+  keyin ham qo'shish / tahrirlash mumkin (masalan, trek raqam keyinroq ma'lum bo'lsa): chat panelidagi 📝,
+  «Buyurtmalar» bo'limidagi «📝 Trek raqam» yoki CRM kartasidagi «Tahrirlash». Har o'zgarish CRM tarixiga
+  yoziladi va xaridorga chatda «Yetkazish ma'lumoti yangilandi» bo'lib boradi.
   Bir xaridorning bir nechta kelishuvi bo'lsa, chat panelidagi 📋 tugmasi bilan istalganiga o'tiladi; chatdagi
   status kartasini bosish ham o'sha kelishuvni ochadi.
 - **Buyurtmalar tarixi** (e'lonlar rejimida): xaridor «Buyurtmalarim» (`/orders`) bo'limida barcha buyurtmalarini

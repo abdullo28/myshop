@@ -684,6 +684,7 @@ CHAT_ACTIONS = {
     "cancel": ("❌", "Buyurtma bekor qilindi"),
     "returned": ("↩️", "Vozvrat qabul qilindi"),
     "refunded": ("💸", "Pul qaytarildi"),
+    "delivery": ("📝", "Yetkazish ma'lumoti yangilandi"),
 }
 REPLY_TASK = "Yangi murojaatga javob berish"
 BUYER_STAGE = {"new": "Yangi", "talking": "Yangi", "agreed": "Qabul qilindi", "shipping": "Yo'lda",
@@ -733,6 +734,8 @@ def chat_actions(d):
         out.append("returned")
     if pay == "paid":
         out.append("refunded")
+    if st in DELIVERY_STAGES:
+        out.append("delivery")    # tracking number known later / fix a typo
     return out
 
 
@@ -781,6 +784,23 @@ def clean_delivery(raw):
     return out if any(out.values()) else None
 
 
+DELIVERY_STAGES = ("shipping", "won")
+
+
+def set_delivery(c, shop_id, d, raw):
+    """add or edit the courier info of a shipped order -> the clean info"""
+    if d["stage"] not in DELIVERY_STAGES:
+        fail("Kuryer ma'lumoti yo'lga chiqqan buyurtmaga qo'shiladi")
+    info = clean_delivery(raw)
+    if not info:
+        fail("Kamida bitta ma'lumot kiriting")
+    if info == delivery_of(d):
+        fail("O'zgarish yo'q")
+    c.execute("UPDATE crm_deals SET delivery=?, updated_at=? WHERE id=?", (json.dumps(info, ensure_ascii=False), api.now(), d["id"]))
+    event(c, shop_id, d["id"], d["client_id"], "delivery", "", **info)
+    return info
+
+
 def delivery_of(d):
     try:
         return json.loads(d["delivery"]) if d["delivery"] else None
@@ -812,6 +832,8 @@ def chat_action(c, shop_id, user_id, action, reason="", amount=None, deal_id=Non
         if info:
             c.execute("UPDATE crm_deals SET delivery=? WHERE id=?", (json.dumps(info, ensure_ascii=False), d["id"]))
             data["delivery"] = info
+    elif action == "delivery":
+        data["delivery"] = set_delivery(c, shop_id, d, delivery)
     elif action == "delivered":
         move(c, shop_id, d, "won")
     elif action == "cancel":
@@ -873,6 +895,21 @@ def notify_stage(c, deal, old_stage):
     return True
 
 
+@route("PUT", r"/api/crm/deals/(\d+)/delivery", role="seller")
+def update_delivery(req, did):
+    """courier info edited on the CRM / orders page: the buyer gets the same chat line as from the chat"""
+    d = own_deal(req, did)
+    info = set_delivery(req.c, req.shop["id"], d, req.body)
+    d = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (d["id"],)).fetchone()
+    cl = req.c.execute("SELECT user_id FROM crm_clients WHERE id=?", (d["client_id"],)).fetchone()
+    conv = cl and cl["user_id"] and req.c.execute("SELECT * FROM conversations WHERE shop_id=? AND user_id=?",
+                                                  (d["shop_id"], cl["user_id"])).fetchone()
+    if conv:
+        import chat
+        chat.add_message(req.c, conv, "shop", "crm", "", {"dealId": d["id"], "action": "delivery", "delivery": info, **deal_brief(d)})
+    return {"delivery": info, "notified": bool(conv)}
+
+
 # ================================================================ orders: deals the seller accepted (or the buyer offered)
 ORDER_FILTER = {"active": "d.stage IN ('new', 'talking', 'agreed', 'shipping')", "won": "d.stage = 'won'",
                 "lost": "d.stage = 'lost'", "returned": "d.stage = 'returned'"}
@@ -882,10 +919,12 @@ IS_ORDER = "(d.ordered_at IS NOT NULL OR EXISTS (SELECT 1 FROM crm_events e WHER
 def order_history(c, did):
     """what the buyer may see of the deal's history"""
     out = []
-    for e in c.execute("SELECT * FROM crm_events WHERE deal_id=? AND kind IN ('stage', 'payment', 'offer') ORDER BY id", (did,)):
+    for e in c.execute("SELECT * FROM crm_events WHERE deal_id=? AND kind IN ('stage', 'payment', 'offer', 'delivery') ORDER BY id", (did,)):
         dt = json.loads(e["data"] or "{}")
         if e["kind"] == "offer":
             out.append({"key": "offer", "at": e["created_at"]})
+        elif e["kind"] == "delivery":
+            out.append({"key": "delivery", "at": e["created_at"], "reason": " · ".join(x for x in (dt.get("service"), dt.get("tracking")) if x)})
         elif e["kind"] == "payment":
             out.append({"key": "paid" if dt.get("status") == "paid" else "refunded", "amount": dt.get("amount"), "at": e["created_at"]})
         elif dt.get("new") in STAGE_ACTION and not (dt["new"] == "agreed" and dt.get("old") not in ("new", "talking")):

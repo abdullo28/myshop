@@ -2000,3 +2000,4 @@ button.ck:hover { border-color: var(--accent); }
 .dlv-prev .icon-btn { position: absolute; top: -8px; right: -8px; }
 .dlv-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .dlv-pay .rp-opt { margin: 0; }
+.dv-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
