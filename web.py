@@ -48,7 +48,8 @@ class Request:
         self.cookies = cookies
         self.headers = headers
         self.set_cookies = []     # Set-Cookie header values
-        self.shop = None          # owner's shop for 'seller' routes
+        self.shop = None          # the shop of 'seller' routes (own, or the one a manager works in)
+        self.member = False       # True: a manager of req.shop, not its owner
         self.ip = ""              # client address (set by the server)
 
     def q(self, name, default=""):

@@ -177,7 +177,7 @@ async function chatView(box, side, params) {
     el.innerHTML = list.length ? list.map((c) => `<a class="chat-item ${c.id === cid ? "active" : ""}" href="${base}?c=${c.id}" data-cid="${c.id}">
         ${avatarHtml(c.peer.name, c.peer.avatar)}
         <div class="ci-t"><b translate="no">${esc(c.peer.name)}</b><small>${esc(c.last || "")}</small></div>
-        <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}</div>
+        <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}${c.waitingSince ? `<em class="ci-wait" title="Javob kutmoqda">⏳ ${waitText(c.waitingSince)}</em>` : ""}</div>
       </a>`).join("")
       : `<div class="chat-none">${side === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing."}</div>`;
   };
@@ -272,9 +272,12 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
           <button type="button" data-att="item">${icon("bag", 18)} Mahsulot</button>
           ${classifieds() ? "" : `<button type="button" data-att="order">${icon("orders", 18)} Buyurtma</button>`}
           ${side === "user" && !classifieds() ? `<button type="button" data-att="receipt">${RECEIPT_IC} To'lov cheki</button>` : ""}
+          ${side === "shop" && classifieds() ? `<button type="button" data-att="payreq">💳 To'lov rekvizitlari</button>` : ""}
+          ${side === "user" && classifieds() ? `<button type="button" data-att="paycheck">${RECEIPT_IC} To'lov cheki</button>` : ""}
         </div>
       </div>
-      <textarea id="ccText" rows="1" maxlength="2000" placeholder="Xabar yozing…"></textarea>
+      ${side === "shop" ? `<button type="button" class="cc-ic cc-tpl" id="ccTpl" aria-label="Tayyor javoblar" title="Tayyor javoblar (yoki «/» yozing)">${TPL_IC}</button>` : ""}
+      <textarea id="ccText" rows="1" maxlength="2000" placeholder="${side === "shop" ? "Xabar yozing… «/» — tayyor javoblar" : "Xabar yozing…"}"></textarea>
       <div class="cc-emo-wrap" id="ccEmoWrap">
         <button type="button" class="cc-ic" id="ccEmo" aria-label="Emoji" title="Emoji">${SMILE_IC}</button>
         <div class="cc-emo" id="ccEmoBox" hidden>${EMOJI.map((e) => `<button type="button" data-emo="${e}">${e}</button>`).join("")}</div>
@@ -403,6 +406,26 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
     paintDealBar(bar, dealInfo, side);
     toast(CHAT_ACTION[action][1]);
   };
+  /* payment details, receipt, rating cards */
+  box.addEventListener("click", (e) => {
+    const cp = e.target.closest("[data-copy]");
+    if (cp) return copyText(cp.dataset.copy);
+    const pc = e.target.closest("[data-paycheck]");
+    if (pc) return paycheckForm({ dealId: Number(pc.dataset.paycheck) || null, amount: Number(pc.dataset.amount) || 0 }, (b) => send(b));
+    const ok = e.target.closest("[data-confirm-pay]");
+    if (ok) {   // seller: the receipt is real -> "payment confirmed" on that deal
+      const dealId = Number(ok.dataset.confirmPay) || null;
+      if (!dealInfo?.enabled) return;
+      pickedDeal = dealId && dealId !== dealInfo.deals?.[0]?.id ? dealId : 0;
+      return dealActionForm("paid", { ...dealInfo, deal: { ...(dealInfo.deals?.find((x) => x.id === dealId) || dealInfo.deal), total: Number(ok.dataset.amount) || dealInfo.deal?.total } },
+        (a, b) => runAction(a, { ...b, dealId }));
+    }
+    const rt = e.target.closest("[data-rate]");
+    if (rt) {
+      const m = msgs.find((x) => x.id === Number(rt.closest("[data-mid]")?.dataset.mid));
+      return rateForm(Number(rt.dataset.rate), m?.data || {}, (r) => { if (m) { m.data.rating = r.rating; m.data.text = r.text; draw(); } });
+    }
+  });
   /* a status card in the chat -> show that order in the bar */
   box.addEventListener("click", (e) => {
     const c = e.target.closest("[data-crm-deal]");
@@ -431,6 +454,14 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
   const micBtn = $("#ccMic", el), sendBtn = $("#ccSend", el);
   const syncBtns = () => { const typed = !!ta.value.trim(); micBtn.hidden = typed || recording; sendBtn.hidden = !typed && !recording; };
   ta.addEventListener("input", () => { grow(); syncBtns(); });
+  if (side === "shop") {   // quick replies: the button or «/» at the start of the message
+    const put = (text) => {
+      ta.value = fillTemplate(text, { ism: (peer.name || "").split(" ")[0], dokon: state.me?.shop?.name || "" });
+      ta.focus(); grow(); syncBtns();
+    };
+    $("#ccTpl", el).addEventListener("click", () => templatePicker("", put));
+    ta.addEventListener("input", () => { if (ta.value === "/") { ta.value = ""; syncBtns(); templatePicker("", put); } });
+  }
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#compose", el).requestSubmit(); }
   });
@@ -559,6 +590,8 @@ async function conversation(el, cid, params, { onBack, onActivity, inline = fals
     if (k === "item") return pickItem(cid, (id) => send({ kind: "item", itemId: id }));
     if (k === "order") return pickOrder(cid, (id) => send({ kind: "order", orderId: id }));
     if (k === "receipt") return receiptForm(cid, (body) => send(body));
+    if (k === "payreq") return payreqForm(dealInfo?.deal, (body) => send(body));
+    if (k === "paycheck") return paycheckForm(null, (body) => send(body));
   });
   $("#ccImg", el).addEventListener("change", async (e) => {
     const f = e.target.files[0];
@@ -862,7 +895,10 @@ function msgHtml(m, side, peerName = "") {
         ${d.items?.length ? `<small translate="no">${d.items.map((i) => esc(i.title) + (i.qty > 1 ? ` × ${i.qty}` : "")).join(", ")}</small>` : ""}
         <small>Kelishuv #${d.dealId}${d.total && !d.amount ? ` · ${fmtPrice(d.total)}` : ""}</small></div>
       ${d.delivery ? deliveryHtml(d.delivery) : ""}</div>`;
-  } else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
+  } else if (m.kind === "payreq") body = payreqCard(d, side);
+  else if (m.kind === "paycheck") body = paycheckCard(d, side);
+  else if (m.kind === "review") body = reviewCard(d, side);
+  else if (m.kind === "order") body = orderMini(d.order, m.id, side, `📦 Buyurtma #${d.orderId}`);
   else if (m.kind === "receipt") {
     body = `<div class="cm-card cm-receipt">
       <div class="cmo-h"><b>🧾 To'lov cheki</b><span class="pay-st pay-${d.status}">${PAY_LABEL[d.status] || ""}</span></div>

@@ -123,11 +123,18 @@ def user_json(c, u):
     if u is None:
         return None
     shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE owner_id=?", (u["id"],)).fetchone()
+    member = False
+    if not shop:   # a manager of someone else's shop
+        import team
+        m = team.membership(c, u)
+        if m:
+            shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE id=?", (m["shop_id"],)).fetchone()
+            member = bool(shop)
     return {
         "id": u["id"], "name": u["name"], "email": u["email"], "tgUsername": u["tg_username"],
         "hasTelegram": u["tg_id"] is not None, "avatar": u["avatar"], "phone": u["phone"],
         "role": u["role"], "blocked": bool(u["blocked"]), "createdAt": u["created_at"],
-        "shop": dict(shop) if shop else None,
+        "shop": {**dict(shop), "member": member} if shop else None,
     }
 
 
@@ -142,7 +149,17 @@ def shop_json(c, row, viewer=None):
         "createdAt": row["created_at"], "subscribers": subs, "subscribed": subscribed,
         "isOwner": bool(viewer and viewer["id"] == row["owner_id"]),
         "verified": bool(row["verified"]),
+        "rating": shop_rating(c, row["id"]),
     }
+
+
+def shop_rating(c, shop_id):
+    """buyers' ratings after delivery (table of the sales module)"""
+    try:
+        r = c.execute("SELECT COUNT(*), AVG(rating) FROM shop_reviews WHERE shop_id=? AND hidden=0", (shop_id,)).fetchone()
+    except Exception:   # the table isn't created yet
+        return {"count": 0, "avg": None}
+    return {"count": r[0], "avg": round(r[1], 1) if r[1] else None}
 
 
 def item_json(row, shop=None, c=None):

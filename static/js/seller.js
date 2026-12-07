@@ -119,11 +119,13 @@ function refreshSellerBadge() {
 
 page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
+  if (isShopMember() && !MEMBER_PATHS.includes("/seller/" + tab)) return navigate(classifieds() ? "/seller/crm" : "/seller/orders", true);
   const sh = state.me.shop;
   app.innerHTML = `<div class="page cabinet seller">
     <nav class="ptabs mtabs">${sellerNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
     <div class="sp-head"><h1>${SELLER_TITLES[tab] ?? SELLER_TITLES[""]}</h1><div class="sp-acts" id="spActs"></div></div>
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
+    ${sh.member ? `<p class="muted member-note">👥 Siz <b translate="no">${esc(sh.name)}</b> do'koni jamoasidasiz: mijozlar, buyurtmalar va xabarlar bilan ishlaysiz.</p>` : ""}
     <div id="cabBody"></div>
   </div>`;
   ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);

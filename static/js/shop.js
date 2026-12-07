@@ -148,7 +148,8 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
       <div class="shop-main">
         <h1>${esc(sh.name)} ${vmark(sh)}</h1>
         ${sh.verified ? '<div class="vbadge">Tasdiqlangan sotuvchi — hujjatlari moderator tomonidan tekshirilgan</div>' : ""}
-        <div class="handle">@${esc(sh.slug)} · <b data-subs="${sh.id}">${fmtNum(sh.subscribers)}</b> obunachi · ${d.items.length} mahsulot</div>
+        <div class="handle">@${esc(sh.slug)} · <b data-subs="${sh.id}">${fmtNum(sh.subscribers)}</b> obunachi · ${d.items.length} mahsulot
+          ${sh.rating?.count ? `· <button type="button" class="link shop-rate">★ <b>${sh.rating.avg}</b> <span>(${sh.rating.count} baho)</span></button>` : ""}</div>
         ${sh.description ? `<p class="shop-desc">${esc(sh.description)}</p>` : ""}
         <div class="contacts">
           ${sh.phone ? `<a href="tel:${esc(sh.phone.replace(/\s/g, ""))}">${icon("phone", 16)} ${esc(sh.phone)}</a>` : ""}
@@ -168,17 +169,27 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
     <div class="ptabs" id="shopTabs">
       <button data-t="items" class="active">Mahsulotlar (${d.items.length})</button>
       <button data-t="videos">Videolar (${d.videos.length})</button>
+      ${sh.rating?.count ? `<button data-t="reviews">Baholar (${sh.rating.count})</button>` : ""}
     </div>
     <div id="shopBody"></div>
   </div>`;
-  const show = (t) => {
+  const show = async (t) => {
     $$("#shopTabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
+    if (t === "reviews") {   // buyers' ratings after delivery
+      $("#shopBody").innerHTML = '<div class="skeleton" style="height:160px;border-radius:16px"></div>';
+      const r = await api(`/api/shops/${sh.id}/reviews`).catch(() => ({ reviews: [] }));
+      $("#shopBody").innerHTML = `<div class="rv-sum">${starsHtml(Math.round(r.rating?.avg || 0), "big")} <b>${r.rating?.avg || "—"}</b> <span class="muted">${r.rating?.count || 0} ta baho</span></div>
+        <div class="rv-list">${r.reviews.map((v) => `<article class="rv"><header>${starsHtml(v.rating)} <b translate="no">${esc(v.user)}</b><small>${fmtDate(v.createdAt).split(",")[0]}</small></header>
+          ${v.text ? `<p translate="no">${esc(v.text)}</p>` : ""}${v.reply ? `<div class="rv-reply"><b>Sotuvchi javobi</b><p translate="no">${esc(v.reply)}</p></div>` : ""}</article>`).join("")}</div>`;
+      return;
+    }
     $("#shopBody").innerHTML = t === "items"
       ? (d.items.length ? `<div class="igrid">${d.items.map(itemCardHtml).join("")}</div>` : '<div class="empty"><div class="big">📦</div><p>Hali mahsulotlar yo\'q</p></div>')
       : (d.videos.length ? `<div class="grid">${d.videos.map(cardHtml).join("")}</div>` : '<div class="empty"><div class="big">🎬</div><p>Hali videolar yo\'q</p></div>');
   };
   show("items");
   $("#shopTabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.t); });
+  $(".shop-rate")?.addEventListener("click", () => { show("reviews"); $("#shopTabs").scrollIntoView({ behavior: "smooth" }); });
   $("#shareShop").addEventListener("click", () => copyText(location.origin + "/s/" + sh.slug));
 });
 

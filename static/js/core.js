@@ -479,7 +479,9 @@ const SELLER_NAV = [
   { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
-const sellerNav = () => SELLER_NAV.filter((n) => !n.when || n.when());
+const MEMBER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats"];   // what a shop manager (not the owner) works in
+const isShopMember = () => !!state.me?.shop?.member;
+const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && (!isShopMember() || MEMBER_PATHS.includes(n.path)));
 
 /* admin panel: a separate workspace with its own menu (like the seller cabinet) */
 const ADMIN_NAV = [

@@ -139,6 +139,9 @@ def item_line(c, shop_id, item_id, qty=1):
 
 
 def event(c, shop_id, deal_id, client_id, kind, text="", **data):
+    import team
+    if getattr(team.ctx, "actor", None) and "by" not in data:
+        data["by"] = team.ctx.actor   # a manager did it: their name in the history
     c.execute("""INSERT INTO crm_events (shop_id, deal_id, client_id, kind, text, data, created_at)
                  VALUES (?,?,?,?,?,?,?)""",
               (shop_id, deal_id, client_id, kind, text, json.dumps(data, ensure_ascii=False), api.now()))
@@ -246,10 +249,12 @@ def deal_json(c, d, client=None, tasks=None, full=False):
            "stageAt": d["stage_at"] or d["updated_at"], "activityAt": d["activity_at"] or d["updated_at"],
            "lostReason": d["lost_reason"], "returnReason": d["return_reason"], "orderedAt": d["ordered_at"],
            "payment": d["payment"], "paidAmount": d["paid_amount"], "paidAt": d["paid_at"], "refundAmount": d["refund_amount"], "delivery": delivery_of(d),
-           "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks),
+           "nextTask": task_json(tasks[0]) if tasks else None, "openTasks": len(tasks), "assignedTo": d["assigned_to"],
            "client": {"id": client["id"], "name": client["name"], "phone": client["phone"], "tags": [t for t in client["tags"].split(",") if t],
                       "convId": conv_id(c, client["shop_id"], client["user_id"])}}
     if full:
+        import team
+        out["team"] = team.team_of(c, d["shop_id"])
         out["tasks"] = [task_json(t) for t in tasks]
         out["timeline"] = [event_json(e) for e in c.execute(
             "SELECT * FROM crm_events WHERE deal_id=? ORDER BY id DESC LIMIT 200", (d["id"],))]
@@ -358,9 +363,17 @@ def move(c, shop_id, deal, stage, reason=""):
                  return_reason=CASE WHEN ?='returned' THEN ? ELSE return_reason END WHERE id=?""",
               (stage, closed, stage_at, api.now(), stage, reason, stage, reason, deal["id"]))
     mark_ordered(c, deal["id"])
+    if stage == "won" and deal["stage"] != "won":
+        won(c, deal["id"])
 
 
 ORDER_STAGES = ("agreed", "shipping", "won")
+
+
+def won(c, deal_id):
+    """a sale: plan the repeat sale"""
+    import sales   # sales imports crm
+    sales.on_won(c, c.execute("SELECT * FROM crm_deals WHERE id=?", (deal_id,)).fetchone())
 
 
 def mark_ordered(c, deal_id):
@@ -403,7 +416,7 @@ def board(req):
     tasks = {}
     for t in req.c.execute("SELECT * FROM crm_tasks WHERE shop_id=? AND done_at IS NULL ORDER BY due_at", (sid,)):
         tasks.setdefault(t["deal_id"], []).append(t)
-    return {**meta(), "deals": [deal_json(req.c, d, clients.get(d["client_id"]), tasks.get(d["id"], [])) for d in rows]}
+    return {**meta(), "team": __import__("team").team_of(req.c, req.shop["id"]), "deals": [deal_json(req.c, d, clients.get(d["client_id"]), tasks.get(d["id"], [])) for d in rows]}
 
 
 @route("GET", r"/api/crm/deals/(\d+)", role="seller")
@@ -423,6 +436,7 @@ def stats(req):
     end_today = day_end(t)
     return {
         "leadsNew": one("SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage='new'"),
+        "waiting": len(__import__("sales").waiting(req.c, sid)),
         "open": one(f"SELECT COUNT(*) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED}"),
         "openSum": one(f"SELECT COALESCE(SUM(total), 0) FROM crm_deals WHERE shop_id=? AND stage NOT IN {CLOSED}"),
         "won30": won30, "lost30": lost30, "revenue30": revenue30,
@@ -508,6 +522,8 @@ def update_deal(req, did):
                    reason if stage == "lost" else "", reason if stage == "returned" else deal["return_reason"], deal["id"]))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, deal["client_id"]))
     mark_ordered(req.c, deal["id"])
+    if stage == "won" and deal["stage"] != "won":
+        won(req.c, deal["id"])
     fresh = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (deal["id"],)).fetchone()
     notified = d.get("notify", True) is not False and notify_stage(req.c, fresh, deal["stage"])
     return {**deal_json(req.c, fresh, full=True), "notified": notified}
@@ -1003,6 +1019,8 @@ def remind_once():
                         f"👤 {api.html.escape(r['client'] or '—')}" + (f" · {api.html.escape(r['phone'])}" if r["phone"] else "") +
                         (f"\n{link}/seller/crm?deal={r['deal_id']}" if link and r["deal_id"] else ""))
                 auth.notify_telegram(r["tg_id"], text)
+        import sales
+        sales.remind_waiting(c)   # buyers waiting for an answer
     finally:
         c.close()
 

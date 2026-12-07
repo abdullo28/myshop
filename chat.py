@@ -24,7 +24,7 @@ from web import fail, money, route, s, to_int
 MAX_TEXT = 2000
 MAX_VOICE = 300  # seconds
 EDIT_WINDOW = 48 * 3600  # a text message can be edited for 48 hours
-UNDELETABLE = ("order", "status", "crm")  # order cards and system lines stay in the history
+UNDELETABLE = ("order", "status", "crm", "review")  # order cards and system lines stay in the history
 REPORT_REASONS = {"spam": "Spam yoki reklama", "insult": "Haqorat yoki qo'pollik", "fraud": "Firibgarlik",
                   "other": "Boshqa sabab"}
 SIDES = ("user", "shop")
@@ -101,7 +101,8 @@ def conversation(c, user_id, shop_id):
     return c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
 
 
-PREVIEW = {"voice": "🎤 Ovozli xabar", "image": "📷 Rasm", "item": "🛍 Mahsulot", "order": "📦 Buyurtma", "receipt": "🧾 To'lov cheki"}
+PREVIEW = {"voice": "🎤 Ovozli xabar", "image": "📷 Rasm", "item": "🛍 Mahsulot", "order": "📦 Buyurtma", "receipt": "🧾 To'lov cheki",
+           "payreq": "💳 To'lov rekvizitlari", "paycheck": "🧾 To'lov cheki", "review": "⭐ Buyurtmangizni baholang"}
 
 
 def preview(kind, text, data):
@@ -134,7 +135,10 @@ def add_message(c, conv, sender, kind, text="", data=None, notify=True):
     sets = ", ".join(f"{side}_unread = {side}_unread + 1" for side in targets)
     c.execute(f"UPDATE conversations SET {sets}, last_text=?, updated_at=? WHERE id=?",
               (preview(kind, text, data)[:200], t, conv["id"]))
-    if sender == "user" and kind not in ("order", "receipt", "status", "deal"):
+    if kind == "crm" and data.get("action") == "delivered" and data.get("dealId"):
+        import sales
+        sales.ask_review(c, conv, data["dealId"])   # after the "delivered" line: rate the shop
+    if sender == "user" and kind not in ("order", "receipt", "status", "deal", "paycheck"):
         # the buyer wrote -> lead in the seller's CRM
         line = None
         if kind == "item" and (data.get("variant") or data.get("qty")):   # what exactly they asked about
@@ -147,13 +151,16 @@ def add_message(c, conv, sender, kind, text="", data=None, notify=True):
             if side == "shop":
                 to = c.execute("SELECT u.tg_id FROM shops sh JOIN users u ON u.id = sh.owner_id WHERE sh.id=?",
                                (conv["shop_id"],)).fetchone()
+                import sales
+                tos = sales.recipients(c, conv["shop_id"], to["tg_id"] if to else None)   # owner + managers
                 frm = c.execute("SELECT name FROM users WHERE id=?", (conv["user_id"],)).fetchone()
             else:
                 to = c.execute("SELECT tg_id FROM users WHERE id=?", (conv["user_id"],)).fetchone()
+                tos = [to["tg_id"] if to else None]
                 frm = c.execute("SELECT name FROM shops WHERE id=?", (conv["shop_id"],)).fetchone()
-            auth.notify_telegram(to["tg_id"] if to else None,
-                                 f"💬 <b>{html.escape(frm['name'] if frm else '')}</b>: "
-                                 f"{html.escape(preview(kind, text, data)[:200])}")
+            for tg in tos:
+                auth.notify_telegram(tg, f"💬 <b>{html.escape(frm['name'] if frm else '')}</b>: "
+                                         f"{html.escape(preview(kind, text, data)[:200])}")
     return mid
 
 
@@ -181,6 +188,10 @@ def access(req, cid):
     if conv:
         shop = req.c.execute("SELECT owner_id FROM shops WHERE id=?", (conv["shop_id"],)).fetchone()
         if shop and shop["owner_id"] == req.user["id"]:
+            return conv, "shop"
+        import team
+        if team.is_member(req.c, conv["shop_id"], req.user["id"]):
+            team.ctx.actor = req.user["name"]
             return conv, "shop"
         if conv["user_id"] == req.user["id"]:
             return conv, "user"
@@ -238,14 +249,16 @@ def peer_json(c, conv, side):
 def unread(req):
     me = req.user["id"]
     user = req.c.execute("SELECT COALESCE(SUM(user_unread), 0) FROM conversations WHERE user_id=?", (me,)).fetchone()[0]
-    shop = req.c.execute("""SELECT COALESCE(SUM(c.shop_unread), 0) FROM conversations c
-                            JOIN shops sh ON sh.id = c.shop_id WHERE sh.owner_id=?""", (me,)).fetchone()[0]
+    import team
+    my_shop, _ = team.shop_for(req.c, req.user)
+    sid = my_shop["id"] if my_shop else 0
+    shop = req.c.execute("SELECT COALESCE(SUM(shop_unread), 0) FROM conversations WHERE shop_id=?", (sid,)).fetchone()[0]
     out = {"user": user, "shop": shop, "latest": None}
     # the newest conversation with unread messages -> text of the browser notification
     row = req.c.execute("""SELECT c.*, CASE WHEN c.user_id=? AND c.user_unread > 0 THEN 'user' ELSE 'shop' END AS side
-                           FROM conversations c LEFT JOIN shops sh ON sh.id = c.shop_id
-                           WHERE (c.user_id=? AND c.user_unread > 0) OR (sh.owner_id=? AND c.shop_unread > 0)
-                           ORDER BY c.updated_at DESC LIMIT 1""", (me, me, me)).fetchone()
+                           FROM conversations c
+                           WHERE (c.user_id=? AND c.user_unread > 0) OR (c.shop_id=? AND c.shop_unread > 0)
+                           ORDER BY c.updated_at DESC LIMIT 1""", (me, me, sid)).fetchone()
     if row:
         out["latest"] = {"id": row["id"], "side": row["side"], "name": peer_json(req.c, row, row["side"])["name"],
                          "text": row["last_text"], "at": row["updated_at"]}
@@ -263,7 +276,8 @@ def unread(req):
 def list_chats(req):
     side = "shop" if req.q("as") == "shop" else "user"
     if side == "shop":
-        shop = req.c.execute("SELECT id FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone()
+        import team
+        shop, _ = team.shop_for(req.c, req.user)
         if not shop:
             fail("Do'kon topilmadi", 404)
         rows = req.c.execute("SELECT * FROM conversations WHERE shop_id=? ORDER BY updated_at DESC LIMIT 300",
@@ -271,8 +285,12 @@ def list_chats(req):
     else:
         rows = req.c.execute("SELECT * FROM conversations WHERE user_id=? ORDER BY updated_at DESC LIMIT 300",
                              (req.user["id"],)).fetchall()
+    wait = {}
+    if side == "shop":
+        import sales
+        wait = {cv["id"]: t for cv, t in sales.waiting(req.c, shop["id"])}
     return [{"id": r["id"], "peer": peer_json(req.c, r, side), "last": r["last_text"], "at": r["updated_at"],
-             "unread": r[f"{side}_unread"]} for r in rows]
+             "unread": r[f"{side}_unread"], "waitingSince": wait.get(r["id"])} for r in rows]
 
 
 @route("POST", r"/api/chats/open", role="user")
@@ -486,6 +504,9 @@ def send(req, cid):
                 "address": s(d.get("address"), 200), "note": s(d.get("note"), 500)}
         data["dealId"] = crm.offer(req.c, conv["shop_id"], conv["user_id"], data)
         text = ""
+    elif kind in ("payreq", "paycheck"):
+        import sales
+        data = sales.chat_kind(req, conv, side, kind, d)
     elif kind in ("order", "receipt") and not api.CHECKOUT:
         fail("Saytda buyurtma va to'lov o'chirilgan")
     elif kind == "order":

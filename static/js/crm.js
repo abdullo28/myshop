@@ -95,13 +95,15 @@ async function crmOverview(box) {
 
 /* ---------- CRM page */
 async function sellerCrm(box, params) {
-  let view = ["tasks", "clients"].includes(params.get("view")) ? params.get("view") : "board";
+  let view = ["tasks", "clients", "segments", "report", "reviews"].includes(params.get("view")) ? params.get("view") : "board";
+  let seg = params.get("s") || "", repDays = Number(params.get("days")) || 30;
   let filter = params.get("f") || "";
-  $("#spActs").innerHTML = `<button class="btn" id="crmNewClient">${icon("user", 18)} <span>Mijoz</span></button>
+  $("#spActs").innerHTML = `${isShopMember() ? "" : '<button class="icon-btn" id="crmSettings" aria-label="CRM sozlamalari" title="CRM sozlamalari">⚙</button>'}
+    <button class="btn" id="crmNewClient">${icon("user", 18)} <span>Mijoz</span></button>
     <button class="btn btn-primary" id="crmNewDeal">${icon("plus", 18)} <span>Kelishuv</span></button>`;
   box.innerHTML = `<div class="crm-kpis" id="crmKpis"></div>
     <div class="crm-top">
-      <div class="seg" id="crmView"><button type="button" data-view="board">Voronka</button><button type="button" data-view="tasks">Vazifalar <b class="tab-badge" id="crmTaskBadge" hidden></b></button><button type="button" data-view="clients">Mijozlar</button></div>
+      <div class="seg" id="crmView"><button type="button" data-view="board">Voronka</button><button type="button" data-view="tasks">Vazifalar <b class="tab-badge" id="crmTaskBadge" hidden></b></button><button type="button" data-view="clients">Mijozlar</button><button type="button" data-view="segments">Segmentlar</button><button type="button" data-view="report">Hisobot</button><button type="button" data-view="reviews">Baholar</button></div>
       <label class="psearch crm-q">${SEARCH_IC}<input id="crmQ" type="search" placeholder="Ism, telefon, mahsulot yoki teg"></label>
     </div>
     <div class="chips crm-filters" id="crmFilters"></div>
@@ -111,7 +113,8 @@ async function sellerCrm(box, params) {
   const body = $("#crmBody", box);
 
   const attention = (d) => !CRM_STAGES.slice(4).some(([k]) => k === d.stage) && (!d.nextTask || d.nextTask.dueAt < nowS() || daysIn(d.activityAt) >= CRM_STALE);
-  const FILTERS = [["", "Ochiq"], ["attention", "E'tibor kerak"], ["notask", "Vazifasiz"], ["late", "Muddati o'tgan"], ["stale", "Qotib qolgan"], ["closed", "Yopilgan (30 kun)"]];
+  let team = [];
+  const FILTERS = () => [["", "Ochiq"], ...(team.length > 1 || isShopMember() ? [["mine", "Menga biriktirilgan"]] : []), ["attention", "E'tibor kerak"], ["notask", "Vazifasiz"], ["late", "Muddati o'tgan"], ["stale", "Qotib qolgan"], ["closed", "Yopilgan (30 kun)"]];
   const fOk = (d) => {
     const open = crmOpen(d);
     if (filter === "closed") return !open;
@@ -120,6 +123,7 @@ async function sellerCrm(box, params) {
     if (filter === "notask") return !d.nextTask;
     if (filter === "late") return d.nextTask && d.nextTask.dueAt < nowS();
     if (filter === "stale") return daysIn(d.activityAt) >= CRM_STALE;
+    if (filter === "mine") return d.assignedTo === state.me.id;
     return true;
   };
   const matchDeal = (d) => !q || [d.client.name, d.client.phone, d.client.phone.replace(/\D/g, ""), d.note, ...d.client.tags, ...d.items.map((i) => i.title)]
@@ -131,6 +135,7 @@ async function sellerCrm(box, params) {
       <button type="button" class="ck ${stats.overdue ? "late" : ""}" data-go="tasks"><small>Bugungi vazifalar</small><b>${stats.today + stats.overdue}</b>${stats.overdue ? `<em>${stats.overdue} muddati o'tgan</em>` : "<em>&nbsp;</em>"}</button>
       <button type="button" class="ck" data-go="open"><small>Ochiq kelishuvlar</small><b>${stats.open}</b><em>${fmtPrice(stats.openSum)}</em></button>
       <button type="button" class="ck ${stats.noTask + stats.stale ? "warn" : ""}" data-go="attention"><small>E'tibor kerak</small><b>${deals.filter(attention).length}</b><em>vazifasiz / qotib qolgan</em></button>
+      ${stats.waiting ? `<a class="ck late" href="/seller/chats" data-link><small>Javob kutmoqda</small><b>${stats.waiting}</b><em>xaridor yozgan, javob yo'q</em></a>` : ""}
       <div class="ck"><small>Sotildi · 30 kun</small><b>${fmtPrice(stats.revenue30)}</b><em>${stats.won30} ta${stats.winRate !== null ? ` · konversiya ${stats.winRate}%` : ""}</em></div>`;
     const tb = $("#crmTaskBadge", box);
     tb.textContent = stats.overdue + stats.today;
@@ -139,7 +144,7 @@ async function sellerCrm(box, params) {
   const drawFilters = () => {
     const f = $("#crmFilters", box);
     if (view === "board") {
-      f.innerHTML = FILTERS.map(([k, l]) => { const n = deals.filter((d) => { const o = filter; filter = k; const r = fOk(d); filter = o; return r; }).length;
+      f.innerHTML = FILTERS().map(([k, l]) => { const n = deals.filter((d) => { const o = filter; filter = k; const r = fOk(d); filter = o; return r; }).length;
         return `<button type="button" class="chip ${k === filter ? "active" : ""}" data-f="${k}">${l}${n ? ` <span class="cnt-s">${n}</span>` : ""}</button>`; }).join("");
     } else if (view === "clients") {
       const tags = [...new Set(clients.flatMap((c) => c.tags))].slice(0, 20);
@@ -203,13 +208,21 @@ async function sellerCrm(box, params) {
   const draw = () => {
     drawKpis();
     drawFilters();
-    ({ board: drawBoard, tasks: drawTasks, clients: drawClients })[view]();
+    $(".crm-q", box).style.display = ["segments", "report", "reviews"].includes(view) ? "none" : "";
+    body.onclick = null;
+    const extra = {   // sales.js
+      segments: () => crmSegmentsView(body, seg, (s2) => { seg = s2; setQuery("s", seg); draw(); }),
+      report: () => crmReportView(body, repDays, (d) => { repDays = d; setQuery("days", d === 30 ? "" : String(d)); draw(); }),
+      reviews: () => crmReviewsView(body),
+    }[view];
+    if (extra) extra().catch((err) => { body.innerHTML = `<div class="form-error show">${esc(err.message)}</div>`; });
+    else ({ board: drawBoard, tasks: drawTasks, clients: drawClients })[view]();
     $$("#crmView button", box).forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   };
   const load = async () => {
     const [st] = await Promise.all([
       api("/api/crm/stats"),
-      view === "board" ? api("/api/crm/board").then((r) => { deals = r.deals; }) : null,
+      view === "board" ? api("/api/crm/board").then((r) => { deals = r.deals; team = r.team || []; deals.forEach((d) => { d.assignee = team.find((t) => t.id === d.assignedTo); }); }) : null,
       view === "tasks" ? api("/api/crm/tasks").then((r) => { tasks = r.tasks; dayEnd = r.dayEnd; }) : null,
       view === "clients" ? api("/api/crm/clients" + (q ? "?q=" + encodeURIComponent(q) : "")).then((r) => { clients = r; }) : null,
     ]);
@@ -228,6 +241,7 @@ async function sellerCrm(box, params) {
     if (!b || b.dataset.view === view) return;
     view = b.dataset.view;
     setQuery("view", view === "board" ? "" : view);
+    setQuery("s", ""); setQuery("days", ""); seg = ""; repDays = 30;
     reload();
   });
   $("#crmKpis", box).addEventListener("click", (e) => {
@@ -252,8 +266,10 @@ async function sellerCrm(box, params) {
     tmr = setTimeout(() => (view === "clients" ? reload() : draw()), view === "clients" ? 300 : 0);
   });
   $("#crmNewDeal").addEventListener("click", () => newDealDrawer(reload));
+  $("#crmSettings")?.addEventListener("click", () => crmSettings(reload));
   $("#crmNewClient").addEventListener("click", () => clientDrawer(null, reload));
   body.addEventListener("click", (e) => {
+    if (["segments", "report", "reviews"].includes(view)) return;   // these views handle their own clicks (sales.js)
     if (e.target.closest("a[href^='tel:'], a[data-link]")) return;
     if (crmTaskClick(e, reload)) return;
     const ms = e.target.closest("[data-mstage]");
@@ -337,6 +353,7 @@ function dealCard(d) {
     : '<div class="kc-task none">⚠ Keyingi qadam yo\'q</div>';
   return `<article class="kc ${open && idle >= CRM_STALE ? "stale" : ""}" draggable="true" data-deal="${d.id}">
     <div class="kc-top"><b translate="no">${esc(d.client.name)}</b>${d.total ? `<span class="kc-sum">${fmtPrice(d.total)}</span>` : ""}</div>
+    ${d.assignee && !d.assignee.owner ? `<small class="kc-who" translate="no">👤 ${esc(d.assignee.name)}</small>` : ""}
     <div class="kc-what">${what}</div>
     ${task}${CRM_PAY[d.payment] ? `<span class="dbar-pay ${CRM_PAY[d.payment][0]}">${CRM_PAY[d.payment][1]}</span>` : ""}
     <div class="kc-bot"><span class="crm-src src-${d.source}">${CRM_SOURCE[d.source] || d.source}</span>
@@ -417,6 +434,8 @@ async function dealView(id, onChange) {
         <div class="dr-meta"><span class="crm-src src-${deal.source}">${CRM_SOURCE[deal.source] || deal.source}</span>
           <small>№ ${deal.id} · ${fmtDate(deal.createdAt)}</small>${CRM_PAY[deal.payment] ? `<span class="dbar-pay ${CRM_PAY[deal.payment][0]}">${CRM_PAY[deal.payment][1]}${deal.payment === "paid" ? ` · ${fmtPrice(deal.paidAmount)}` : ` · ${fmtPrice(deal.refundAmount)}`}</span>` : ""}${c.tags.map((t) => `<span class="crm-tag" translate="no">${esc(t)}</span>`).join("")}</div>
         <div class="dv-total">${fmtPrice(deal.total)}</div>
+        ${deal.team?.length > 1 ? `<label class="dv-who">👤 Mas'ul: <select id="dvWho">${[["", "— tanlanmagan"], ...deal.team.map((t) => [t.id, t.name + (t.owner ? " (ega)" : "")])]
+          .map(([v, l]) => `<option value="${v}" ${String(v) === String(deal.assignedTo || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
       </header>
       <div class="dr-acts dv-contact">
         ${c.phone ? `<a class="btn sm" href="${telHref(c.phone)}">${icon("phone", 16)} ${esc(c.phone)}</a>` : `<button type="button" class="btn sm" data-open-client="${c.id}">${icon("phone", 16)} Telefon qo'shish</button>`}
@@ -474,6 +493,13 @@ async function dealView(id, onChange) {
   };
   render();
 
+  body.addEventListener("change", async (e) => {   // who is responsible for the deal (a shop with a team)
+    if (e.target.id !== "dvWho") return;
+    try {
+      deal = await api(`/api/crm/deals/${deal.id}/assign`, { method: "PUT", body: JSON.stringify({ userId: Number(e.target.value) || null }) });
+      toast("Mas'ul belgilandi"); render(); changed();
+    } catch (err) { toast(err.message); render(); }
+  });
   body.addEventListener("click", async (e) => {
     const t = e.target;
     if (t.closest("[data-close-modal]")) return dlg.close();
@@ -601,7 +627,7 @@ function linesHtml(lines) {
     </div>`).join("") : '<div class="muted">Mahsulot qo\'shilmagan</div>';
 }
 
-const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅", payment: "💳", delivery: "🚚" };
+const EVENT_IC = { created: "✨", lead: "📩", offer: "🛍", stage: "➜", note: "📝", call: "📞", task: "✅", payment: "💳", delivery: "🚚", receipt: "🧾", review: "⭐", assign: "👤" };
 function crmFeedHtml(list) {
   if (!list.length) return '<p class="muted">Hali hech narsa yo\'q</p>';
   return `<ol class="feed">${list.map((e) => {
@@ -613,10 +639,13 @@ function crmFeedHtml(list) {
     else if (e.kind === "stage") what = `<b>${CRM_STAGE[d.old] || d.old} → ${CRM_STAGE[d.new] || d.new}</b>${d.reason ? ` · ${(d.new === "returned" ? CRM_RETURN : CRM_LOST)[d.reason] || d.reason}` : ""}`;
     else if (e.kind === "payment") what = `<b>${d.status === "refunded" ? "Pul qaytarildi" : "To'lov tasdiqlandi"}</b> · ${fmtPrice(d.amount)}`;
     else if (e.kind === "delivery") what = `<b>Kuryer ma'lumoti</b>${[d.service, d.tracking].filter(Boolean).map((x) => ` · <span translate="no">${esc(x)}</span>`).join("")}${d.fee ? ` · ${fmtPrice(d.fee)}` : ""}`;
+    else if (e.kind === "assign") what = e.text ? `<b>Mas'ul: <span translate="no">${esc(e.text)}</span></b>` : "<b>Mas'ul olib tashlandi</b>";
+    else if (e.kind === "receipt") what = `<b>Xaridor to'lov chekini yubordi</b>${d.amount ? ` · ${fmtPrice(d.amount)}` : ""}<img class="fe-img" src="${esc(d.image)}" data-full="${esc(d.image)}" alt="" loading="lazy">`;
+    else if (e.kind === "review") what = `<b>Xaridor baho qo'ydi</b> ${starsHtml(d.rating)}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else if (e.kind === "call") what = `<b>Qo'ng'iroq: ${CRM_CALL[d.result] || ""}</b>${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else if (e.kind === "task") what = `<b>Bajarildi: ${CRM_TASK[d.tkind] || ""}</b>${d.task ? ` · <span translate="no">${esc(d.task)}</span>` : ""}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}`;
     else what = `<p translate="no">${esc(e.text)}</p>`;
-    return `<li class="fe-${e.kind}"><span class="fe-ic">${EVENT_IC[e.kind] || "•"}</span><div>${what}<small>${fmtDate(e.createdAt)}</small></div></li>`;
+    return `<li class="fe-${e.kind}"><span class="fe-ic">${EVENT_IC[e.kind] || "•"}</span><div>${what}<small>${fmtDate(e.createdAt)}${d.by ? ` · <span translate="no">${esc(d.by)}</span>` : ""}</small></div></li>`;
   }).join("")}</ol>`;
 }
 

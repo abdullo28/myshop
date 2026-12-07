@@ -103,6 +103,25 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   «Buyurtmalar» (`/seller/orders`) bo'limi: Jarayonda / Yetkazilgan / Bekor qilingan / Qaytarilgan filtrlari,
   qidiruv, «Yo'lga chiqarish» va «Yetkazildi» tugmalari (xaridorga chatda xabar boradi). Buyurtma deb
   qabul qilingan yoki xaridor taklif yuborgan kelishuvlar hisoblanadi (`ordered_at`).
+- **Tayyor javoblar**: chatda 💬 tugmasi yoki «/» yozilganda shablonlar ro'yxati; `{ism}`, `{dokon}`, `{karta}`
+  avtomatik almashtiriladi. CRM ⚙ sozlamalarida tahrirlanadi (`reply_templates`).
+- **To'lov rekvizitlari va chek**: sotuvchi ⚙ da karta / Click / Payme havolasini kiritadi va chatda
+  «📎 → To'lov rekvizitlari» bilan yuboradi (nusxalash tugmasi bilan). Xaridor to'lagach «To'lov cheki» rasmini
+  yuboradi — sotuvchi chekdan bir bosishda to'lovni tasdiqlaydi. Rekvizitlar `shop_prefs`da saqlanadi.
+- **Javob kutayotgan xaridorlar**: chatlar ro'yxatida ⏳ belgisi, CRM'da «Javob kutmoqda» ko'rsatkichi; belgilangan
+  vaqtdan keyin egasi va xodimlarga Telegram'da bir marta eslatma.
+- **Baholar**: «Yetkazildi»dan keyin xaridorga chatda ⭐ baho so'raladi (1–5 va izoh). Reyting do'kon sahifasida
+  «Baholar» tabida, CRM «Baholar» bo'limida sotuvchi javob yoza oladi (`shop_reviews`).
+- **Qayta sotuv**: sotuvdan N kun keyin (sozlanadi) «Qayta sotuv» vazifasi avtomatik qo'yiladi.
+- **Segmentlar va ommaviy xabar**: VIP, doimiy, uxlab qolgan, so'rab olmaganlar, hali sotib olmaganlar. Segmentga chat
+  orqali xabar yuborish — faqat chatda yozgan mijozlarga, 6 soatda bir marta, ko'pi bilan 300 ta (`broadcasts`).
+- **Hisobot**: 7 / 30 / 90 kun / 1 yil — daromad grafigi, o'rtacha chek, konversiya, javob berish vaqti (mediana),
+  reyting, «so'ralgan va sotilgan» mahsulotlar, bekor / vozvrat sabablari, murojaat manbalari. **Excel'ga yuklab
+  olish**: kelishuvlar va mijozlar varaqlari.
+- **Jamoa**: egasi ⚙ → «Jamoa»da xodimni e-pochta bilan qo'shadi (`shop_members`). Xodim shu e-pochta bilan kirsa,
+  faqat CRM, buyurtmalar va chatlarni ko'radi (mahsulotlar, sozlamalar, hujjatlar, ommaviy xabar va eksport —
+  faqat egasi uchun). Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan», xodimga Telegram xabar),
+  tarixda kim nima qilgani ko'rinadi.
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
@@ -205,7 +224,9 @@ Bot API cheklovi: video 50 MB gacha.
 - `trust.py` — e'lonlarga shikoyatlar va sotuvchini tasdiqlash
 - `analytics.py` — kunlik grafiklar va savdo voronkasi
 - `crm.py` — sotuvchi CRM: kelishuvlar, vazifalar, tarix, Telegram eslatmalari
-- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `crm.js` (CRM), `admin.js`
+- `sales.py` — CRM qo'shimchalari: tayyor javoblar, rekvizitlar, baholar, segmentlar, hisobot, eksport
+- `team.py` — do'kon jamoasi (xodimlar) va kelishuvga mas'ul biriktirish
+- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `crm.js` (CRM), `sales.js` (CRM vositalari), `admin.js`
 
 ## Serverga joylash (myshop.uz)
 

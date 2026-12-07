@@ -20,6 +20,8 @@ import api  # noqa: F401  (registers routes)
 import bulk  # noqa: F401  (Excel import / export routes)
 import chat  # noqa: F401  (buyer <-> seller chat)
 import crm  # noqa: F401  (seller CRM: clients, deals)
+import sales  # noqa: F401  (CRM tools: quick replies, payment details, reviews, segments, reports)
+import team  # (shop staff: managers in the CRM, orders and chats)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import audit  # noqa: F401  (admin actions log)
@@ -208,6 +210,7 @@ class Handler(SimpleHTTPRequestHandler):
             if user:   # "last seen" of the session, at most once in 5 minutes
                 c.execute("UPDATE sessions SET last_seen=?, ip=? WHERE token=? AND (last_seen IS NULL OR last_seen < ?)",
                           (int(time.time()), req.ip[:64], cookies.get(auth.SESSION_COOKIE), int(time.time()) - 300))
+            team.ctx.actor = None
             if role:
                 if not user:
                     raise HttpError(401, "Avval tizimga kiring")
@@ -216,9 +219,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if role == "staff" and user["role"] not in ("admin", "moderator"):
                     raise HttpError(403, "Faqat administrator yoki moderator uchun")
                 if role == "seller":
-                    req.shop = c.execute("SELECT * FROM shops WHERE owner_id=?", (user["id"],)).fetchone()
+                    req.shop, req.member = team.shop_for(c, user)
                     if not req.shop:
                         raise HttpError(403, "Avval do'kon oching")
+                    if req.member:   # a manager: CRM, orders and chats only
+                        if not team.member_may(method, u.path):
+                            raise HttpError(403, "Bu bo'lim faqat do'kon egasi uchun")
+                        team.ctx.actor = user["name"]
             result = fn(req, *match.groups())
             status = 200
             if isinstance(result, tuple):
