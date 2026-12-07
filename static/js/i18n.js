@@ -352,6 +352,8 @@ const RU = {
   "Gacha": "По",
   "Tozalash": "Сбросить",
   "Shaxsiy": "Личные",
+  "Ism, telefon yoki xabar": "Имя, телефон или сообщение",
+  "Xabarlarda qidirish": "Поиск по сообщениям",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",

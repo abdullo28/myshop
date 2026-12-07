@@ -161,6 +161,7 @@ async function chatView(box, params) {
   box.innerHTML = `<div class="chat-wrap ${cid ? "open" : ""}">
       <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2>
         ${both ? `<div class="chat-filt" role="tablist">${FILTERS.map(([k, l]) => `<button type="button" role="tab" data-cf="${k}" class="${k === filt ? "on" : ""}">${tr(l)}<b data-cfn="${k}" hidden></b></button>`).join("")}</div>` : ""}
+        <label class="chat-search">${icon("search", 16)}<input type="search" id="chatQ" placeholder="${tr("Ism, telefon yoki xabar")}" autocomplete="off" aria-label="${tr("Xabarlarda qidirish")}"><button type="button" class="cs-x" id="chatQx" hidden aria-label="${tr("Tozalash")}">${icon("close", 14)}</button></label>
       </div>${notifBanner()}<div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
       <section class="chat-main" id="chatMain"></section>
     </div>`;
@@ -176,10 +177,23 @@ async function chatView(box, params) {
   fit();
   addEventListener("resize", fit);
 
+  let q = "", hits = new Map();   // search: conv id -> the newest message that matched
+  const low = (x) => String(x || "").toLocaleLowerCase();
+  const mark = (text) => {          // escaped text with the query highlighted
+    const t = String(text || ""), i = q ? low(t).indexOf(low(q)) : -1;
+    if (i < 0) return esc(t);
+    const from = Math.max(0, i - 24);   // keep the match visible in a one-line preview
+    return (from ? "…" : "") + esc(t.slice(from, i)) + `<mark>${esc(t.slice(i, i + q.length))}</mark>` + esc(t.slice(i + q.length));
+  };
   const drawList = () => {
     const el = $("#chatItems", box);
     if (!el) return;
-    const shown = filt ? list.filter((c) => c.side === filt) : list;
+    let shown = filt ? list.filter((c) => c.side === filt) : list;
+    if (q) {
+      const lq = low(q), digits = q.replace(/\D/g, "");
+      shown = shown.filter((c) => low(c.peer.name).includes(lq) || low(c.last).includes(lq) || hits.has(c.id)
+        || (digits.length >= 3 && String(c.peer.phone || "").replace(/\D/g, "").includes(digits)));
+    }
     for (const [k] of FILTERS) {   // unread count on each filter button
       const b = $(`[data-cfn="${k}"]`, box);
       if (!b) continue;
@@ -189,9 +203,10 @@ async function chatView(box, params) {
     }
     el.innerHTML = shown.length ? shown.map((c) => `<a class="chat-item ${c.id === cid ? "active" : ""}" href="${base}?c=${c.id}" data-cid="${c.id}">
         ${avatarHtml(c.peer.name, c.peer.avatar)}
-        <div class="ci-t"><span class="ci-n"><b translate="no">${esc(c.peer.name)}</b>${both && !filt ? `<em class="ci-side ${c.side}">${tr(c.side === "shop" ? "Do'kon" : "Shaxsiy")}</em>` : ""}</span><small>${esc(c.last || "")}</small></div>
+        <div class="ci-t"><span class="ci-n"><b translate="no">${mark(c.peer.name)}</b>${both && !filt ? `<em class="ci-side ${c.side}">${tr(c.side === "shop" ? "Do'kon" : "Shaxsiy")}</em>` : ""}</span><small>${q && !low(c.last).includes(low(q)) && hits.has(c.id) ? mark(hits.get(c.id).text) : mark(c.last)}</small></div>
         <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}${c.waitingSince ? `<em class="ci-wait" title="Javob kutmoqda">⏳ ${waitText(c.waitingSince)}</em>` : ""}</div>
       </a>`).join("")
+      : q ? `<div class="chat-none">${tr("Hech narsa topilmadi")}</div>`
       : `<div class="chat-none">${tr(filt === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing.")}</div>`;
   };
   const loadList = async () => {
@@ -207,6 +222,23 @@ async function chatView(box, params) {
     drawList();
     refreshUnread();
   };
+  const qIn = $("#chatQ", box), qX = $("#chatQx", box);
+  const searchMsgs = debounce(async (val) => {
+    const found = val.length >= 2 ? await api("/api/chats/search?" + new URLSearchParams({ q: val })).catch(() => []) : [];
+    if (val !== q) return;          // the query changed meanwhile
+    hits = new Map(found.map((h) => [h.id, h]));
+    drawList();
+  }, 300);
+  const setQ = (val) => {
+    q = val.trim();
+    qX.hidden = !val;
+    if (!q) hits = new Map();
+    drawList();
+    searchMsgs(q);
+  };
+  qIn.addEventListener("input", () => setQ(qIn.value));
+  qIn.addEventListener("keydown", (e) => { if (e.key === "Escape" && qIn.value) { e.stopPropagation(); qIn.value = ""; setQ(""); } });
+  qX.addEventListener("click", () => { qIn.value = ""; setQ(""); qIn.focus(); });
   $(".chat-filt", box)?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-cf]");
     if (!b) return;

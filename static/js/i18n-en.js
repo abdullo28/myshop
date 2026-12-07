@@ -333,6 +333,8 @@ const EN = {
   "Gacha": "To",
   "Tozalash": "Reset",
   "Shaxsiy": "Personal",
+  "Ism, telefon yoki xabar": "Name, phone or message",
+  "Xabarlarda qidirish": "Search messages",
   "Kassadan xaridlar": "Register purchases",
   "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",

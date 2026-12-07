@@ -293,6 +293,28 @@ def list_chats(req):
              "unread": r[f"{side}_unread"], "waitingSince": wait.get(r["id"])} for r in rows]
 
 
+@route("GET", r"/api/chats/search", role="user")
+def search_chats(req):
+    """?q= -> conversations (own + the shop's) whose messages contain q: [{id, side, text, at}], newest first"""
+    q = s(req.q("q"), 80)
+    if len(q) < 2:
+        return []
+    import team
+    shop, _ = team.shop_for(req.c, req.user)
+    sid = shop["id"] if shop else 0
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    out = {}
+    for r in req.c.execute("""SELECT m.conv_id, m.text, m.created_at, c.shop_id FROM messages m
+                              JOIN conversations c ON c.id = m.conv_id
+                              WHERE m.deleted = 0 AND m.kind != 'status' AND m.text LIKE ? ESCAPE '\\'
+                                AND (c.user_id = ? OR c.shop_id = ?)
+                              ORDER BY m.id DESC LIMIT 300""", (like, req.user["id"], sid)):
+        if r["conv_id"] not in out:
+            out[r["conv_id"]] = {"id": r["conv_id"], "side": "shop" if r["shop_id"] == sid else "user",
+                                 "text": r["text"][:200], "at": r["created_at"]}
+    return list(out.values())[:60]
+
+
 @route("POST", r"/api/chats/open", role="user")
 def open_chat(req):
     """buyer: {shopId} -> chat with the shop; seller: {orderId} -> chat with that order's buyer"""
