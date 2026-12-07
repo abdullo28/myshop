@@ -121,6 +121,12 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 - **Qayta sotuv**: sotuvdan N kun keyin (sozlanadi) «Qayta sotuv» vazifasi avtomatik qo'yiladi.
 - **Segmentlar va ommaviy xabar**: VIP, doimiy, uxlab qolgan, so'rab olmaganlar, hali sotib olmaganlar. Segmentga chat
   orqali xabar yuborish — faqat chatda yozgan mijozlarga, 6 soatda bir marta, ko'pi bilan 300 ta (`broadcasts`).
+- **Mijozlar ro'yxati**:
+  - Filtrlar: sotib olganlar, hali olmaganlar, ochiq kelishuvi bor, myshop.uz'dan yoki qo'lda qo'shilganlar.
+  - Faollik: 7 yoki 30 kun ichida faol, 90 kundan beri jim. Teglar bo'yicha ham saralash mumkin.
+  - Saralash: oxirgi faollik, ko'p sotib olganlar, ism yoki yangi qo'shilganlar.
+  - Ommaviy belgilash (egasi va menejer uchun): teg qo'shish yoki olib tashlash, tanlanganlarga chatda xabar, Excel, o'chirish.
+  - Tanlanganlarga xabar ham ommaviy xabar cheklovlariga bo'ysunadi: 6 soatda bir marta, ko'pi bilan 300 ta (`POST /api/crm/clients/bulk`, `broadcast` → `ids`).
 - **Hisobot**: 7 / 30 / 90 kun / 1 yil — daromad grafigi, o'rtacha chek, konversiya, javob berish vaqti (mediana),
   reyting, «so'ralgan va sotilgan» mahsulotlar, bekor / vozvrat sabablari, murojaat manbalari. **Excel'ga yuklab
   olish**: kelishuvlar va mijozlar varaqlari.

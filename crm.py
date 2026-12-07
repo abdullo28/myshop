@@ -664,6 +664,35 @@ def delete_client(req, cid):
     return {"ok": True}
 
 
+def picked_ids(raw, limit=500):
+    """a list of ids from the request body or a "1,2,3" query value"""
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    return list(dict.fromkeys(i for i in (to_int(x) for x in (raw if isinstance(raw, list) else [])[:limit]) if i > 0))
+
+
+@route("POST", r"/api/crm/clients/bulk", role="seller")
+def bulk_clients(req):
+    """owner / manager (staff routes don't include it): {"ids": [...], "action": "tag" | "untag" | "delete", "tag": "..."}"""
+    ids = picked_ids(req.body.get("ids"))
+    if not ids:
+        fail("Mijozlarni belgilang")
+    action = req.body.get("action")
+    rows = req.c.execute(f"SELECT * FROM crm_clients WHERE shop_id=? AND id IN ({','.join('?' * len(ids))})",
+                         (req.shop["id"], *ids)).fetchall()
+    if action == "delete":
+        req.c.executemany("DELETE FROM crm_clients WHERE id=?", [(r["id"],) for r in rows])   # deals go with them
+        return {"done": len(rows)}
+    tag = s(req.body.get("tag"), 24).replace(",", " ").strip()
+    if action not in ("tag", "untag") or not tag:
+        fail("Tegni kiriting")
+    t = api.now()
+    for r in rows:
+        tags = [x for x in r["tags"].split(",") if x and x != tag] + ([tag] if action == "tag" else [])
+        req.c.execute("UPDATE crm_clients SET tags=?, updated_at=? WHERE id=?", (",".join(tags[:20]), t, r["id"]))
+    return {"done": len(rows)}
+
+
 def offer(c, shop_id, user_id, o):
     """buyer sent a deal offer from the chat -> put the product into the open deal, move it to "talking",
     fill the client's phone / address if they are empty. Returns the deal id."""

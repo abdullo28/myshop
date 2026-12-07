@@ -300,7 +300,7 @@ async function crmSegmentsView(body, seg, setSeg) {
       </tbody></table></div>` : '<p class="muted">Bu segmentda mijoz yo\'q.</p>'}
     </section>` : '<p class="muted seg-pick">Segmentni tanlang — mijozlar ro\'yxati va ularga xabar yuborish chiqadi.</p>'}
     ${r.broadcasts.length ? `<section class="fsec"><h3>Yuborilgan xabarlar</h3><ol class="feed">${r.broadcasts.map((b) => `<li><span class="fe-ic">📣</span><div>
-      <b>${(r.segments.find((x) => x.key === b.segment) || {}).label || b.segment} · ${b.sent} ta mijozga</b><p translate="no">${esc(b.text)}</p><small>${fmtDate(b.at)}</small></div></li>`).join("")}</ol></section>` : ""}`;
+      <b>${(r.segments.find((x) => x.key === b.segment) || {}).label || (b.segment === "picked" ? "Tanlangan mijozlar" : b.segment)} · ${b.sent} ta mijozga</b><p translate="no">${esc(b.text)}</p><small>${fmtDate(b.at)}</small></div></li>`).join("")}</ol></section>` : ""}`;
   body.onclick = (e) => {
     const sc = e.target.closest("[data-seg]");
     if (sc) return setSeg(sc.dataset.seg === seg ? "" : sc.dataset.seg);
@@ -311,7 +311,7 @@ async function crmSegmentsView(body, seg, setSeg) {
   };
 }
 
-function broadcastForm(seg, nextAt, done) {
+function broadcastForm(seg, nextAt, done, ids = null) {   // ids: the clients ticked in the list instead of a segment
   const m = modal(`<h2>📣 ${esc(seg.label)}: xabar</h2>
     <form class="form" id="bcForm" novalidate>
       <p class="muted">Xabar ${seg.reachable} ta mijozga chat orqali boradi. <code>{ism}</code> — har bir mijozning ismi bilan almashtiriladi.
@@ -327,7 +327,8 @@ function broadcastForm(seg, nextAt, done) {
     if (!confirm(tr("{} ta mijozga xabar yuborilsinmi?").replace("{}", seg.reachable))) return;
     withBusy(e.submitter, async () => {
       try {
-        const r = await post("/api/crm/broadcast", { segment: seg.key, text: $("#bcText", f).value.trim() });
+        const text = $("#bcText", f).value.trim();
+        const r = await post("/api/crm/broadcast", ids ? { ids, text } : { segment: seg.key, text });
         m.close(); toast(tr("Yuborildi: {} ta mijozga").replace("{}", r.sent)); done?.();
       } catch (err) { formError(f, err.message); }
     });

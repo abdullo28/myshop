@@ -1967,6 +1967,10 @@ button.ck:hover { border-color: var(--accent); }
 /* orders built from CRM deals (classifieds mode) */
 [data-theme] .dbar-st, .dbar-st { color: #fff; }
 .dord .order-head b { font-size: 16px; }
+.cl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.cl-tools select { width: auto; }
+.crm-tbl .cl-ck { width: 34px; }
+.crm-tbl input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 .so-pick { width: 18px; height: 18px; margin: 0 10px 0 0; vertical-align: -3px; accent-color: var(--accent); cursor: pointer; }
 .so-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
 .so-filters select { width: auto; }

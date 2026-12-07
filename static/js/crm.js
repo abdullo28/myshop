@@ -114,6 +114,7 @@ async function sellerCrm(box, params) {
     <div class="chips crm-filters" id="crmFilters"></div>
     <div id="crmBody"><div class="skeleton" style="height:300px;border-radius:16px"></div></div>`;
   let q = "", deals = [], clients = [], tasks = [], dayEnd = 0, stats = null, tag = "";
+  const cf = { kind: "", act: "", sort: "recent" }, picked = new Set();   // the client list: filters and ticked rows
   let mStage = localStorage.getItem("crmStage") || "new";   // the column shown on a phone
   const body = $("#crmBody", box);
 
@@ -195,11 +196,36 @@ async function sellerCrm(box, params) {
   };
   const matchTask = (t) => [t.text, t.deal?.client.name, t.deal?.client.phone, ...(t.deal?.items || []).map((i) => i.title)].join(" ").toLowerCase().includes(q);
 
+  const CL_KIND = { bought: (c) => c.wonCount > 0, never: (c) => !c.wonCount, open: (c) => c.openDeals > 0,
+                    site: (c) => c.fromSite, manual: (c) => !c.fromSite };
+  const CL_ACT = { "7": (c) => nowS() - c.updatedAt < 7 * 86400, "30": (c) => nowS() - c.updatedAt < 30 * 86400,
+                   sleep: (c) => nowS() - c.updatedAt >= 90 * 86400 };
+  const CL_SORT = { recent: (a, b) => b.updatedAt - a.updatedAt, won: (a, b) => b.wonTotal - a.wonTotal || b.wonCount - a.wonCount,
+                    name: (a, b) => a.name.localeCompare(b.name), added: (a, b) => b.createdAt - a.createdAt };
+  const shownClients = () => clients.filter((c) => (!tag || c.tags.includes(tag)) && (!cf.kind || CL_KIND[cf.kind](c)) && (!cf.act || CL_ACT[cf.act](c)))
+    .sort(CL_SORT[cf.sort]);
+  const opt = (k, v, l) => `<option value="${v}" ${cf[k] === v ? "selected" : ""}>${l}</option>`;
   const drawClients = () => {
-    const list = clients.filter((c) => !tag || c.tags.includes(tag));
-    body.innerHTML = list.length ? `<div class="tbl-wrap flat"><table class="tbl crm-tbl">
-      <thead><tr><th>Mijoz</th><th>Teglar</th><th>Kelishuvlar</th><th>Sotib olgan</th><th>Oxirgi faollik</th><th></th></tr></thead>
+    const list = shownClients(), bulk = canManageCrm();
+    for (const id of [...picked]) if (!list.some((c) => c.id === id)) picked.delete(id);
+    const sel = list.filter((c) => picked.has(c.id));
+    const tools = `<div class="cl-tools">
+        <select data-cf="kind" aria-label="Mijozlar">${opt("kind", "", "Barcha mijozlar")}${opt("kind", "bought", "Sotib olganlar")}${opt("kind", "never", "Hali sotib olmaganlar")}${opt("kind", "open", "Ochiq kelishuvi bor")}${opt("kind", "site", "myshop.uz'dan kelganlar")}${opt("kind", "manual", "Qo'lda qo'shilganlar")}</select>
+        <select data-cf="act" aria-label="Faollik">${opt("act", "", "Faollik: har qanday")}${opt("act", "7", "7 kun ichida faol")}${opt("act", "30", "30 kun ichida faol")}${opt("act", "sleep", "90 kundan beri jim")}</select>
+        <select data-cf="sort" aria-label="Saralash">${opt("sort", "recent", "Oxirgi faollik bo'yicha")}${opt("sort", "won", "Ko'p sotib olganlar")}${opt("sort", "name", "Ism bo'yicha")}${opt("sort", "added", "Yangi qo'shilganlar")}</select>
+      </div>
+      ${list.length ? `<div class="so-bar">${bulk ? `<label class="so-all"><input type="checkbox" id="clAll" ${sel.length && sel.length === list.length ? "checked" : ""}> ${sel.length ? `${sel.length} ta tanlandi` : "Hammasini belgilash"}</label>` : ""}
+        ${sel.length ? `<button type="button" class="btn sm" data-cbulk="tag">🏷 Teg qo'shish</button>
+          ${sel.some((c) => c.tags.length) ? `<button type="button" class="btn sm" data-cbulk="untag">Tegni olib tashlash</button>` : ""}
+          <button type="button" class="btn sm btn-primary" data-cbulk="msg">📣 Xabar (${sel.filter((c) => c.convId).length})</button>
+          <button type="button" class="btn sm" data-cbulk="xls">⬇ Excel (${sel.length})</button>
+          <button type="button" class="btn sm danger" data-cbulk="del">${icon("trash", 14)} O'chirish</button>
+          <button type="button" class="btn sm" data-cbulk="none">Bekor</button>`
+        : `<span class="muted">${list.length} ta mijoz · ${fmtPrice(list.reduce((a, c) => a + c.wonTotal, 0))}</span>`}</div>` : ""}`;
+    body.innerHTML = tools + (list.length ? `<div class="tbl-wrap flat"><table class="tbl crm-tbl">
+      <thead><tr>${bulk ? "<th class=\"cl-ck\"></th>" : ""}<th>Mijoz</th><th>Teglar</th><th>Kelishuvlar</th><th>Sotib olgan</th><th>Oxirgi faollik</th><th></th></tr></thead>
       <tbody>${list.map((c) => `<tr data-client="${c.id}">
+        ${bulk ? `<td class="cl-ck"><input type="checkbox" data-cpick aria-label="Belgilash" ${picked.has(c.id) ? "checked" : ""}></td>` : ""}
         <td><div class="ucell">${avatarHtml(c.name, "", "avatar sm")}<div><b translate="no">${esc(c.name)}</b><small>${esc(c.phone || "—")}${c.fromSite ? " · myshop.uz" : ""}</small></div></div></td>
         <td>${c.tags.map((t) => `<span class="crm-tag" translate="no">${esc(t)}</span>`).join(" ") || "—"}</td>
         <td>${c.deals}${c.openDeals ? ` <small class="muted">(${c.openDeals} ochiq)</small>` : ""}</td>
@@ -207,7 +233,24 @@ async function sellerCrm(box, params) {
         <td>${timeAgo(c.updatedAt)}</td>
         <td class="acts">${c.phone ? `<a class="icon-btn sm" href="${telHref(c.phone)}" title="Qo'ng'iroq" aria-label="Qo'ng'iroq">${icon("phone", 16)}</a>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>`
-      : `<div class="empty"><div class="big">👥</div><p>${q || tag ? "Hech narsa topilmadi" : "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi."}</p></div>`;
+      : `<div class="empty"><div class="big">👥</div><p>${q || tag || cf.kind || cf.act ? "Hech narsa topilmadi" : "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi."}</p></div>`);
+  };
+  /* the bulk buttons above the client list; true when the click was theirs */
+  const clientsClick = (e) => {
+    if (e.target.closest("[data-cpick], .cl-ck, .so-all, .cl-tools")) return true;
+    const b = e.target.closest("[data-cbulk]");
+    if (!b) return false;
+    const act = b.dataset.cbulk, sel = shownClients().filter((c) => picked.has(c.id)), ids = sel.map((c) => c.id);
+    const run = (payload, msg) => withBusy(b, async () => {
+      try { await post("/api/crm/clients/bulk", { ids, ...payload }); toast(msg); picked.clear(); await load(); }
+      catch (err) { toast(err.message); }
+    });
+    if (act === "none") { picked.clear(); drawClients(); }
+    else if (act === "xls") location.href = `/api/crm/export?ids=${ids.join(",")}`;
+    else if (act === "msg") broadcastForm({ key: "picked", label: tr("Tanlangan mijozlar"), reachable: sel.filter((c) => c.convId).length }, null, () => { picked.clear(); reload(); }, ids);
+    else if (act === "del") { if (confirm(tr("{} ta mijoz va ularning kelishuvlari o'chirilsinmi?").replace("{}", ids.length))) run({ action: "delete" }, tr("O'chirildi")); }
+    else askTag(act === "untag" ? [...new Set(sel.flatMap((c) => c.tags))] : null).then((t) => t && run({ action: act, tag: t }, tr("Saqlandi")));
+    return true;
   };
 
   const draw = () => {
@@ -262,7 +305,7 @@ async function sellerCrm(box, params) {
     const b = e.target.closest("[data-f]");
     if (b) { filter = b.dataset.f; setQuery("f", filter); return draw(); }
     const t = e.target.closest("[data-tag]");
-    if (t) { tag = t.dataset.tag; draw(); }
+    if (t) { tag = t.dataset.tag; picked.clear(); draw(); }
   });
   let tmr;
   $("#crmQ", box).addEventListener("input", (e) => {
@@ -282,8 +325,20 @@ async function sellerCrm(box, params) {
     if (e.target.closest("[data-quick]")) return quickAdd(e.target.closest(".kb-col"), reload);
     const card = e.target.closest("[data-deal]");
     if (card) return dealView(Number(card.dataset.deal), reload);
+    if (view === "clients" && clientsClick(e)) return;
     const row = e.target.closest("[data-client]");
     if (row) clientDrawer(Number(row.dataset.client), reload);
+  });
+  body.addEventListener("change", (e) => {
+    if (view !== "clients") return;
+    const f = e.target.dataset.cf;
+    if (f) { cf[f] = e.target.value; picked.clear(); return drawClients(); }
+    if (e.target.id === "clAll") { picked.clear(); if (e.target.checked) shownClients().forEach((c) => picked.add(c.id)); return drawClients(); }
+    if (e.target.matches("[data-cpick]")) {
+      const id = Number(e.target.closest("[data-client]").dataset.client);
+      if (e.target.checked) picked.add(id); else picked.delete(id);
+      drawClients();
+    }
   });
 
   /* drag & drop between the columns (and onto «Sotildi» / «Bekor qilindi» below) */
@@ -341,6 +396,19 @@ function askLostReason(reasons = CRM_LOST, title = "Nega bekor bo'ldi?", okLabel
       <div class="modal-foot"><button type="button" class="btn" data-x>Orqaga</button><button class="btn danger">${okLabel}</button></div></form>`);
     const f = $("#lrForm", dlg);
     f.addEventListener("submit", (e) => { e.preventDefault(); out = f.r.value; dlg.close(); });
+    dlg.addEventListener("close", () => resolve(out));
+  });
+}
+/* a tag for the ticked clients: typed (to add) or one of theirs (to remove) */
+function askTag(existing = null) {
+  return new Promise((resolve) => {
+    let out = "";
+    const dlg = modal(`<form class="form" id="tgForm"><h2>${existing ? "Qaysi tegni olib tashlash?" : "Teg qo'shish"}</h2>
+      ${existing ? `<div class="rp-list">${existing.map((t, i) => `<label class="rp-opt"><input type="radio" name="t" value="${esc(t)}" ${i ? "" : "checked"}><span><b translate="no">#${esc(t)}</b></span></label>`).join("")}</div>`
+        : `<div class="field"><input name="t" maxlength="24" placeholder="doimiy, VIP, ulgurji" required></div>`}
+      <div class="modal-foot"><button type="button" class="btn" data-x>Orqaga</button><button class="btn btn-primary">${existing ? "Olib tashlash" : "Qo'shish"}</button></div></form>`);
+    const f = $("#tgForm", dlg);
+    f.addEventListener("submit", (e) => { e.preventDefault(); out = (f.t.value || "").trim(); dlg.close(); });
     dlg.addEventListener("close", () => resolve(out));
   });
 }

@@ -478,8 +478,9 @@ def segments(req):
 @route("POST", r"/api/crm/broadcast", role="seller")
 def broadcast(req):
     """one chat message to every client of a segment who already has a chat with the shop (no cold spam)"""
-    seg = req.body.get("segment")
-    if seg not in SEGMENTS:
+    ids = set(crm.picked_ids(req.body.get("ids")))   # or the clients ticked in the list
+    seg = "picked" if ids else req.body.get("segment")
+    if seg != "picked" and seg not in SEGMENTS:
         fail("Segmentni tanlang")
     text = s(req.body.get("text"), 1000)
     if len(text) < 5:
@@ -491,7 +492,7 @@ def broadcast(req):
     if last and last["created_at"] + BROADCAST_GAP > api.now():
         left = (last["created_at"] + BROADCAST_GAP - api.now()) // 60 + 1
         fail(f"Ommaviy xabarni 6 soatda bir marta yuborish mumkin. Keyingisi: {left // 60} soat {left % 60} daqiqadan keyin")
-    targets = [r for r in client_rows(req.c, sid) if in_segment(r, seg) and r["conv_id"]][:BROADCAST_MAX]
+    targets = [r for r in client_rows(req.c, sid) if (r["id"] in ids if ids else in_segment(r, seg)) and r["conv_id"]][:BROADCAST_MAX]
     if not targets:
         fail("Bu segmentda chat orqali yozish mumkin bo'lgan mijoz yo'q")
     import chat
@@ -576,7 +577,8 @@ def export(req):
     import xlsx
     from web import FileResult
     sid = req.shop["id"]
-    rows = client_rows(req.c, sid)
+    ids = set(crm.picked_ids(req.q("ids")))   # ?ids=1,2: only the clients ticked in the list
+    rows = [r for r in client_rows(req.c, sid) if not ids or r["id"] in ids]
     clients = xlsx.Sheet("Mijozlar", [["ID", "Ism", "Telefon", "Teglar", "Xaridlar soni", "Jami xarid (so'm)", "Oxirgi xarid", "Segment"]],
                          (8, 24, 18, 20, 12, 16, 14, 18))
     seg_of = lambda r: next((l for k, l in SEGMENTS.items() if k not in ("all", "new") and in_segment(r, k)), "")
@@ -590,6 +592,8 @@ def export(req):
     for d in req.c.execute("""SELECT d.*, cl.name AS cname, cl.phone AS cphone FROM crm_deals d
                               JOIN crm_clients cl ON cl.id = d.client_id WHERE d.shop_id=? ORDER BY d.id DESC""", (sid,)):
         items = "; ".join(f"{i['title']} × {i.get('qty') or 1}" for i in json.loads(d["items"]))
+        if ids and d["client_id"] not in ids:
+            continue
         why = crm.LOST_REASONS.get(d["lost_reason"], "") if d["stage"] == "lost" else crm.RETURN_REASONS.get(d["return_reason"], "")
         deals.rows.append([d["id"], d["cname"], d["cphone"], crm.STAGE_NAME.get(d["stage"], d["stage"]), items, d["total"],
                            {"paid": "To'langan", "refunded": "Qaytarilgan"}.get(d["payment"], ""), d["source"],
