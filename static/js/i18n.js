@@ -324,6 +324,8 @@ const RU = {
   "Mijoz": "Клиент",
   "Teglar": "Теги",
   "Kelishuvlar": "Сделки",
+  "Kassadan xaridlar": "Покупки на кассе",
+  "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",
   "Oxirgi faollik": "Последняя активность",
   "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi.": "Клиентов пока нет. Когда покупатель напишет в чат или нажмёт кнопку звонка, он появится здесь.",
@@ -1895,6 +1897,9 @@ const RU_PATTERNS = [
   ["«{}»: ko'pi bilan {} dona qaytarish mumkin", "«{}»: можно вернуть не больше {} шт."],
   ["«{}»: chegirma narxdan katta", "«{}»: скидка больше цены"],
   ["Qaytarish #{} (chek #{})", "Возврат #{} (чек #{})"],
+  ["Chek #{}", "Чек #{}"],
+  ["Qaytarish #{}", "Возврат #{}"],
+  ["Nasiya: {}", "В рассрочку: {}"],
   /* generic — keep last */
   ["{} sahifasida ko'rish", "Смотреть на {}"],
   ["{} ko'rish", (n) => `${n} ${plural(n, "просмотр", "просмотра", "просмотров")}`],

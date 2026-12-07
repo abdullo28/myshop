@@ -950,7 +950,7 @@ def seller_items(req):
         """SELECT i.*, (SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
                         WHERE oi.item_id = i.id AND o.status != 'cancelled') AS sold
            FROM items i WHERE shop_id=? ORDER BY id DESC""", (req.shop["id"],)).fetchall()
-    return [dict(item_json(r), sold=r["sold"]) for r in rows]
+    return [dict(item_json(r, c=req.c), sold=r["sold"]) for r in rows]   # variants: a CRM deal picks one
 
 
 def check_sku(req, sku, item_id=0):
@@ -1022,11 +1022,14 @@ def delete_item(req, item_id):
 
 # ================================================================ orders
 def restore_stock(c, order_id):
+    import warehouse   # the move goes to the stock ledger too (warehouse imports api)
+    shop_id = c.execute("SELECT shop_id FROM orders WHERE id=?", (order_id,)).fetchone()["shop_id"]
     for it in c.execute("SELECT item_id, variant_id, qty FROM order_items WHERE order_id=?", (order_id,)).fetchall():
         if it["variant_id"]:
             c.execute("UPDATE item_variants SET stock = stock + ? WHERE id=?", (it["qty"], it["variant_id"]))
         if it["item_id"]:
             c.execute("UPDATE items SET stock = stock + ? WHERE id=?", (it["qty"], it["item_id"]))
+        warehouse.log_move(c, shop_id, it["item_id"], it["variant_id"], it["qty"], "online_return", f"Buyurtma #{order_id}")
 
 
 def add_event(c, order_id, status, actor, note=""):
@@ -1036,6 +1039,7 @@ def add_event(c, order_id, status, actor, note=""):
 
 @route("POST", r"/api/orders", role="user")
 def create_order(req):
+    import warehouse   # stock ledger (warehouse imports api)
     if not CHECKOUT:
         fail("Saytda buyurtma berish o'chirilgan. Sotuvchi bilan chat yoki telefon orqali bog'laning.")
     d = req.body
@@ -1124,6 +1128,7 @@ def create_order(req):
                    variant, variant_ru) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (oid, it["id"], it["title"], it["title_ru"], ln["price"], ln["qty"], imgs[0] if imgs else "",
                  ln["sku"], ln["variant_id"], ln["variant"], ln["variant_ru"]))
+            warehouse.log_move(req.c, shop_id, it["id"], ln["variant_id"], -ln["qty"], "online", f"Buyurtma #{oid}")
         add_event(req.c, oid, "new", "customer", comment)
         created.append(oid)
         chat.order_posted(req.c, oid)
@@ -1220,6 +1225,8 @@ def seller_order_edit(req, oid):
             req.c.execute("UPDATE item_variants SET stock = stock + ? WHERE id=?", (back, r["variant_id"]))
         if r["item_id"]:
             req.c.execute("UPDATE items SET stock = stock + ? WHERE id=?", (back, r["item_id"]))
+        import warehouse   # stock ledger (warehouse imports api)
+        warehouse.log_move(req.c, o["shop_id"], r["item_id"], r["variant_id"], back, "online_return", f"Buyurtma #{o['id']}")
         name = r["title"] + (f" ({r['variant']})" if r["variant"] else "")
         if q == 0:
             req.c.execute("DELETE FROM order_items WHERE id=?", (iid,))

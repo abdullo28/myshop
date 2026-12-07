@@ -189,9 +189,19 @@ def change_stock(c, shop_id, line, delta, kind, *, doc_id=None, ref="", user="",
     return delta
 
 
+def log_move(c, shop_id, item_id, variant_id, qty, kind, ref):
+    """only the ledger line of a move made elsewhere (a cart order keeps its own race-safe UPDATE)"""
+    r = item_id and c.execute("""SELECT COALESCE(v.stock, i.stock) AS stock, COALESCE(v.cost, i.cost) AS cost
+                                 FROM items i LEFT JOIN item_variants v ON v.id = ? WHERE i.id = ?""",
+                              (variant_id, item_id)).fetchone()
+    if r and qty:
+        c.execute("""INSERT INTO stock_moves (shop_id, item_id, variant_id, qty, balance, cost, kind, ref, created_at)
+                     VALUES (?,?,?,?,?,?,?,?,?)""", (shop_id, item_id, variant_id, qty, r["stock"], r["cost"], kind, ref, api.now()))
+
+
 def deal_stage(c, shop_id, deal, stage):
     """a CRM deal became «Sotildi» -> its goods leave the stock; it was returned / reopened -> they come back.
-    Lines with variants are skipped: a deal does not say which variant was sold."""
+    A line of a product with variants moves only when the deal says which variant (variantId)."""
     out = bool(deal["stock_out"]) if "stock_out" in deal.keys() else False
     if stage == "won" and not out:
         sign, kind, flag = -1, "online", 1
@@ -200,10 +210,10 @@ def deal_stage(c, shop_id, deal, stage):
     else:
         return
     for x in json.loads(deal["items"] or "[]"):
-        iid = to_int(x.get("itemId"))
-        if not iid or c.execute("SELECT 1 FROM item_variants WHERE item_id=?", (iid,)).fetchone():
+        iid, vid = to_int(x.get("itemId")), to_int(x.get("variantId"))
+        if not iid or (not vid and c.execute("SELECT 1 FROM item_variants WHERE item_id=?", (iid,)).fetchone()):
             continue
-        rows = line_rows(c, shop_id, "AND i.id = ?", (iid,))
+        rows = line_rows(c, shop_id, "AND i.id = ? AND v.id = ?", (iid, vid)) if vid else line_rows(c, shop_id, "AND i.id = ?", (iid,))
         if rows:
             change_stock(c, shop_id, rows[0], sign * max(1, to_int(x.get("qty")) or 1), kind,
                          ref=f"Kelishuv #{deal['id']}", strict=False)

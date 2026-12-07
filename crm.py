@@ -130,12 +130,16 @@ init()
 
 
 # ================================================================ helpers
-def item_line(c, shop_id, item_id, qty=1):
+def item_line(c, shop_id, item_id, qty=1, variant_id=None):
     it = c.execute("SELECT id, title, price, images FROM items WHERE id=? AND shop_id=?", (item_id, shop_id)).fetchone()
     if not it:
         return None
     imgs = json.loads(it["images"] or "[]")
-    return {"itemId": it["id"], "title": it["title"], "qty": qty, "price": it["price"], "image": imgs[0] if imgs else ""}
+    out = {"itemId": it["id"], "title": it["title"], "qty": qty, "price": it["price"], "image": imgs[0] if imgs else ""}
+    v = variant_id and c.execute("SELECT id, vkey, price FROM item_variants WHERE id=? AND item_id=?", (variant_id, it["id"])).fetchone()
+    if v:   # the variant that was sold: the stock of exactly that one moves
+        out.update(variantId=v["id"], title=f"{it['title']} ({v['vkey'].replace('|', ', ')})", price=v["price"])
+    return out
 
 
 def event(c, shop_id, deal_id, client_id, kind, text="", **data):
@@ -236,6 +240,12 @@ def client_json(c, r, full=False):
                            c.execute("SELECT * FROM crm_deals WHERE client_id=? ORDER BY id DESC", (r["id"],))]
         out["timeline"] = [event_json(e) for e in c.execute(
             "SELECT * FROM crm_events WHERE client_id=? ORDER BY id DESC LIMIT 100", (r["id"],))]
+        # what the client bought at the shop's Kassa (pos.py) and still owes there
+        out["posSales"] = [{"id": p["id"], "number": p["number"], "kind": p["kind"], "total": p["total"], "debt": p["debt"],
+                            "createdAt": p["created_at"]} for p in c.execute(
+            "SELECT * FROM pos_sales WHERE client_id=? AND shop_id=? ORDER BY id DESC LIMIT 30", (r["id"], r["shop_id"]))]
+        import pos   # the Kassa: what the client still owes there (payments counted)
+        out["posDebt"] = max(0, pos.client_debt(c, r["id"]))
     return out
 
 
@@ -285,7 +295,7 @@ def clean_items(req, raw):
         if not isinstance(x, dict):
             continue
         qty = max(1, min(9999, to_int(x.get("qty")) or 1))
-        line = item_line(req.c, req.shop["id"], to_int(x.get("itemId")), qty) if x.get("itemId") else None
+        line = item_line(req.c, req.shop["id"], to_int(x.get("itemId")), qty, to_int(x.get("variantId"))) if x.get("itemId") else None
         title = s(x.get("title"), 120) or (line["title"] if line else "")
         if not title:
             fail("Mahsulot nomini kiriting")
@@ -294,8 +304,8 @@ def clean_items(req, raw):
             price = line["price"] if line else 0
         if price < 0 or price > 10 ** 11:
             fail("Narx noto'g'ri")
-        out.append({"itemId": line["itemId"] if line else None, "title": title, "qty": qty, "price": price,
-                    "image": line["image"] if line else ""})
+        out.append({"itemId": line["itemId"] if line else None, "variantId": line.get("variantId") if line else None,
+                    "title": title, "qty": qty, "price": price, "image": line["image"] if line else ""})
     return out
 
 

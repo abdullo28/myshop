@@ -135,6 +135,11 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 Menyuda bitta «Savdo va ombor» bo'limi bor. Uning ichida Kassa, Mahsulotlar, Ombor va Moliya tablari turadi.
 Sotuvchi faqat Kassani ko'radi.
 
+Bo'limlar bir-biriga bog'langan:
+- Mijozning CRM kartasida uning Kassadagi cheklari va nasiya qarzi ko'rinadi.
+- CRM kelishuvida variantli mahsulot (rang, o'lcham) variant bo'yicha tanlanadi. Kelishuv «Sotildi» bo'lsa, aynan shu variant ombordan chiqadi.
+- Savat orqali kelgan buyurtma Ombor → Tarix'ga yoziladi: yaratilganda, kamaytirilganda va bekor qilinganda.
+
 - **Kassa** (`/seller/pos`, `pos.py`): smena ochiladi (kassadagi naqd pul bilan). Mahsulot nomi, SKU yoki
   shtrix-kod bo'yicha qidiriladi — skaner kodni yozib Enter bossa, mahsulot darrov savatchaga tushadi.
   Qatorga va butun chekka chegirma (so'm yoki %), mijozni tanlash yoki qo'shish. To'lov: naqd (qaytim hisoblanadi),

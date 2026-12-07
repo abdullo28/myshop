@@ -305,6 +305,8 @@ const EN = {
   "Mijoz": "Client",
   "Teglar": "Tags",
   "Kelishuvlar": "Deals",
+  "Kassadan xaridlar": "Register purchases",
+  "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",
   "Oxirgi faollik": "Last activity",
   "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi.": "No clients yet. When a buyer messages you or presses the call button, they'll appear here.",
@@ -1894,6 +1896,9 @@ const EN_PATTERNS = [
   ["«{}»: ko'pi bilan {} dona qaytarish mumkin", "«{}»: at most {} can be returned"],
   ["«{}»: chegirma narxdan katta", "«{}»: the discount is bigger than the price"],
   ["Qaytarish #{} (chek #{})", "Return #{} (receipt #{})"],
+  ["Chek #{}", "Receipt #{}"],
+  ["Qaytarish #{}", "Return #{}"],
+  ["Nasiya: {}", "On credit: {}"],
   /* generic — keep last */
   ["{} ko'rish", (n) => `${n} ${enPl(n, "view", "views")}`],
   ["{} obunachi", (n) => `${n} ${enPl(n, "follower", "followers")}`],

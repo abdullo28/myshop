@@ -475,7 +475,7 @@ async function dealView(id, onChange) {
       <section class="dr-sec">
         <h3>Mahsulotlar va shartlar ${editing ? "" : `<button type="button" class="btn sm" id="dvEdit">${icon("edit", 14)} Tahrirlash</button>`}</h3>
         ${editing ? `<div id="dlLines">${linesHtml(lines)}</div>
-          <div class="dl-add"><select id="dlPick"><option value="">+ Mahsulotlarimdan qo'shish</option>${items.map((it) => `<option value="${it.id}">${esc(it.title)} — ${fmtPrice(it.price)}</option>`).join("")}</select>
+          <div class="dl-add"><select id="dlPick"><option value="">+ Mahsulotlarimdan qo'shish</option>${pickOptions(items)}</select>
             <button type="button" class="btn sm" id="dlCustom">+ Boshqa</button></div>
           <div class="dr-total"><span>Jami</span><b id="dlTotal">${fmtPrice(linesTotal(lines))}</b></div>
           <div class="field"><label>Yetkazish sanasi</label><input type="date" id="dlDate" value="${esc(deal.deliveryDate || "")}"></div>
@@ -575,7 +575,7 @@ async function dealView(id, onChange) {
       return withBusy(t.closest("#dvSave"), async () => {
         try {
           editing = false;
-          await save({ items: lines.map(({ itemId, title, qty, price }) => ({ itemId, title, qty, price })), deliveryDate: $("#dlDate", body).value, note: $("#dlNote", body).value.trim() });
+          await save({ items: lines.map(({ itemId, variantId, title, qty, price }) => ({ itemId, variantId, title, qty, price })), deliveryDate: $("#dlDate", body).value, note: $("#dlNote", body).value.trim() });
           toast("Saqlandi");
         } catch (err) { editing = true; const x = $("#dlErr", body); if (x) { x.textContent = err.message; x.classList.add("show"); } }
       });
@@ -590,11 +590,8 @@ async function dealView(id, onChange) {
   const redraw = () => { $("#dlLines", body).innerHTML = linesHtml(lines); $("#dlTotal", body).textContent = fmtPrice(linesTotal(lines)); };
   body.addEventListener("change", (e) => {
     if (e.target.id === "dlPick") {
-      const it = items.find((x) => x.id === Number(e.target.value));
+      pickLine(items, lines, e.target.value);
       e.target.value = "";
-      if (!it) return;
-      const same = lines.find((x) => x.itemId === it.id);
-      if (same) same.qty++; else lines.push({ itemId: it.id, title: it.title, qty: 1, price: it.price, image: it.images[0] || "" });
       return redraw();
     }
     if (e.target.dataset.f === "price" || e.target.dataset.f === "qty") redraw();
@@ -620,6 +617,20 @@ function taskFormHtml(kind = "call") {
   </div>`;
 }
 
+/* product picker of a deal: a product with variants is picked by variant, so the sold one leaves the stock */
+const activeVariants = (it) => (it.variants || []).filter((v) => v.active);
+const pickOptions = (items) => items.map((it) => activeVariants(it).length
+  ? `<optgroup label="${esc(it.title)}">${activeVariants(it).map((v) => `<option value="${it.id}:${v.id}">${esc(it.title)} (${esc(v.values.join(", "))}) — ${fmtPrice(v.price)}</option>`).join("")}</optgroup>`
+  : `<option value="${it.id}">${esc(it.title)} — ${fmtPrice(it.price)}</option>`).join("");
+function pickLine(items, lines, value) {
+  const [iid, vid] = String(value).split(":").map(Number);
+  const it = items.find((x) => x.id === iid);
+  if (!it) return;
+  const v = vid ? it.variants.find((x) => x.id === vid) : null;
+  const same = lines.find((x) => x.itemId === it.id && (x.variantId || null) === (v?.id || null));
+  if (same) same.qty++;
+  else lines.push({ itemId: it.id, variantId: v?.id || null, title: v ? `${it.title} (${v.values.join(", ")})` : it.title, qty: 1, price: v ? v.price : it.price, image: it.images[0] || "" });
+}
 const linesTotal = (lines) => lines.reduce((a, l) => a + l.qty * (l.price || 0), 0);
 function linesHtml(lines) {
   return lines.length ? lines.map((l, i) => `<div class="dl-line" data-i="${i}">
@@ -670,7 +681,7 @@ async function newDealDrawer(onChange, preset = {}) {
     </section>
     <section class="dr-sec"><h3>Mahsulotlar</h3>
       <div id="dlLines">${linesHtml(lines)}</div>
-      <div class="dl-add"><select id="dlPick"><option value="">+ Mahsulotlarimdan qo'shish</option>${items.map((it) => `<option value="${it.id}">${esc(it.title)} — ${fmtPrice(it.price)}</option>`).join("")}</select>
+      <div class="dl-add"><select id="dlPick"><option value="">+ Mahsulotlarimdan qo'shish</option>${pickOptions(items)}</select>
         <button type="button" class="btn sm" id="dlCustom">+ Boshqa</button></div>
       <div class="dr-total"><span>Jami</span><b id="dlTotal">${fmtPrice(0)}</b></div>
     </section>
@@ -685,11 +696,8 @@ async function newDealDrawer(onChange, preset = {}) {
   $("#ndClient", body)?.addEventListener("change", (e) => { $("#ndNew", body).hidden = !!e.target.value; });
   body.addEventListener("change", (e) => {
     if (e.target.id === "dlPick") {
-      const it = items.find((x) => x.id === Number(e.target.value));
+      pickLine(items, lines, e.target.value);
       e.target.value = "";
-      if (!it) return;
-      const same = lines.find((x) => x.itemId === it.id);
-      if (same) same.qty++; else lines.push({ itemId: it.id, title: it.title, qty: 1, price: it.price, image: it.images[0] || "" });
       redraw();
     }
   });
@@ -715,7 +723,7 @@ async function newDealDrawer(onChange, preset = {}) {
     const pre = t.closest("[data-due]");
     if (pre) { $("#tfDue", body).value = toLocalInput(Number(pre.dataset.due)); return $$("[data-due]", body).forEach((x) => x.classList.toggle("active", x === pre)); }
     if (t.closest("#ndSave")) {
-      const payload = { items: lines.map(({ itemId, title, qty, price }) => ({ itemId, title, qty, price })), source: $("#ndSrc", body).value };
+      const payload = { items: lines.map(({ itemId, variantId, title, qty, price }) => ({ itemId, variantId, title, qty, price })), source: $("#ndSrc", body).value };
       const due = $("#tfDue", body).value;
       if (due) payload.task = { kind: $("[data-tk].active", body)?.dataset.tk || "call", text: $("#tfText", body).value.trim(), dueAt: fromLocalInput(due) };
       if (preset.clientId) payload.clientId = preset.clientId;
@@ -771,6 +779,14 @@ async function clientDrawer(id, onChange) {
             <b>${x.total ? fmtPrice(x.total) : ""}</b><small>${fmtDate(x.createdAt).split(",")[0]}</small></button>`).join("")
           : '<div class="muted">Hali kelishuv yo\'q</div>'}
       </section>
+      ${c.posSales.length ? `<section class="dr-sec">
+        <h3>Kassadan xaridlar <span>${c.posSales.length} ta</span></h3>
+        ${c.posDebt ? `<a class="notice warn" href="/seller/pos?v=debts" data-link data-close-modal>${icon("money", 16)} Nasiya qarzi: <b>${fmtPrice(c.posDebt)}</b></a>` : ""}
+        ${c.posSales.map((x) => `<div class="cl-deal">
+            <span class="crm-pill ${x.kind === "return" ? "st-returned" : "st-won"}">${x.kind === "return" ? "Qaytarish" : "Chek"} #${x.number}</span>
+            <span class="cl-deal-t">${x.debt > 0 && x.kind === "sale" ? `Nasiya: ${fmtPrice(x.debt)}` : ""}</span>
+            <b>${fmtPrice(x.total)}</b><small>${fmtDate(x.createdAt).split(",")[0]}</small></div>`).join("")}
+      </section>` : ""}
       <section class="dv-feed"><h3>Tarix</h3>${crmFeedHtml(c.timeline || [])}</section>
       <div class="dr-acts dl-foot"><button type="button" class="btn sm danger" id="clDel">${icon("trash", 16)} Mijozni o'chirish</button></div>` : ""}`;
     const f = $("#clForm", body);
