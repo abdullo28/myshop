@@ -1968,12 +1968,19 @@ button.ck:hover { border-color: var(--accent); }
 [data-theme] .dbar-st, .dbar-st { color: #fff; }
 .dord .order-head b { font-size: 16px; }
 .cl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
-.cl-tools select { width: auto; }
 .crm-tbl .cl-ck { width: 34px; }
 .crm-tbl input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 .so-pick { width: 18px; height: 18px; margin: 0 10px 0 0; vertical-align: -3px; accent-color: var(--accent); cursor: pointer; }
 .so-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
-.so-filters select { width: auto; }
+/* filter dropdowns look like the chips next to them: same height, radius and surface, a drawn chevron */
+.so-filters select, .cl-tools select {
+  width: auto; height: 40px; padding: 0 38px 0 14px; border: 1px solid transparent; border-radius: 12px; cursor: pointer;
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%239a9aa5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center;
+  -webkit-appearance: none; appearance: none; font-size: 15px; font-weight: 500; color: var(--text); transition: border-color .15s, background-color .15s;
+}
+.so-filters select:hover, .cl-tools select:hover { border-color: var(--line); }
+.so-filters select:focus-visible, .cl-tools select:focus-visible { outline: none; border-color: var(--accent); }
+.so-filters select option, .cl-tools select option { background: var(--surface); color: var(--text); }
 .so-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; min-height: 34px; }
 .so-all { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; margin-right: 6px; }
 .so-all input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -2139,7 +2146,9 @@ button.ck:hover { border-color: var(--accent); }
 .rt-range .chips { padding: 6px 0; }
 .rt-body .chip, .rt-range .chip, dialog .pay-quick .chip { text-transform: none; }
 .rt-dates { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.rt-dates input { height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 0 8px; font: inherit; font-size: 13px; }
+.rt-dates input { height: 40px; border: 1px solid transparent; border-radius: 12px; background: var(--surface-2); color: var(--text); padding: 0 12px; font: inherit; font-size: 14px; }
+.rt-dates input:hover { border-color: var(--line); }
+.rt-dates input:focus-visible { outline: none; border-color: var(--accent); }
 .rt-tbl td.num, .rt-tbl th.num, .fin-pl td.num { text-align: right; white-space: nowrap; }
 .rt-tbl tr.click { cursor: pointer; } .rt-tbl tr.click:hover td { background: var(--surface-2); }
 .rt-tbl tr.rt-off td { opacity: .55; }
