@@ -118,7 +118,8 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 - **Hisobot**: 7 / 30 / 90 kun / 1 yil — daromad grafigi, o'rtacha chek, konversiya, javob berish vaqti (mediana),
   reyting, «so'ralgan va sotilgan» mahsulotlar, bekor / vozvrat sabablari, murojaat manbalari. **Excel'ga yuklab
   olish**: kelishuvlar va mijozlar varaqlari.
-- **Xodimlar** (`/seller/staff`, faqat egasi): xodimni e-pochta bilan qo'shib, rol beriladi (`shop_members.role`).
+- **Xodimlar** (`/seller/staff`, faqat egasi): faqat myshop.uz'da ro'yxatdan o'tgan foydalanuvchi qo'shiladi —
+  e-pochtasi yoki Telegram @username'i bo'yicha topiladi; unga rol beriladi (`shop_members.role`).
   Har xodimning ochiq kelishuvlari, 30 kunlik sotuvi va oxirgi faolligi ko'rinadi; rolni istalgan payt o'zgartirish
   yoki xodimni chiqarish mumkin. Xodim shu e-pochta bilan kirsa, kabinetda faqat CRM, buyurtmalar va xabarlar ochiladi:
   - **Menejer** — butun CRM: hisobot, segmentlar, ommaviy xabar, Excel, baholarga javob, tayyor javoblarni tahrirlash;

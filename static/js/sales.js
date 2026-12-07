@@ -421,11 +421,11 @@ async function sellerStaff(box) {
     <form class="st-add" id="stAdd" novalidate>
       <h3>Xodim qo'shish</h3>
       <div class="st-add-row">
-        <input type="email" name="email" maxlength="120" placeholder="xodim@gmail.com" translate="no" required aria-label="E-pochta">
+        <input type="text" name="who" maxlength="120" placeholder="E-pochta yoki @telegram" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="E-pochta yoki Telegram username">
         <select name="role" aria-label="Rol">${roleOpts("seller")}</select>
         <button class="btn btn-primary">${icon("plus", 18)} Qo'shish</button>
       </div>
-      <p class="muted">Xodim shu e-pochta (Google yoki pochta orqali) bilan saytga kirsa, «Sotuvchi kabineti» ochiladi. Ko'pi bilan 10 ta xodim.</p>
+      <p class="muted">Faqat myshop.uz'da ro'yxatdan o'tgan foydalanuvchini qo'shish mumkin — uning e-pochtasi yoki Telegram @username'ini yozing. Xodim saytga kirganda «Sotuvchi kabineti» ochiladi. Ko'pi bilan 10 ta xodim.</p>
     </form>
     <div id="stList" class="st-list"><div class="skeleton" style="height:120px;border-radius:14px"></div></div>`;
   const draw = (list) => {
@@ -445,7 +445,7 @@ async function sellerStaff(box) {
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy($("button", f), async () => {
-      try { draw(await post("/api/crm/team", { email: f.email.value.trim(), role: f.role.value })); f.email.value = ""; toast("Xodim qo'shildi"); }
+      try { draw(await post("/api/crm/team", { who: f.who.value.trim(), role: f.role.value })); f.who.value = ""; toast("Xodim qo'shildi"); }
       catch (err) { toast(err.message); }
     });
   });

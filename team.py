@@ -152,26 +152,41 @@ def get_team(req):
 
 @route("POST", r"/api/crm/team", role="seller")
 def add_member(req):
+    """only someone already registered on myshop.uz: found by e-mail or Telegram @username"""
     owner_only(req)
-    email = s(req.body.get("email"), 120).lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", email):
-        fail("E-pochta manzilini to'g'ri kiriting")
-    if email == (req.user["email"] or "").lower():
-        fail("Bu sizning o'z manzilingiz")
+    who = s(req.body.get("who") or req.body.get("email"), 120).strip().lower()
+    if not who:
+        fail("Xodimning e-pochtasi yoki Telegram @username'ini kiriting")
+    if "@" in who[1:]:   # an e-mail
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", who):
+            fail("E-pochta manzilini to'g'ri kiriting")
+        u = req.c.execute("SELECT * FROM users WHERE lower(email)=?", (who,)).fetchone()
+    else:                # a Telegram username, with or without «@» / t.me/
+        name = re.sub(r"^(https?://)?(t\.me/|@)", "", who)
+        if not re.fullmatch(r"[a-z0-9_]{4,32}", name):
+            fail("Telegram username noto'g'ri")
+        u = req.c.execute("SELECT * FROM users WHERE lower(tg_username)=?", (name,)).fetchone()
+    if not u:
+        fail("Bu foydalanuvchi myshop.uz'da ro'yxatdan o'tmagan. Avval u saytga kirib ro'yxatdan o'tsin, "
+             "keyin uni xodim qilib qo'shing")
+    if u["id"] == req.user["id"]:
+        fail("Bu sizning o'zingiz")
+    if u["blocked"]:
+        fail("Bu foydalanuvchi bloklangan")
     sid = req.shop["id"]
     if req.c.execute("SELECT COUNT(*) FROM shop_members WHERE shop_id=?", (sid,)).fetchone()[0] >= MAX_MEMBERS:
         fail(f"Jamoada ko'pi bilan {MAX_MEMBERS} ta xodim")
-    if req.c.execute("SELECT 1 FROM shop_members WHERE shop_id=? AND email=?", (sid, email)).fetchone():
+    if req.c.execute("SELECT 1 FROM shop_members WHERE shop_id=? AND user_id=?", (sid, u["id"])).fetchone():
         fail("Bu xodim allaqachon jamoada")
-    u = req.c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
-    if u and req.c.execute("SELECT 1 FROM shops WHERE owner_id=?", (u["id"],)).fetchone():
+    if req.c.execute("SELECT 1 FROM shops WHERE owner_id=?", (u["id"],)).fetchone():
         fail("Bu foydalanuvchining o'z do'koni bor — u boshqa do'konda xodim bo'la olmaydi")
-    if u and req.c.execute("SELECT 1 FROM shop_members WHERE user_id=?", (u["id"],)).fetchone():
+    if req.c.execute("SELECT 1 FROM shop_members WHERE user_id=?", (u["id"],)).fetchone():
         fail("Bu foydalanuvchi boshqa do'konda xodim")
     role = clean_role(req.body.get("role"))
+    contact = (u["email"] or "").lower() or ("@" + u["tg_username"] if u["tg_username"] else f"id{u['id']}")
     req.c.execute("INSERT INTO shop_members (shop_id, email, user_id, created_at, role) VALUES (?,?,?,?,?)",
-                  (sid, email, u["id"] if u else None, api.now(), role))
-    if u and u["tg_id"]:
+                  (sid, contact, u["id"], api.now(), role))
+    if u["tg_id"]:
         auth.notify_telegram(u["tg_id"], f"👥 Sizni <b>{api.html.escape(req.shop['name'])}</b> do'koniga "
                                          f"{ROLES[role].lower()} qilib qo'shishdi. Saytga kirib «Sotuvchi kabineti» bo'limini oching.")
     return 201, get_team(req)
