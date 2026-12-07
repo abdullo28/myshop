@@ -2,7 +2,8 @@
 
 - manager (Menejer): everything the owner does — overview, CRM, orders, chats, products, videos, shop
   settings and social networks — except the payment details, the verification documents and the staff list;
-- seller (Sotuvchi): chats, orders, leads and the deal board / tasks / clients; takes deals for themself only.
+- seller (Sotuvchi): chats, orders, leads and the deal board / tasks / clients, the register (Kassa);
+  takes deals for themself only.
 
 Every 'seller' route a member calls is checked against their role in server.py (member_may);
 owner-tied checks elsewhere (videos, items, shop page) use managed_shop / manages_shop.
@@ -42,6 +43,9 @@ COMMON_ROUTES = [
     ({"GET"}, r"/api/crm/(prefs|board|stats|orders|waiting|templates)"),   # prefs: payment details
     ({"GET", "POST", "PUT"}, r"/api/crm/(deals|deals/\d+(/events|/delivery|/assign)?|clients(/\d+)?)"),   # no deleting
     ({"GET", "POST", "PUT", "DELETE"}, r"/api/crm/tasks(/\d+)?"),
+    # the register (Kassa): a seller sells, takes returns and debt payments in their own shift
+    ({"GET"}, r"/api/pos/(state|lookup|sales|sales/\d+|receipt/\d+|shifts|shifts/\d+|debts|debts/\d+|clients)"),
+    ({"POST"}, r"/api/pos/(shift/open|shift/close|cash|sales|sales/\d+/return|debts/\d+/pay)"),
 ]
 ROLE_ROUTES = {"seller": COMMON_ROUTES}       # a manager may call every 'seller' route except OWNER_ONLY
 OWNER_ONLY = re.compile(r"/api/(crm/team.*|seller/verification.*)")   # staff list, verification documents

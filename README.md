@@ -124,11 +124,32 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   yoki xodimni chiqarish mumkin. Xodim saytga kirsa, kabinetda roliga qarab bo'limlar ochiladi:
   - **Menejer** — do'kon egasi kabi hammasi: bosh sahifa, CRM (hisobot, segmentlar, ommaviy xabar, Excel, baholar,
     tayyor javoblar), buyurtmalar, xabarlar, mahsulotlar, videolar (do'kon nomidan), do'kon sozlamalari va ijtimoiy
-    tarmoqlar; kelishuvni istalgan xodimga biriktiradi.
-  - **Sotuvchi** — xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar; bo'sh kelishuvni faqat o'ziga oladi.
+    tarmoqlar, Kassa, Ombor va Moliya; kelishuvni istalgan xodimga biriktiradi.
+  - **Sotuvchi** — Kassada sotish (faqat o'z cheklari va smenalari), xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar; bo'sh kelishuvni faqat o'ziga oladi.
   To'lov rekvizitlari, tasdiqlash hujjatlari va xodimlar ro'yxati — faqat egasi uchun (`team.member_may`,
   serverda tekshiriladi). Xodim o'z do'konini ocha olmaydi. Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan»,
   xodimga Telegram xabar), tarixda kim nima qilgani ko'rinadi.
+
+### Kassa, Ombor va Moliya (oflayn do'kon uchun)
+
+- **Kassa** (`/seller/pos`, `pos.py`): smena ochiladi (kassadagi naqd pul bilan). Mahsulot nomi, SKU yoki
+  shtrix-kod bo'yicha qidiriladi — skaner kodni yozib Enter bossa, mahsulot darrov savatchaga tushadi.
+  Qatorga va butun chekka chegirma (so'm yoki %), mijozni tanlash yoki qo'shish. To'lov: naqd (qaytim hisoblanadi),
+  karta, QR (Click / Payme), nasiya (qarzga — mijoz tanlanadi) yoki ularning aralashmasi. 80 mm chek chop etiladi.
+  Kassaga pul kiritish / olish, chek bo'yicha qaytarish (qisman ham; chek chegirmasi ulush bo'yicha taqsimlanadi),
+  qarzdorlar ro'yxati va qarz to'lovi. Smena yopilganda Z-hisobot: savdo, to'lov turlari, kassada bo'lishi kerak
+  bo'lgan naqd va sanalgan pul bilan farq (kamomad / ortiqcha). Savatcha brauzerda saqlanadi.
+- **Ombor** (`/seller/stock`, `warehouse.py`): har mahsulot va variant qoldig'i, tannarxi, shtrix-kodi, marjasi,
+  ombor qiymati (tannarxda va sotuv narxida), «kam qolgan / tugagan / tannarxsiz» filtrlari. Hujjatlar:
+  **Kirim** (yetkazib beruvchidan; tannarx o'rtacha og'irlik bilan hisoblanadi, to'lanmagani qarz bo'ladi),
+  **Hisobdan chiqarish** (sabab bilan), **Inventarizatsiya** (haqiqiy son kiritiladi, farq o'zi tuzatiladi),
+  **Yetkazuvchiga qaytarish**. Yetkazib beruvchilar, ularga qarz va to'lovlar. Har o'zgarish `stock_moves`
+  jurnaliga yoziladi (kim, qachon, qoldiq) — kassa savdosi, qaytarish va CRM'da «Yutildi» bosqichi ham
+  (kelishuv bekor bo'lsa tovar qaytadi).
+- **Moliya** (`/seller/finance`, `finance.py`): davr bo'yicha tushum (kassa + onlayn), tannarx, yalpi foyda,
+  marja, xarajatlar (ijara, oylik, reklama… — «Kassadan» to'lansa smenadan ayiriladi), yo'qotishlar va sof foyda;
+  kunlik grafik, to'lov turlari, mijozlar va yetkazuvchilar qarzi, ombor qiymati. «Mahsulotlar» — har mahsulot
+  foydasi, ABC tahlil va sotilmayotgan qoldiq; «Xodimlar» — kassirlar bo'yicha savdo. Hammasi Excel'ga yuklanadi.
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).
@@ -233,7 +254,10 @@ Bot API cheklovi: video 50 MB gacha.
 - `crm.py` — sotuvchi CRM: kelishuvlar, vazifalar, tarix, Telegram eslatmalari
 - `sales.py` — CRM qo'shimchalari: tayyor javoblar, rekvizitlar, baholar, segmentlar, hisobot, eksport
 - `team.py` — do'kon jamoasi (xodimlar) va kelishuvga mas'ul biriktirish
-- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `crm.js` (CRM), `sales.js` (CRM vositalari), `admin.js`
+- `warehouse.py` — ombor: qoldiq, tannarx, shtrix-kod, kirim / chiqim hujjatlari, yetkazib beruvchilar
+- `pos.py` — kassa: smenalar, cheklar, qaytarish, nasiya
+- `finance.py` — moliya: xarajatlar, foyda va zarar, ABC tahlil, Excel hisobot
+- `static/js/` — `i18n.js`, `i18n-en.js` (tillar), `core.js` (umumiy), `feed.js` (lenta), `shop.js` (do'kon, savat, buyurtma), `seller.js` (kabinet), `crm.js` (CRM), `sales.js` (CRM vositalari), `retail.js` (Kassa, Ombor, Moliya), `admin.js`
 
 ## Serverga joylash (myshop.uz)
 

@@ -349,6 +349,8 @@ def stage_times(c, shop_id, deal, stage, reason=""):
     if stage != deal["stage"]:
         event(c, shop_id, deal["id"], deal["client_id"], "stage", "", old=deal["stage"], new=stage,
               reason=reason if stage in ("lost", "returned") else "")
+        import warehouse   # a sold deal takes its goods out of the stock, a returned one brings them back
+        warehouse.deal_stage(c, shop_id, deal, stage)
         if stage in CLOSED:   # a closed deal has nothing left to do
             c.execute("UPDATE crm_tasks SET done_at=? WHERE deal_id=? AND done_at IS NULL", (t, deal["id"]))
         return closed, t

@@ -123,6 +123,9 @@ const I = {
   staff: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3h6a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v4.5H2V8a2 2 0 0 1 2-2h3V5a2 2 0 0 1 2-2zm0 3h6V5H9z"/><path d="M2 14h8v1.5a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1V14h8v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" opacity=".6"/></svg>',
   users: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="4"/><path d="M1.5 20c.5-3.8 3.6-6 7.5-6s7 2.2 7.5 6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/><circle cx="17" cy="7" r="3" opacity=".6"/><path d="M17.5 12c2.8.3 4.6 2.2 5 5a1 1 0 0 1-1 1h-3a8 8 0 0 0-2.8-5.6c.6-.3 1.2-.4 1.8-.4z" opacity=".6"/></svg>',
   store: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 3h15.6l2 5.5a3 3 0 0 1-5.4 2.3 3 3 0 0 1-4.4 0 3 3 0 0 1-4.4 0 3 3 0 0 1-5.4-2.3zM4 13a5 5 0 0 0 1 .2V20a1 1 0 0 0 1 1h4v-5h4v5h4a1 1 0 0 0 1-1v-6.8a5 5 0 0 0 1-.2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/></svg>',
+  pos: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 2h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 3a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2z"/><path d="M4 14h16l1.6 5.6A2 2 0 0 1 19.7 22H4.3a2 2 0 0 1-1.9-2.4zm4 2.5a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2z" opacity=".6"/></svg>',
+  stock: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 22 7v14a1 1 0 0 1-1 1h-2V11H5v11H3a1 1 0 0 1-1-1V7z" opacity=".6"/><path d="M7 13h4v4H7zm6 0h4v4h-4zm-3 5h4v4h-4zm-3 0h2v4H7zm8 0h2v4h-2z"/></svg>',
+  money: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" opacity=".6"/><circle cx="12" cy="12" r="3.2"/><path d="M5 8.5h2v2H5zm12 5h2v2h-2z"/></svg>',
   box: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.8 21 6.3v11.4l-9 4.5-9-4.5V6.3zM5.2 7.4 12 10.8l6.8-3.4L12 4zM5 9v7.4l6 3V12.6zm8 3.6v6.8l6-3V9z"/></svg>',
   orders: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h10a3 3 0 0 1 3 3v15a2 2 0 0 1-3 1.7l-1.5-1-1.5 1a2 2 0 0 1-2 0l-1.5-1-1.5 1a2 2 0 0 1-2 0l-1.5-1-1.5 1A2 2 0 0 1 4 20V5a3 3 0 0 1 3-3zm1 5a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2zm0 4a1 1 0 0 0 0 2h5a1 1 0 0 0 0-2z"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5 20.5 5v6.2c0 5.3-3.6 9.9-8.5 11.3-4.9-1.4-8.5-6-8.5-11.3V5zm3.8 7.3a1 1 0 0 0-1.4 0L11 12.2 9.6 10.8a1 1 0 0 0-1.4 1.4l2.1 2.1a1 1 0 0 0 1.4 0l4.1-4.1a1 1 0 0 0 0-1.4z"/></svg>',
@@ -474,20 +477,23 @@ const SELLER_NAV = [
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
+  { path: "/seller/pos", label: "Kassa", icon: "pos" },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
+  { path: "/seller/stock", label: "Ombor", icon: "stock" },
+  { path: "/seller/finance", label: "Moliya", icon: "money" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/staff", label: "Xodimlar", icon: "staff" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
   { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
-const SELLER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats"];   // what a «Sotuvchi» works in
+const SELLER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
 const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
 /* staff roles: what a «Menejer» and a «Sotuvchi» may do (the server checks the same in team.py) */
 const STAFF_ROLES = {
-  manager: ["Menejer", "Do'kon egasi kabi hammasi: mahsulotlar, videolar, do'kon sozlamalari, CRM, hisobot, buyurtmalar va xabarlar. Faqat to'lov rekvizitlari, hujjatlar va xodimlar — egasida."],
-  seller: ["Sotuvchi", "Xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar. Bo'sh kelishuvni o'ziga oladi."],
+  manager: ["Menejer", "Do'kon egasi kabi hammasi: mahsulotlar, ombor, kassa, moliya, videolar, do'kon sozlamalari, CRM, buyurtmalar va xabarlar. Faqat to'lov rekvizitlari, hujjatlar va xodimlar — egasida."],
+  seller: ["Sotuvchi", "Kassada sotish, xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar. Bo'sh kelishuvni o'ziga oladi."],
 };
 const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
 const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export

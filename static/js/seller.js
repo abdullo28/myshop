@@ -106,7 +106,7 @@ page(/^\/open-shop$/, () => {
 }, { auth: true });
 
 /* ================================================================ seller cabinet */
-const SELLER_TITLES = { "": "Bosh sahifa", crm: "Mijozlar (CRM)", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari", staff: "Xodimlar", verify: "Do'konni tasdiqlash" };
+const SELLER_TITLES = { "": "Bosh sahifa", crm: "Mijozlar (CRM)", orders: "Buyurtmalar", chats: "Xabarlar", items: "Mahsulotlar", videos: "Videolar", settings: "Do'kon sozlamalari", staff: "Xodimlar", pos: "Kassa", stock: "Ombor", finance: "Moliya", verify: "Do'konni tasdiqlash" };
 const ACTION_LABEL = { confirmed: "Tasdiqlash", shipping: "Yo'lga chiqarish", delivered: "Yetkazildi", cancelled: "Bekor qilish" };
 const SEARCH_IC = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
@@ -128,7 +128,7 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
     ${sh.member ? `<p class="muted member-note">👥 <b translate="no">${esc(sh.name)}</b> · <b>${STAFF_ROLES[shopRole()][0]}</b></p>` : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, staff: sellerStaff, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, staff: sellerStaff, pos: sellerPos, stock: sellerStock, finance: sellerFinance, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
 
