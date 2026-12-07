@@ -28,18 +28,74 @@ function rtRangeBar(cur, onChange, { keys = RT_KEYS, datesFirst = false } = {}) 
   const el = document.createElement("div");
   el.className = "rt-range";
   const chips = `<div class="chips">${keys.map(([k, l]) => `<button type="button" class="chip ${cur.key === k ? "active" : ""}" data-rk="${k}">${l}</button>`).join("")}</div>`;
-  const dates = `<label class="rt-dates"><input type="date" data-rd="from" value="${cur.from}" aria-label="Dan"> — <input type="date" data-rd="to" value="${cur.to}" aria-label="Gacha"></label>`;
+  const field = (k, label) => `<button type="button" class="dp-field ${cur[k] ? "on" : ""}" data-rd="${k}" aria-haspopup="dialog" aria-label="${tr(label)}">
+      ${icon("calendar", 16)}<span>${cur[k] ? dpText(cur[k]) : tr(label)}</span></button>`;
+  const dates = `<div class="rt-dates">${field("from", "Dan")}<i>—</i>${field("to", "Gacha")}</div>`;
   el.innerHTML = datesFirst ? dates + chips : chips + dates;
   el.addEventListener("click", (e) => {
     const b = e.target.closest("[data-rk]");
-    if (b) onChange({ key: b.dataset.rk, ...rtRange(b.dataset.rk) });
-  });
-  el.addEventListener("change", (e) => {
-    if (!e.target.dataset.rd) return;
-    const v = { key: "", from: $("[data-rd=from]", el).value || cur.from, to: $("[data-rd=to]", el).value || cur.to };
-    onChange(v);
+    if (b) return onChange({ key: b.dataset.rk, ...rtRange(b.dataset.rk) });
+    const f = e.target.closest("[data-rd]");
+    if (f) dpOpen(f, cur, (v) => {
+      const r = { key: "", from: cur.from, to: cur.to, [f.dataset.rd]: v };
+      if (r.from && r.to && r.from > r.to) [r.from, r.to] = [r.to, r.from];
+      onChange(r);
+    });
   });
   return el;
+}
+
+/* the calendar of a date field: the site's own look instead of the browser's (it can't be styled) */
+const DP_UZ = { months: ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"],
+                days: ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"] };
+const dpLocale = () => ({ ru: "ru-RU", en: "en-GB" }[LANG]);
+const dpMonth = (y, m) => dpLocale()
+  ? new Date(y, m, 1).toLocaleDateString(dpLocale(), { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase()).replace(" г.", "")
+  : `${DP_UZ.months[m]} ${y}`;
+const dpDays = () => dpLocale()
+  ? [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(dpLocale(), { weekday: "short" }).replace(".", "").slice(0, 2))
+  : DP_UZ.days;   // 1 Jan 2024 was a Monday
+const dpText = (iso) => iso.split("-").reverse().join(".");
+function dpOpen(btn, cur, onPick) {
+  document.querySelector(".dp-pop")?.remove();
+  const which = btn.dataset.rd, value = cur[which], today = rtIso(new Date());
+  const start = new Date((value || today) + "T00:00");
+  let y = start.getFullYear(), m = start.getMonth();
+  const pop = document.createElement("div");
+  pop.className = "dp-pop";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("translate", "no");
+  const draw = () => {
+    const first = (new Date(y, m, 1).getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
+    const cells = [...Array(42)].map((_, i) => new Date(y, m, i - first + 1));
+    pop.innerHTML = `<div class="dp-head"><b>${dpMonth(y, m)}</b>
+        <button type="button" class="dp-nav" data-dm="-1" aria-label="${tr("Oldingi")}">‹</button><button type="button" class="dp-nav" data-dm="1" aria-label="${tr("Keyingi")}">›</button></div>
+      <div class="dp-grid">${dpDays().map((d) => `<span class="dp-wd">${d}</span>`).join("")}
+        ${cells.slice(0, Math.ceil((first + n) / 7) * 7).map((d) => {
+          const iso = rtIso(d), inRange = cur.from && cur.to && iso > cur.from && iso < cur.to;
+          const cls = [d.getMonth() !== m && "out", iso === today && "today", iso === value && "sel",
+                       (iso === cur.from || iso === cur.to) && iso !== value && "edge", inRange && "in"].filter(Boolean).join(" ");
+          return `<button type="button" class="dp-day ${cls}" data-dd="${iso}">${d.getDate()}</button>`;
+        }).join("")}</div>
+      <div class="dp-foot"><button type="button" data-dd="${today}">${tr("Bugun")}</button>${value ? `<button type="button" data-dd="">${tr("Tozalash")}</button>` : ""}</div>`;
+  };
+  const close = () => { pop.remove(); btn.removeAttribute("aria-expanded"); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", esc, true); btn.focus(); };
+  const outside = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  pop.addEventListener("click", (e) => {
+    e.stopPropagation();   // the bar under it must not see these clicks
+    const nav = e.target.closest("[data-dm]");
+    if (nav) { m += Number(nav.dataset.dm); if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } return draw(); }
+    const d = e.target.closest("[data-dd]");
+    if (d) { close(); onPick(d.dataset.dd); }
+  });
+  draw();
+  btn.parentElement.append(pop);
+  btn.setAttribute("aria-expanded", "true");
+  pop.style.left = Math.max(0, Math.min(btn.offsetLeft, btn.parentElement.clientWidth - pop.offsetWidth)) + "px";
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", esc, true);
+  (pop.querySelector(".dp-day.sel") || pop.querySelector(".dp-day.today") || pop.querySelector(".dp-day"))?.focus();
 }
 const rtQs = (r) => `from=${r.from}&to=${r.to}`;
 

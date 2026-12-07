@@ -331,6 +331,7 @@ const EN = {
   "✕ Tozalash": "✕ Reset",
   "Dan": "From",
   "Gacha": "To",
+  "Tozalash": "Reset",
   "Kassadan xaridlar": "Register purchases",
   "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",

@@ -350,6 +350,7 @@ const RU = {
   "✕ Tozalash": "✕ Сбросить",
   "Dan": "С",
   "Gacha": "По",
+  "Tozalash": "Сбросить",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",
