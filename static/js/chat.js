@@ -1,6 +1,7 @@
 /* ================================================================ chat: buyer <-> seller
    /chats?c=ID            — all conversations in one list: personal ones (with shops)
                             and, for a shop member, the shop's ones (with buyers); ?f=shop|user filters
+   /seller/chats?c=ID     — only the shop's conversations, inside the seller cabinet
    Message kinds: text, image, item (product card), order (order card, the seller accepts it here),
    receipt (payment check: photo + amount, the seller confirms it), status (system line). */
 
@@ -74,7 +75,7 @@ function newMessageAlert(c) {
   const here = state.openChat === c.id && !document.hidden;
   if (here) return;                       // it's on the screen already
   chatBeep();
-  const url = "/chats?c=" + c.id;
+  const url = (c.side === "shop" && location.pathname.startsWith("/seller") ? "/seller/chats" : "/chats") + "?c=" + c.id;
   if (document.hidden && "Notification" in window && Notification.permission === "granted") {
     try {
       const n = new Notification(c.name, { body: c.text || "Yangi xabar", tag: "chat-" + c.id, renotify: true });
@@ -125,7 +126,7 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
       const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
       document.querySelector("dialog[open]")?.close();
-      return navigate(`/chats?c=${r.id}`);
+      return navigate(`/seller/chats?c=${r.id}`);
     }
     const r = await post("/api/chats/open", { shopId: Number(b.dataset.chatShop) });
     const extra = b.dataset.chatItem ? `&item=${b.dataset.chatItem}` : b.dataset.chatOrder ? `&order=${b.dataset.chatOrder}` : "";
@@ -150,10 +151,11 @@ page(/^\/chats$/, (m, params) => {
   chatView($("#chatBox"), params);
 }, { auth: true });
 
-/** box: container. Personal chats and (for a shop member) the shop's chats with buyers, in one list */
-async function chatView(box, params) {
-  const base = "/chats";
-  const both = shopChats();
+/** box: container. Personal chats and (for a shop member) the shop's chats with buyers, in one list;
+    shopOnly: the seller cabinet's «Xabarlar» — only the shop's chats */
+async function chatView(box, params, shopOnly = false) {
+  const base = shopOnly ? "/seller/chats" : "/chats";
+  const both = !shopOnly && shopChats();
   let list = [];
   let cid = Number(params.get("c")) || 0;
   let filt = both && ["shop", "user"].includes(params.get("f")) ? params.get("f") : "";
@@ -207,12 +209,12 @@ async function chatView(box, params) {
         <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}${c.waitingSince ? `<em class="ci-wait" title="Javob kutmoqda">⏳ ${waitText(c.waitingSince)}</em>` : ""}</div>
       </a>`).join("")
       : q ? `<div class="chat-none">${tr("Hech narsa topilmadi")}</div>`
-      : `<div class="chat-none">${tr(filt === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing.")}</div>`;
+      : `<div class="chat-none">${tr(filt === "shop" || shopOnly ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing.")}</div>`;
   };
   const loadList = async () => {
     const tag = (side) => (rows) => rows.map((c) => ({ ...c, side }));
     const [mine, shop] = await Promise.all([
-      api("/api/chats").then(tag("user")).catch(() => null),
+      shopOnly ? api("/api/chats?as=shop").then(tag("shop")).catch(() => null) : api("/api/chats").then(tag("user")).catch(() => null),
       both ? api("/api/chats?as=shop").then(tag("shop")).catch(() => null) : [],
     ]);
     if (mine && shop) {

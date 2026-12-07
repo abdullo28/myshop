@@ -143,7 +143,7 @@ async function sellerCrm(box, params) {
       <button type="button" class="ck ${stats.overdue ? "late" : ""}" data-go="tasks"><small>Bugungi vazifalar</small><b>${stats.today + stats.overdue}</b>${stats.overdue ? `<em>${stats.overdue} muddati o'tgan</em>` : "<em>&nbsp;</em>"}</button>
       <button type="button" class="ck" data-go="open"><small>Ochiq kelishuvlar</small><b>${stats.open}</b><em>${fmtPrice(stats.openSum)}</em></button>
       <button type="button" class="ck ${stats.noTask + stats.stale ? "warn" : ""}" data-go="attention"><small>E'tibor kerak</small><b>${deals.filter(attention).length}</b><em>vazifasiz / qotib qolgan</em></button>
-      ${stats.waiting ? `<a class="ck late" href="/chats?f=shop" data-link><small>Javob kutmoqda</small><b>${stats.waiting}</b><em>xaridor yozgan, javob yo'q</em></a>` : ""}
+      ${stats.waiting ? `<a class="ck late" href="/seller/chats" data-link><small>Javob kutmoqda</small><b>${stats.waiting}</b><em>xaridor yozgan, javob yo'q</em></a>` : ""}
       <div class="ck"><small>Sotildi · 30 kun</small><b>${fmtPrice(stats.revenue30)}</b><em>${stats.won30} ta${stats.winRate !== null ? ` · konversiya ${stats.winRate}%` : ""}</em></div>`;
     const tb = $("#crmTaskBadge", box);
     tb.textContent = stats.overdue + stats.today;
@@ -444,7 +444,7 @@ function dealCard(d) {
       ${d.client.tags.slice(0, 2).map((x) => `<span class="crm-tag" translate="no">${esc(x)}</span>`).join("")}
       <small class="kc-age" title="Shu bosqichda">${open ? (inStage ? `${inStage} kun` : "bugun") : ""}${open && idle >= CRM_STALE ? " · qotib qolgan" : ""}</small>
       <span class="kc-acts">${d.client.phone ? `<a href="${telHref(d.client.phone)}" title="Qo'ng'iroq" aria-label="Qo'ng'iroq">${icon("phone", 15)}</a>` : ""}
-        ${d.client.convId ? `<a href="/chats?c=${d.client.convId}" data-link title="Chat" aria-label="Chat">${icon("chat", 15)}</a>` : ""}</span></div>
+        ${d.client.convId ? `<a href="/seller/chats?c=${d.client.convId}" data-link title="Chat" aria-label="Chat">${icon("chat", 15)}</a>` : ""}</span></div>
   </article>`;
 }
 
@@ -523,7 +523,7 @@ async function dealView(id, onChange) {
       </header>
       <div class="dr-acts dv-contact">
         ${c.phone ? `<a class="btn sm" href="${telHref(c.phone)}">${icon("phone", 16)} ${esc(c.phone)}</a>` : `<button type="button" class="btn sm" data-open-client="${c.id}">${icon("phone", 16)} Telefon qo'shish</button>`}
-        ${c.convId ? `<a class="btn sm" href="/chats?c=${c.convId}" data-link data-close-modal>${icon("chat", 16)} Chat</a>` : ""}
+        ${c.convId ? `<a class="btn sm" href="/seller/chats?c=${c.convId}" data-link data-close-modal>${icon("chat", 16)} Chat</a>` : ""}
       </div>
       <section class="dv-stages">
         <div class="dv-steps">${CRM_OPEN.map(([k, l], i) => `<button type="button" class="st-${k} ${i <= si ? "past" : ""} ${k === deal.stage ? "on" : ""}" data-stage="${k}">${l}</button>`).join("")}</div>
@@ -835,7 +835,7 @@ async function clientDrawer(id, onChange) {
       ${c ? `<div class="cl-kpis"><div><small>Sotib olgan</small><b>${fmtPrice(c.wonTotal)}</b></div><div><small>Xaridlar</small><b>${c.wonCount}</b></div><div><small>Ochiq</small><b>${c.openDeals}</b></div></div>
         <div class="dr-acts">
         ${c.phone ? `<a class="btn sm" href="${telHref(c.phone)}">${icon("phone", 16)} ${esc(c.phone)}</a>` : ""}
-        ${c.convId ? `<a class="btn sm" href="/chats?c=${c.convId}" data-link data-close-modal>${icon("chat", 16)} Chat</a>` : ""}
+        ${c.convId ? `<a class="btn sm" href="/seller/chats?c=${c.convId}" data-link data-close-modal>${icon("chat", 16)} Chat</a>` : ""}
         <button type="button" class="btn sm btn-primary" id="clNewDeal">${icon("plus", 16)} Yangi kelishuv</button>
         ${edit ? "" : `<button type="button" class="btn sm" id="clEdit">${icon("edit", 14)} Tahrirlash</button>`}
       </div>` : ""}
@@ -944,7 +944,7 @@ function orderCardHtml(o, side) {
         ? (o.convId ? `<a class="btn sm btn-primary" href="/chats?c=${o.convId}" data-link>${icon("chat", 16)} Sotuvchiga yozish</a>` : "")
         : `${o.nextActions.map((a) => `<button type="button" class="btn sm btn-primary" data-ostage="${a === "shipping" ? "shipping" : "won"}"><span>${CHAT_ACTION[a][0]}</span> <span>${CHAT_ACTION[a][2]}</span></button>`).join("")}
            ${["shipping", "won"].includes(o.stage) ? `<button type="button" class="btn sm" data-odlv>📝 <span>${o.delivery?.tracking ? "Kuryer" : "Trek raqam"}</span></button>` : ""}
-           ${o.client.convId ? `<a class="btn sm" href="/chats?c=${o.client.convId}" data-link>${icon("chat", 16)} Chat</a>` : ""}
+           ${o.client.convId ? `<a class="btn sm" href="/seller/chats?c=${o.client.convId}" data-link>${icon("chat", 16)} Chat</a>` : ""}
            <button type="button" class="btn sm" data-oopen>Batafsil</button>`}
     </div>
     ${orderHistHtml(o, side)}

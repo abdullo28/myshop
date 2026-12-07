@@ -481,6 +481,7 @@ const SELLER_NAV = [
   { path: "/seller/crm", label: "Mijozlar (CRM)", icon: "users", badge: "orders", when: () => classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
+  { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/pos", label: "Savdo va ombor", icon: "pos", also: ["/seller/items", "/seller/stock", "/seller/finance"] },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box", when: () => !retailOn() },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
@@ -496,7 +497,7 @@ const RETAIL_TABS = [
   { path: "/seller/stock", label: "Ombor", icon: "stock" },
   { path: "/seller/finance", label: "Moliya", icon: "money" },
 ];
-const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in ("/seller/chats" = may answer the shop's chats on /chats)
+const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
 const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
 const retailOn = () => state.me?.shop?.retail !== 0;   // the shop may turn «Savdo va ombor» off in Sozlamalar
