@@ -93,9 +93,14 @@ async function crmOverview(box) {
   }
 }
 
+/* who a deal can be given to: a «Sotuvchi» only takes a free deal for themself (or gives theirs back) */
+const whoLocked = (d) => shopRole() === "seller" && d.assignedTo && d.assignedTo !== state.me.id;
+const whoOptions = (d) => (shopRole() === "seller" && !whoLocked(d) ? d.team.filter((t) => t.id === state.me.id) : d.team);
+
 /* ---------- CRM page */
 async function sellerCrm(box, params) {
-  let view = ["tasks", "clients", "segments", "report", "reviews"].includes(params.get("view")) ? params.get("view") : "board";
+  const views = ["tasks", "clients", ...(canManageCrm() ? ["segments", "report", "reviews"] : [])];
+  let view = views.includes(params.get("view")) ? params.get("view") : "board";
   let seg = params.get("s") || "", repDays = Number(params.get("days")) || 30;
   let filter = params.get("f") || "";
   $("#spActs").innerHTML = `${isShopMember() ? "" : '<button class="icon-btn" id="crmSettings" aria-label="CRM sozlamalari" title="CRM sozlamalari">⚙</button>'}
@@ -103,7 +108,7 @@ async function sellerCrm(box, params) {
     <button class="btn btn-primary" id="crmNewDeal">${icon("plus", 18)} <span>Kelishuv</span></button>`;
   box.innerHTML = `<div class="crm-kpis" id="crmKpis"></div>
     <div class="crm-top">
-      <div class="seg" id="crmView"><button type="button" data-view="board">Voronka</button><button type="button" data-view="tasks">Vazifalar <b class="tab-badge" id="crmTaskBadge" hidden></b></button><button type="button" data-view="clients">Mijozlar</button><button type="button" data-view="segments">Segmentlar</button><button type="button" data-view="report">Hisobot</button><button type="button" data-view="reviews">Baholar</button></div>
+      <div class="seg" id="crmView"><button type="button" data-view="board">Voronka</button><button type="button" data-view="tasks">Vazifalar <b class="tab-badge" id="crmTaskBadge" hidden></b></button><button type="button" data-view="clients">Mijozlar</button>${canManageCrm() ? '<button type="button" data-view="segments">Segmentlar</button><button type="button" data-view="report">Hisobot</button><button type="button" data-view="reviews">Baholar</button>' : ""}</div>
       <label class="psearch crm-q">${SEARCH_IC}<input id="crmQ" type="search" placeholder="Ism, telefon, mahsulot yoki teg"></label>
     </div>
     <div class="chips crm-filters" id="crmFilters"></div>
@@ -434,7 +439,7 @@ async function dealView(id, onChange) {
         <div class="dr-meta"><span class="crm-src src-${deal.source}">${CRM_SOURCE[deal.source] || deal.source}</span>
           <small>№ ${deal.id} · ${fmtDate(deal.createdAt)}</small>${CRM_PAY[deal.payment] ? `<span class="dbar-pay ${CRM_PAY[deal.payment][0]}">${CRM_PAY[deal.payment][1]}${deal.payment === "paid" ? ` · ${fmtPrice(deal.paidAmount)}` : ` · ${fmtPrice(deal.refundAmount)}`}</span>` : ""}${c.tags.map((t) => `<span class="crm-tag" translate="no">${esc(t)}</span>`).join("")}</div>
         <div class="dv-total">${fmtPrice(deal.total)}</div>
-        ${deal.team?.length > 1 ? `<label class="dv-who">👤 Mas'ul: <select id="dvWho">${[["", "— tanlanmagan"], ...deal.team.map((t) => [t.id, t.name + (t.owner ? " (ega)" : "")])]
+        ${deal.team?.length > 1 ? `<label class="dv-who">👤 Mas'ul: <select id="dvWho" ${whoLocked(deal) ? "disabled" : ""}>${[["", "— tanlanmagan"], ...whoOptions(deal).map((t) => [t.id, t.name + (t.owner ? " (ega)" : "")])]
           .map(([v, l]) => `<option value="${v}" ${String(v) === String(deal.assignedTo || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
       </header>
       <div class="dr-acts dv-contact">

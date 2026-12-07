@@ -1,7 +1,11 @@
-"""Shop staff: the owner adds managers by e-mail; a manager works in the shop's CRM, orders and chats.
+"""Shop staff: the owner adds employees by e-mail, each with a role:
 
-A manager never sees the shop settings, products, videos, verification documents or the team itself:
-every 'seller' route a manager calls must be in MEMBER_ROUTES (checked in server.py).
+- manager (Menejer): the whole CRM — reports, segments, bulk messages, export, ratings, quick-reply
+  templates — plus orders and chats; assigns deals to anyone on the team;
+- seller (Sotuvchi): chats, orders and the deal board / tasks / clients; takes deals for themself only.
+
+Staff never see the shop settings, products, videos, verification documents or the staff list:
+every 'seller' route a member calls must be allowed for their role in ROLE_ROUTES (checked in server.py).
 Deals can be assigned to a team member; what a manager did is signed with their name in the deal history.
 """
 import re
@@ -19,6 +23,7 @@ CREATE TABLE IF NOT EXISTS shop_members (
     email TEXT NOT NULL,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- set when that person signs in
     created_at INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'manager',                       -- manager | seller (see ROLES)
     UNIQUE (shop_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_shop_members_user ON shop_members(user_id);
@@ -26,16 +31,26 @@ CREATE INDEX IF NOT EXISTS idx_shop_members_email ON shop_members(email);
 """
 MAX_MEMBERS = 10
 
-# what a manager may call among the 'seller' routes: (methods, path regex)
-MEMBER_ROUTES = [
+ROLES = {"manager": "Menejer", "seller": "Sotuvchi"}
+
+# what each role may call among the 'seller' routes: (methods, path regex)
+COMMON_ROUTES = [
     ({"GET"}, r"/api/seller/stats"),
     ({"GET"}, r"/api/seller/items"),                  # products for a deal
-    ({"GET"}, r"/api/crm/(prefs|board|stats|orders|waiting|segments|report|reviews)"),   # prefs: payment details
+    ({"GET"}, r"/api/crm/(prefs|board|stats|orders|waiting|templates)"),   # prefs: payment details
     ({"GET", "POST", "PUT"}, r"/api/crm/(deals|deals/\d+(/events|/delivery|/assign)?|clients(/\d+)?)"),   # no deleting
-    ({"PUT"}, r"/api/crm/reviews/\d+"),                                    # answer a rating
-    ({"GET", "POST", "PUT", "DELETE"}, r"/api/crm/(tasks(/\d+)?|templates(/\d+)?)"),
+    ({"GET", "POST", "PUT", "DELETE"}, r"/api/crm/tasks(/\d+)?"),
 ]
-OWNER_ONLY_CRM = re.compile(r"/api/crm/(team.*|broadcast|export)")
+ROLE_ROUTES = {
+    "seller": COMMON_ROUTES,
+    "manager": COMMON_ROUTES + [
+        ({"GET"}, r"/api/crm/(segments|report|reviews|export)"),
+        ({"PUT"}, r"/api/crm/reviews/\d+"),                                # answer a rating
+        ({"POST"}, r"/api/crm/broadcast"),
+        ({"POST", "PUT", "DELETE"}, r"/api/crm/templates(/\d+)?"),
+    ],
+}
+OWNER_ONLY_CRM = re.compile(r"/api/crm/team.*")
 
 ctx = threading.local()   # ctx.actor: name of the manager doing the request (signs CRM history)
 
@@ -45,6 +60,7 @@ def init():
     try:
         c.executescript(SCHEMA)
         db._add_column(c, "crm_deals", "assigned_to", "INTEGER")   # user id of the responsible team member
+        db._add_column(c, "shop_members", "role", "TEXT NOT NULL DEFAULT 'manager'")
         c.commit()
     finally:
         c.close()
@@ -77,9 +93,14 @@ def shop_for(c, user):
     return None, False
 
 
-def member_may(method, path):
-    return any(method in methods and re.fullmatch(rx, path) for methods, rx in MEMBER_ROUTES) \
+def member_may(method, path, role):
+    return any(method in methods and re.fullmatch(rx, path) for methods, rx in ROLE_ROUTES.get(role, COMMON_ROUTES)) \
         and not OWNER_ONLY_CRM.fullmatch(path)
+
+
+def role_of(c, user):
+    m = membership(c, user)
+    return (m["role"] if m and m["role"] in ROLES else "seller") if m else None
 
 
 def is_member(c, shop_id, user_id):
@@ -101,13 +122,32 @@ def owner_only(req):
         fail("Bu bo'lim faqat do'kon egasi uchun", 403)
 
 
+def clean_role(v):
+    v = s(v, 20) or "manager"
+    if v not in ROLES:
+        fail("Rolni tanlang: menejer yoki sotuvchi")
+    return v
+
+
 @route("GET", r"/api/crm/team", role="seller")
 def get_team(req):
+    """the staff with their role and how their deals go (open now, sold in 30 days)"""
     owner_only(req)
-    rows = req.c.execute("""SELECT m.*, u.name FROM shop_members m LEFT JOIN users u ON u.id = m.user_id
-                            WHERE m.shop_id=? ORDER BY m.id""", (req.shop["id"],)).fetchall()
+    sid, month = req.shop["id"], api.now() - 30 * 86400
+    rows = req.c.execute("""SELECT m.*, u.name,
+                              (SELECT COUNT(*) FROM crm_deals d WHERE d.shop_id=m.shop_id AND d.assigned_to=m.user_id
+                                 AND d.stage NOT IN ('won','lost','returned')) AS open_deals,
+                              (SELECT COUNT(*) FROM crm_deals d WHERE d.shop_id=m.shop_id AND d.assigned_to=m.user_id
+                                 AND d.stage='won' AND d.closed_at > ?) AS won30,
+                              (SELECT COALESCE(SUM(total), 0) FROM crm_deals d WHERE d.shop_id=m.shop_id AND d.assigned_to=m.user_id
+                                 AND d.stage='won' AND d.closed_at > ?) AS revenue30,
+                              (SELECT MAX(s.last_seen) FROM sessions s WHERE s.user_id=m.user_id) AS last_seen
+                            FROM shop_members m LEFT JOIN users u ON u.id = m.user_id
+                            WHERE m.shop_id=? ORDER BY m.id""", (month, month, sid)).fetchall()
     return [{"id": r["id"], "email": r["email"], "name": r["name"] or "", "joined": r["user_id"] is not None,
-             "createdAt": r["created_at"]} for r in rows]
+             "role": r["role"] if r["role"] in ROLES else "manager", "createdAt": r["created_at"],
+             "openDeals": r["open_deals"], "won30": r["won30"], "revenue30": r["revenue30"],
+             "lastSeen": r["last_seen"]} for r in rows]
 
 
 @route("POST", r"/api/crm/team", role="seller")
@@ -128,12 +168,23 @@ def add_member(req):
         fail("Bu foydalanuvchining o'z do'koni bor — u boshqa do'konda xodim bo'la olmaydi")
     if u and req.c.execute("SELECT 1 FROM shop_members WHERE user_id=?", (u["id"],)).fetchone():
         fail("Bu foydalanuvchi boshqa do'konda xodim")
-    req.c.execute("INSERT INTO shop_members (shop_id, email, user_id, created_at) VALUES (?,?,?,?)",
-                  (sid, email, u["id"] if u else None, api.now()))
+    role = clean_role(req.body.get("role"))
+    req.c.execute("INSERT INTO shop_members (shop_id, email, user_id, created_at, role) VALUES (?,?,?,?,?)",
+                  (sid, email, u["id"] if u else None, api.now(), role))
     if u and u["tg_id"]:
-        auth.notify_telegram(u["tg_id"], f"👥 Sizni <b>{api.html.escape(req.shop['name'])}</b> do'koni jamoasiga qo'shishdi. "
-                                         "Saytga kirib «Sotuvchi kabineti» bo'limini oching.")
+        auth.notify_telegram(u["tg_id"], f"👥 Sizni <b>{api.html.escape(req.shop['name'])}</b> do'koniga "
+                                         f"{ROLES[role].lower()} qilib qo'shishdi. Saytga kirib «Sotuvchi kabineti» bo'limini oching.")
     return 201, get_team(req)
+
+
+@route("PUT", r"/api/crm/team/(\d+)", role="seller")
+def update_member(req, mid):
+    owner_only(req)
+    m = req.c.execute("SELECT * FROM shop_members WHERE id=? AND shop_id=?", (to_int(mid), req.shop["id"])).fetchone()
+    if not m:
+        fail("Xodim topilmadi", 404)
+    req.c.execute("UPDATE shop_members SET role=? WHERE id=?", (clean_role(req.body.get("role")), m["id"]))
+    return get_team(req)
 
 
 @route("DELETE", r"/api/crm/team/(\d+)", role="seller")
@@ -153,6 +204,10 @@ def assign(req, did):
     import crm
     deal = crm.own_deal(req, did)
     uid = to_int(req.body.get("userId")) or None
+    if getattr(req, "member_role", None) == "seller":   # a seller takes a free deal for themself or gives theirs back
+        mine = deal["assigned_to"] in (None, req.user["id"])
+        if not mine or uid not in (None, req.user["id"]):
+            fail("Sotuvchi faqat o'ziga kelishuv olishi mumkin — boshqaga biriktirishni menejer qiladi", 403)
     team = team_of(req.c, req.shop["id"])
     if uid and not any(t["id"] == uid for t in team):
         fail("Bu odam jamoada yo'q")

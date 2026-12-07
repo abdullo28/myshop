@@ -123,18 +123,19 @@ def user_json(c, u):
     if u is None:
         return None
     shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE owner_id=?", (u["id"],)).fetchone()
-    member = False
-    if not shop:   # a manager of someone else's shop
+    member, mrole = False, None
+    if not shop:   # staff of someone else's shop
         import team
         m = team.membership(c, u)
         if m:
             shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE id=?", (m["shop_id"],)).fetchone()
             member = bool(shop)
+            mrole = team.role_of(c, u)
     return {
         "id": u["id"], "name": u["name"], "email": u["email"], "tgUsername": u["tg_username"],
         "hasTelegram": u["tg_id"] is not None, "avatar": u["avatar"], "phone": u["phone"],
         "role": u["role"], "blocked": bool(u["blocked"]), "createdAt": u["created_at"],
-        "shop": {**dict(shop), "member": member} if shop else None,
+        "shop": {**dict(shop), "member": member, "memberRole": mrole} if shop else None,
     }
 
 

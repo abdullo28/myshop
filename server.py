@@ -222,8 +222,9 @@ class Handler(SimpleHTTPRequestHandler):
                     req.shop, req.member = team.shop_for(c, user)
                     if not req.shop:
                         raise HttpError(403, "Avval do'kon oching")
-                    if req.member:   # a manager: CRM, orders and chats only
-                        if not team.member_may(method, u.path):
+                    if req.member:   # staff: CRM, orders and chats only, by role
+                        req.member_role = team.role_of(c, user)
+                        if not team.member_may(method, u.path, req.member_role):
                             raise HttpError(403, "Bu bo'lim faqat do'kon egasi uchun")
                         team.ctx.actor = user["name"]
             result = fn(req, *match.groups())

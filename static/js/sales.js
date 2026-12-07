@@ -35,7 +35,7 @@ function templatePicker(q, put) {
   const m = modal(`<h2>Tayyor javoblar</h2>
     <label class="psearch">${SEARCH_IC}<input type="search" id="tpQ" placeholder="Qidirish" value="${esc(q)}"></label>
     <div class="tp-list" id="tpList"><div class="skeleton" style="height:160px;border-radius:12px"></div></div>
-    <div class="modal-foot"><button type="button" class="btn" id="tpManage">${icon("edit", 16)} Boshqarish</button></div>`);
+    ${canManageCrm() ? `<div class="modal-foot"><button type="button" class="btn" id="tpManage">${icon("edit", 16)} Boshqarish</button></div>` : ""}`);
   let data = null;
   const draw = () => {
     const qq = $("#tpQ", m).value.trim().toLowerCase();
@@ -133,11 +133,9 @@ async function crmSettings(onSaved) {
         <div class="hint">Mijozga yangi mahsulotlarni taklif qilish vaqti kelganini eslatadi.</div></div>
     </section>
     <section class="dr-sec"><h3>💬 Tayyor javoblar</h3><button type="button" class="btn sm" id="csTpl">${icon("edit", 16)} Tayyor javoblarni boshqarish</button></section>
-    <section class="dr-sec"><h3>👥 Jamoa</h3>
-      <p class="muted">Xodim (menejer) mijozlar, buyurtmalar va xabarlar bilan ishlaydi. Mahsulotlar, do'kon sozlamalari va hujjatlarni ko'rmaydi.
-        U shu e-pochta bilan saytga kirsa, «Sotuvchi kabineti» ochiladi.</p>
-      <div id="csTeam" class="tm-list"></div>
-      <div class="cs-add"><input type="email" id="csEmail" maxlength="120" placeholder="xodim@gmail.com" translate="no"><button type="button" class="btn sm" id="csAdd">Qo'shish</button></div>
+    <section class="dr-sec"><h3>👥 Xodimlar</h3>
+      <p class="muted">Xodim qo'shish va rollar (menejer, sotuvchi) — «Xodimlar» bo'limida.</p>
+      <button type="button" class="btn sm" id="csStaff">${icon("staff", 16)} Xodimlar bo'limi</button>
     </section>
     <div class="form-error"></div>
     <div class="modal-foot"><button type="button" class="btn" data-x>Yopish</button><button class="btn btn-primary">Saqlash</button></div>
@@ -146,22 +144,7 @@ async function crmSettings(onSaved) {
   f.card.addEventListener("input", () => { f.card.value = fmtCard(f.card.value.replace(/\D/g, "").slice(0, 16)); });
   $("[data-x]", m).addEventListener("click", () => m.close());
   $("#csTpl", m).addEventListener("click", () => templatesManager());
-  const drawTeam = (list) => {
-    $("#csTeam", m).innerHTML = list.length ? list.map((t) => `<div class="tm-row"><div><b translate="no">${esc(t.name || t.email)}</b>
-        <span translate="no">${esc(t.email)}${t.joined ? "" : ` · ${tr("hali kirmagan")}`}</span></div><span></span>
-        <button type="button" class="icon-btn sm" data-tm-rm="${t.id}" aria-label="Olib tashlash" title="Olib tashlash">${icon("trash", 16)}</button></div>`).join("")
-      : '<p class="muted">Hozircha faqat siz.</p>';
-  };
-  api("/api/crm/team").then(drawTeam).catch(() => {});
-  $("#csAdd", m).addEventListener("click", (e) => withBusy(e.currentTarget, async () => {
-    try { drawTeam(await post("/api/crm/team", { email: $("#csEmail", m).value.trim() })); $("#csEmail", m).value = ""; toast("Xodim qo'shildi"); }
-    catch (err) { toast(err.message); }
-  }));
-  $("#csTeam", m).addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-tm-rm]");
-    if (!b || !confirm(tr("Xodim jamoadan chiqarilsinmi? Unga biriktirilgan kelishuvlar sizga qaytadi."))) return;
-    try { drawTeam(await api("/api/crm/team/" + b.dataset.tmRm, { method: "DELETE" })); } catch (err) { toast(err.message); }
-  });
+  $("#csStaff", m).addEventListener("click", () => { m.close(); navigate("/seller/staff"); });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
@@ -309,7 +292,7 @@ async function crmSegmentsView(body, seg, setSeg) {
       <b>${x.label}</b><span class="seg-n">${x.count}</span><small>${SEG_HINT[x.key](r.rules)}</small></button>`).join("")}</div>
     ${cur ? `<section class="fsec seg-sel">
       <header class="seg-head"><h3>${cur.label} · ${cur.count}</h3>
-        ${isShopMember() ? "" : `<button type="button" class="btn btn-primary sm" id="segSend" ${cur.reachable ? "" : "disabled"}>📣 Xabar yuborish (${cur.reachable})</button>`}</header>
+        ${!canManageCrm() ? "" : `<button type="button" class="btn btn-primary sm" id="segSend" ${cur.reachable ? "" : "disabled"}>📣 Xabar yuborish (${cur.reachable})</button>`}</header>
       ${cur.reachable < cur.count ? `<p class="muted">Xabar faqat sizga chatda yozgan ${cur.reachable} ta mijozga boradi — boshqalariga qo'ng'iroq qiling.</p>` : ""}
       ${r.clients.length ? `<div class="tbl-wrap"><table class="otbl"><thead><tr><th>Mijoz</th><th>Xaridlar</th><th>Jami</th><th>Oxirgi xarid</th><th></th></tr></thead><tbody>
         ${r.clients.map((c) => `<tr data-client="${c.id}"><td><b translate="no">${esc(c.name)}</b><small class="muted">${esc(c.phone || "")}</small></td>
@@ -369,7 +352,7 @@ async function crmReportView(body, days, setDays) {
   const max = Math.max(1, ...r.series.map((x) => x.sum));
   const lostT = r.lostReasons.reduce((a, x) => a + x.n, 0), retT = r.returnReasons.reduce((a, x) => a + x.n, 0);
   body.innerHTML = `<div class="rep-top"><div class="chips">${REPORT_DAYS.map(([d, l]) => `<button type="button" class="chip ${d === days ? "active" : ""}" data-days="${d}">${l}</button>`).join("")}</div>
-      ${isShopMember() ? "" : `<a class="btn sm" href="/api/crm/export" download>⬇ Excel'ga yuklab olish</a>`}</div>
+      ${!canManageCrm() ? "" : `<a class="btn sm" href="/api/crm/export" download>⬇ Excel'ga yuklab olish</a>`}</div>
     <div class="crm-kpis">
       <div class="ck"><small>Daromad</small><b>${fmtPrice(r.revenue)}</b><em>${r.won} ta sotuv</em></div>
       <div class="ck"><small>O'rtacha chek</small><b>${fmtPrice(r.avgCheck)}</b><em>&nbsp;</em></div>
@@ -427,4 +410,54 @@ async function crmReviewsView(body) {
       });
     });
   };
+}
+
+
+/* ---------- «Xodimlar»: the owner adds staff by e-mail and gives each a role (Menejer / Sotuvchi) */
+async function sellerStaff(box) {
+  const roleOpts = (cur) => Object.entries(STAFF_ROLES).map(([k, [l]]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${l}</option>`).join("");
+  box.innerHTML = `<div class="st-roles">${Object.entries(STAFF_ROLES).map(([k, [l, h]]) => `<div class="st-role st-${k}"><b>${l}</b><p>${h}</p></div>`).join("")}
+      <div class="st-role st-owner"><b>Do'kon egasi (siz)</b><p>Hammasi: mahsulotlar, videolar, do'kon sozlamalari, hujjatlar, rekvizitlar va xodimlar.</p></div></div>
+    <form class="st-add" id="stAdd" novalidate>
+      <h3>Xodim qo'shish</h3>
+      <div class="st-add-row">
+        <input type="email" name="email" maxlength="120" placeholder="xodim@gmail.com" translate="no" required aria-label="E-pochta">
+        <select name="role" aria-label="Rol">${roleOpts("seller")}</select>
+        <button class="btn btn-primary">${icon("plus", 18)} Qo'shish</button>
+      </div>
+      <p class="muted">Xodim shu e-pochta (Google yoki pochta orqali) bilan saytga kirsa, «Sotuvchi kabineti» ochiladi. Ko'pi bilan 10 ta xodim.</p>
+    </form>
+    <div id="stList" class="st-list"><div class="skeleton" style="height:120px;border-radius:14px"></div></div>`;
+  const draw = (list) => {
+    $("#stList", box).innerHTML = `<div class="st-row st-me"><span class="avatar sm">${esc((state.me.name || "?")[0].toUpperCase())}</span>
+        <div class="st-who"><b translate="no">${esc(state.me.name)}</b><small translate="no">${esc(state.me.email || "")}</small></div>
+        <span class="chip st-chip">Ega</span></div>
+      ${list.map((t) => `<div class="st-row" data-sid="${t.id}"><span class="avatar sm">${esc((t.name || t.email)[0].toUpperCase())}</span>
+        <div class="st-who"><b translate="no">${esc(t.name || t.email)}</b><small><span translate="no">${esc(t.email)}</span> · ${t.joined ? (t.lastSeen ? `faol: ${timeAgo(t.lastSeen)}` : "kirgan") : `<em class="st-wait">hali kirmagan</em>`}</small></div>
+        <div class="st-stats"><span title="Ochiq kelishuvlar"><b>${t.openDeals}</b> ochiq</span><span title="Sotildi · 30 kun"><b>${t.won30}</b> sotuv · ${fmtPrice(t.revenue30)}</span></div>
+        <select class="st-rolesel" data-role="${t.id}" aria-label="Rol">${roleOpts(t.role)}</select>
+        <button type="button" class="icon-btn sm" data-st-rm="${t.id}" aria-label="Olib tashlash" title="Olib tashlash">${icon("trash", 16)}</button></div>`).join("")}
+      ${list.length ? "" : '<p class="muted st-empty">Hozircha faqat siz. Yuqorida xodimning e-pochtasini kiriting va rolini tanlang.</p>'}`;
+  };
+  const load = () => api("/api/crm/team").then(draw).catch((e) => { $("#stList", box).innerHTML = `<p class="form-error show">${esc(e.message)}</p>`; });
+  load();
+  const f = $("#stAdd", box);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withBusy($("button", f), async () => {
+      try { draw(await post("/api/crm/team", { email: f.email.value.trim(), role: f.role.value })); f.email.value = ""; toast("Xodim qo'shildi"); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  $("#stList", box).addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-role]");
+    if (!sel) return;
+    try { draw(await api("/api/crm/team/" + sel.dataset.role, { method: "PUT", body: JSON.stringify({ role: sel.value }) })); toast("Rol o'zgartirildi"); }
+    catch (err) { toast(err.message); load(); }
+  });
+  $("#stList", box).addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-st-rm]");
+    if (!b || !confirm(tr("Xodim jamoadan chiqarilsinmi? Unga biriktirilgan kelishuvlar sizga qaytadi."))) return;
+    try { draw(await api("/api/crm/team/" + b.dataset.stRm, { method: "DELETE" })); } catch (err) { toast(err.message); }
+  });
 }

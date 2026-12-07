@@ -2081,3 +2081,37 @@ button.ck:hover { border-color: var(--accent); }
 .cs-add { display: flex; gap: 8px; }
 .cs-add input { flex: 1; min-width: 0; }
 .member-note { margin: -6px 0 12px; font-size: 14px; }
+
+/* ---------- staff («Xodimlar») */
+.st-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.st-role { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.st-role b { display: inline-block; font-size: 13px; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); margin-bottom: 6px; }
+.st-role.st-manager b { background: rgba(139, 92, 246, .18); color: #a78bfa; }
+.st-role.st-seller b { background: rgba(34, 197, 94, .16); color: #4ade80; }
+.st-role p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.st-add { padding: 14px; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.st-add h3 { margin: 0 0 10px; font-size: 16px; }
+.st-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.st-add-row input { flex: 1 1 220px; min-width: 0; }
+.st-add-row select { flex: 0 0 auto; }
+.st-add .muted { margin: 8px 0 0; font-size: 13px; }
+.st-list { display: grid; gap: 8px; }
+.st-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.st-me { grid-template-columns: auto minmax(0, 1fr) auto; }
+.st-who { display: grid; gap: 2px; min-width: 0; }
+.st-who b, .st-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-who small { color: var(--muted); font-size: 12.5px; }
+.st-wait { color: #f59e0b; font-style: normal; }
+.st-stats { display: flex; gap: 12px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.st-stats b { color: var(--text); }
+.st-chip { text-transform: none; }
+.st-rolesel { width: auto; padding: 6px 30px 6px 10px; }
+.st-empty { margin: 4px 2px; }
+@media (max-width: 700px) {
+  .st-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .st-stats { grid-column: 2 / -1; order: 5; }
+  .st-rolesel { grid-column: 2; justify-self: start; }
+}
+.st-row .avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, #8b5cf6, #ec4899); }
+.st-me .avatar { background: linear-gradient(135deg, #22c55e, #14b8a6); }
+.st-add-row select { width: auto; }

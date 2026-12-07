@@ -118,10 +118,15 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 - **Hisobot**: 7 / 30 / 90 kun / 1 yil — daromad grafigi, o'rtacha chek, konversiya, javob berish vaqti (mediana),
   reyting, «so'ralgan va sotilgan» mahsulotlar, bekor / vozvrat sabablari, murojaat manbalari. **Excel'ga yuklab
   olish**: kelishuvlar va mijozlar varaqlari.
-- **Jamoa**: egasi ⚙ → «Jamoa»da xodimni e-pochta bilan qo'shadi (`shop_members`). Xodim shu e-pochta bilan kirsa,
-  faqat CRM, buyurtmalar va chatlarni ko'radi (mahsulotlar, sozlamalar, hujjatlar, ommaviy xabar va eksport —
-  faqat egasi uchun). Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan», xodimga Telegram xabar),
-  tarixda kim nima qilgani ko'rinadi.
+- **Xodimlar** (`/seller/staff`, faqat egasi): xodimni e-pochta bilan qo'shib, rol beriladi (`shop_members.role`).
+  Har xodimning ochiq kelishuvlari, 30 kunlik sotuvi va oxirgi faolligi ko'rinadi; rolni istalgan payt o'zgartirish
+  yoki xodimni chiqarish mumkin. Xodim shu e-pochta bilan kirsa, kabinetda faqat CRM, buyurtmalar va xabarlar ochiladi:
+  - **Menejer** — butun CRM: hisobot, segmentlar, ommaviy xabar, Excel, baholarga javob, tayyor javoblarni tahrirlash;
+    kelishuvni istalgan xodimga biriktiradi.
+  - **Sotuvchi** — xabarlar, buyurtmalar, kelishuvlar, vazifalar va mijozlar; bo'sh kelishuvni faqat o'ziga oladi.
+  Mahsulotlar, videolar, do'kon sozlamalari, hujjatlar, rekvizitlar va xodimlar ro'yxati — faqat egasi uchun
+  (`team.ROLE_ROUTES`, serverda tekshiriladi). Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan»,
+  xodimga Telegram xabar), tarixda kim nima qilgani ko'rinadi.
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).
 Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/karta).

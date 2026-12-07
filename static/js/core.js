@@ -120,6 +120,7 @@ const I = {
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c.6-4.4 4.1-7 8.5-7s7.9 2.6 8.5 7a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></svg>',
+  staff: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3h6a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v4.5H2V8a2 2 0 0 1 2-2h3V5a2 2 0 0 1 2-2zm0 3h6V5H9z"/><path d="M2 14h8v1.5a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1V14h8v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" opacity=".6"/></svg>',
   users: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="4"/><path d="M1.5 20c.5-3.8 3.6-6 7.5-6s7 2.2 7.5 6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/><circle cx="17" cy="7" r="3" opacity=".6"/><path d="M17.5 12c2.8.3 4.6 2.2 5 5a1 1 0 0 1-1 1h-3a8 8 0 0 0-2.8-5.6c.6-.3 1.2-.4 1.8-.4z" opacity=".6"/></svg>',
   store: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 3h15.6l2 5.5a3 3 0 0 1-5.4 2.3 3 3 0 0 1-4.4 0 3 3 0 0 1-4.4 0 3 3 0 0 1-5.4-2.3zM4 13a5 5 0 0 0 1 .2V20a1 1 0 0 0 1 1h4v-5h4v5h4a1 1 0 0 0 1-1v-6.8a5 5 0 0 0 1-.2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/></svg>',
   box: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.8 21 6.3v11.4l-9 4.5-9-4.5V6.3zM5.2 7.4 12 10.8l6.8-3.4L12 4zM5 9v7.4l6 3V12.6zm8 3.6v6.8l6-3V9z"/></svg>',
@@ -475,12 +476,20 @@ const SELLER_NAV = [
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
+  { path: "/seller/staff", label: "Xodimlar", icon: "staff" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
   { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
 const MEMBER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats"];   // what a shop manager (not the owner) works in
 const isShopMember = () => !!state.me?.shop?.member;
+/* staff roles: what a «Menejer» and a «Sotuvchi» may do (the server checks the same in team.py) */
+const STAFF_ROLES = {
+  manager: ["Menejer", "Butun CRM: hisobot, segmentlar, ommaviy xabar, Excel, baholar va tayyor javoblar; buyurtmalar va xabarlar. Kelishuvni istalgan xodimga biriktiradi."],
+  seller: ["Sotuvchi", "Xabarlar, buyurtmalar, kelishuvlar va vazifalar. Bo'sh kelishuvni o'ziga oladi."],
+};
+const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
+const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export
 const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && (!isShopMember() || MEMBER_PATHS.includes(n.path)));
 
 /* admin panel: a separate workspace with its own menu (like the seller cabinet) */
