@@ -127,13 +127,13 @@ def money_field(v, label):
 def user_json(c, u):
     if u is None:
         return None
-    shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE owner_id=?", (u["id"],)).fetchone()
+    shop = c.execute("SELECT id, slug, name, logo, status, retail FROM shops WHERE owner_id=?", (u["id"],)).fetchone()
     member, mrole = False, None
     if not shop:   # staff of someone else's shop
         import team
         m = team.membership(c, u)
         if m:
-            shop = c.execute("SELECT id, slug, name, logo, status FROM shops WHERE id=?", (m["shop_id"],)).fetchone()
+            shop = c.execute("SELECT id, slug, name, logo, status, retail FROM shops WHERE id=?", (m["shop_id"],)).fetchone()
             member = bool(shop)
             mrole = team.role_of(c, u)
     return {
@@ -722,6 +722,16 @@ def update_shop(req):
         (d["name"], d["description"], d["logo"], d["phone"], d["telegram"], d["instagram"], d["address"],
          req.shop["id"]))
     return shop_json(req.c, req.c.execute("SELECT * FROM shops WHERE id=?", (req.shop["id"],)).fetchone(), req.user)
+
+
+@route("PUT", r"/api/seller/retail", role="seller")
+def set_retail(req):
+    """turn the «Savdo va ombor» section (Kassa, Ombor, Moliya) on or off; its data stays"""
+    if req.member and req.member_role != "manager":
+        fail("Faqat do'kon egasi yoki menejer o'zgartiradi", 403)
+    on = 1 if req.body.get("on") else 0
+    req.c.execute("UPDATE shops SET retail=? WHERE id=?", (on, req.shop["id"]))
+    return {"retail": bool(on)}
 
 
 @route("GET", r"/api/shops/([a-z0-9_-]+)")

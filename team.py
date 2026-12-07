@@ -48,6 +48,7 @@ COMMON_ROUTES = [
     ({"POST"}, r"/api/pos/(shift/open|shift/close|cash|sales|sales/\d+/return|debts/\d+/pay)"),
 ]
 ROLE_ROUTES = {"seller": COMMON_ROUTES}       # a manager may call every 'seller' route except OWNER_ONLY
+RETAIL_API = re.compile(r"/api/(pos|stock|suppliers|finance)(/.*)?")   # shut while the shop has «Savdo va ombor» off
 OWNER_ONLY = re.compile(r"/api/(crm/team.*|seller/verification.*)")   # staff list, verification documents
 # (the payment details inside PUT /api/crm/prefs are kept as they are when a member saves: sales.put_prefs)
 

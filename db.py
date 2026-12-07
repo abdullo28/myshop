@@ -222,6 +222,7 @@ def init():
         _add_column(c, "shops", "verify_note", "TEXT NOT NULL DEFAULT ''")    # why it was rejected / revoked
         _add_column(c, "shops", "verify_at", "INTEGER")
         _add_column(c, "shops", "verify_by", "INTEGER")
+        _add_column(c, "shops", "retail", "INTEGER NOT NULL DEFAULT 1")   # «Savdo va ombor» (Kassa, Ombor, Moliya) on/off
         c.execute("CREATE INDEX IF NOT EXISTS idx_videos_mod ON videos(moderation, id)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_items_mod ON items(moderation, id)")
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():

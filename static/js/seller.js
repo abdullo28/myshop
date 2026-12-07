@@ -1081,6 +1081,11 @@ async function sellerSettings(box) {
   const d = await api("/api/shops/" + state.me.shop.slug);
   box.innerHTML = `<form class="form" id="shopForm" novalidate style="max-width:760px">${shopFormHtml(d.shop, false)}
     <button type="submit" class="btn btn-primary big">Saqlash</button></form>
+    <section class="fsec" style="max-width:760px">
+      <h2>Savdo va ombor</h2>
+      <label class="switch"><input type="checkbox" id="retailOn" ${retailOn() ? "checked" : ""}><span></span> Kassa, Ombor va Moliya yoqilgan</label>
+      <div class="hint">Oflayn savdo va mahsulot hisobi kerak bo'lmasa o'chiring. Menyuda faqat Mahsulotlar qoladi, kiritilgan ma'lumotlar o'chmaydi.</div>
+    </section>
     <section class="fsec social-sec" id="social" style="max-width:760px">
       <h2>Ijtimoiy tarmoqlar <span class="hint">myshop.uz'ga yuklagan videoingizni bir bosishda shu yerlarga ham joylang</span></h2>
       <div id="socialBox"><div class="hint">Yuklanmoqda…</div></div>
@@ -1090,6 +1095,14 @@ async function sellerSettings(box) {
     state.me.shop = { ...state.me.shop, name: sh.name, logo: sh.logo };
     renderChrome();
     toast("Saqlandi");
+  });
+  $("#retailOn").addEventListener("change", async (e) => {
+    try {
+      const r = await post("/api/seller/retail", { on: e.target.checked }, "PUT");
+      state.me.shop.retail = r.retail ? 1 : 0;
+      renderChrome();
+      toast(r.retail ? "Savdo va ombor yoqildi" : "Savdo va ombor o'chirildi");
+    } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
   });
   socialSettings($("#socialBox"));
 }

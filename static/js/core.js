@@ -481,6 +481,7 @@ const SELLER_NAV = [
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/pos", label: "Savdo va ombor", icon: "pos", also: ["/seller/items", "/seller/stock", "/seller/finance"] },
+  { path: "/seller/items", label: "Mahsulotlar", icon: "box", when: () => !retailOn() },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/staff", label: "Xodimlar", icon: "staff" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
@@ -497,6 +498,8 @@ const RETAIL_TABS = [
 const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
 const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
+const retailOn = () => state.me?.shop?.retail !== 0;   // the shop may turn «Savdo va ombor» off in Sozlamalar
+const RETAIL_OFF = ["/seller/pos", "/seller/stock", "/seller/finance"];
 /* staff roles: what a «Menejer» and a «Sotuvchi» may do (the server checks the same in team.py) */
 const STAFF_ROLES = {
   manager: ["Menejer", "Do'kon egasi kabi hammasi: mahsulotlar, ombor, kassa, moliya, videolar, do'kon sozlamalari, CRM, buyurtmalar va xabarlar. Faqat to'lov rekvizitlari, hujjatlar va xodimlar — egasida."],
@@ -504,7 +507,7 @@ const STAFF_ROLES = {
 };
 const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
 const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export
-const memberMay = (path) => (shopRole() === "owner" ? true : shopRole() === "manager" ? !OWNER_PATHS.includes(path) : SELLER_PATHS.includes(path));
+const memberMay = (path) => (!retailOn() && RETAIL_OFF.includes(path) ? false : shopRole() === "owner" ? true : shopRole() === "manager" ? !OWNER_PATHS.includes(path) : SELLER_PATHS.includes(path));
 const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && memberMay(n.path))
   .map((n) => (n.also && shopRole() === "seller" ? { ...n, label: "Kassa" } : n));   // a «Sotuvchi» has only the Kassa tab
 

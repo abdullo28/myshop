@@ -135,6 +135,12 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 Menyuda bitta «Savdo va ombor» bo'limi bor. Uning ichida Kassa, Mahsulotlar, Ombor va Moliya tablari turadi.
 Sotuvchi faqat Kassani ko'radi.
 
+Bu bo'limni Sozlamalar → «Savdo va ombor» orqali o'chirsa bo'ladi. Buni do'kon egasi yoki menejer qiladi.
+O'chirilganda:
+- Menyuda faqat Mahsulotlar qoladi.
+- Kassa, Ombor va Moliya API'lari 403 qaytaradi.
+- Kiritilgan ma'lumotlar saqlanib qoladi, qayta yoqilsa hammasi joyida.
+
 Bo'limlar bir-biriga bog'langan:
 - Mijozning CRM kartasida uning Kassadagi cheklari va nasiya qarzi ko'rinadi.
 - CRM kelishuvida variantli mahsulot (rang, o'lcham) variant bo'yicha tanlanadi. Kelishuv «Sotildi» bo'lsa, aynan shu variant ombordan chiqadi.

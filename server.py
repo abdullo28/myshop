@@ -225,6 +225,8 @@ class Handler(SimpleHTTPRequestHandler):
                     req.shop, req.member = team.shop_for(c, user)
                     if not req.shop:
                         raise HttpError(403, "Avval do'kon oching")
+                    if not req.shop["retail"] and team.RETAIL_API.fullmatch(u.path):
+                        raise HttpError(403, "«Savdo va ombor» bo'limi o'chirilgan. Uni Sozlamalarda yoqing.")
                     if req.member:   # staff: CRM, orders and chats only, by role
                         req.member_role = team.role_of(c, user)
                         if not team.member_may(method, u.path, req.member_role):
