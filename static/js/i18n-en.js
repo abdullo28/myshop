@@ -332,6 +332,7 @@ const EN = {
   "Dan": "From",
   "Gacha": "To",
   "Tozalash": "Reset",
+  "Shaxsiy": "Personal",
   "Kassadan xaridlar": "Register purchases",
   "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",

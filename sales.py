@@ -392,7 +392,7 @@ def remind_waiting(c):
         link = (__import__("social").PUBLIC_URL or "")
         for tg in recipients(c, sh["id"], sh["tg_id"]):
             auth.notify_telegram(tg, f"⏳ <b>{len(late)} ta xaridor javob kutmoqda</b>\n" + "\n".join(names) +
-                                 (f"\n{link}/seller/chats" if link else ""))
+                                 (f"\n{link}/chats?f=shop" if link else ""))
 
 
 def recipients(c, shop_id, owner_tg):

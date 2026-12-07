@@ -351,6 +351,7 @@ const RU = {
   "Dan": "С",
   "Gacha": "По",
   "Tozalash": "Сбросить",
+  "Shaxsiy": "Личные",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",

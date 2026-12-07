@@ -480,7 +480,6 @@ const SELLER_NAV = [
   { path: "/seller/crm", label: "Mijozlar (CRM)", icon: "users", badge: "orders", when: () => classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
-  { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
   { path: "/seller/pos", label: "Savdo va ombor", icon: "pos", also: ["/seller/items", "/seller/stock", "/seller/finance"] },
   { path: "/seller/items", label: "Mahsulotlar", icon: "box", when: () => !retailOn() },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
@@ -496,7 +495,7 @@ const RETAIL_TABS = [
   { path: "/seller/stock", label: "Ombor", icon: "stock" },
   { path: "/seller/finance", label: "Moliya", icon: "money" },
 ];
-const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
+const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in ("/seller/chats" = may answer the shop's chats on /chats)
 const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
 const retailOn = () => state.me?.shop?.retail !== 0;   // the shop may turn «Savdo va ombor» off in Sozlamalar
@@ -509,6 +508,8 @@ const STAFF_ROLES = {
 const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
 const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export
 const memberMay = (path) => (!retailOn() && RETAIL_OFF.includes(path) ? false : shopRole() === "owner" ? true : shopRole() === "manager" ? !OWNER_PATHS.includes(path) : SELLER_PATHS.includes(path));
+/* one «Xabarlar» page: personal chats + the shop's chats with buyers (if this member may answer them) */
+const shopChats = () => !!state.me?.shop && memberMay("/seller/chats");
 const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && memberMay(n.path))
   .map((n) => (n.also && shopRole() === "seller" ? { ...n, label: "Kassa" } : n));   // a «Sotuvchi» has only the Kassa tab
 
@@ -530,7 +531,7 @@ const adminNav = () => ADMIN_NAV.filter((n) => !n.when || n.when());
 function cabinetLinks() {
   const me = state.me;
   if (!me) return [];
-  const out = [{ path: "/chats", label: "Xabarlar", icon: "chat", badge: "mychats" }];
+  const out = [{ path: "/chats", label: "Xabarlar", icon: "chat", badge: "allchats" }];
   out.unshift({ path: "/orders", label: "Buyurtmalarim", icon: "orders" });
   out.push(me.shop ? { path: "/seller", label: "Sotuvchi kabineti", icon: "store" }
                    : { path: "/open-shop", label: "Do'kon ochish", icon: "store" });
@@ -574,7 +575,7 @@ function renderChrome() {
   const me = state.me;
   $("#topRight").innerHTML = `
     <a class="top-btn create" href="/add" data-link>${I.plus}<span>Yaratish</span></a>
-    ${me ? `<a class="top-btn icon chat-btn" href="${me.shop && (state.unread?.shop || 0) > (state.unread?.user || 0) ? "/seller/chats" : "/chats"}" data-link aria-label="Xabarlar" title="Xabarlar">${I.chat}<b class="cart-badge" data-badge="allchats" hidden></b></a>` : ""}
+    ${me ? `<a class="top-btn icon chat-btn" href="/chats" data-link aria-label="Xabarlar" title="Xabarlar">${I.chat}<b class="cart-badge" data-badge="allchats" hidden></b></a>` : ""}
     ${classifieds() ? "" : `<a class="top-btn icon cart-btn" href="/cart" data-link aria-label="Savat">${I.cart}<b class="cart-badge" ${cartN ? "" : "hidden"}>${cartN}</b></a>`}
     <button class="top-btn lang-btn" id="langBtn" translate="no" title="${{ uz: "Tilni almashtirish", ru: "Сменить язык", en: "Change language" }[LANG]}">${LANGS.find(([c]) => c === LANG)[1]}</button>
     <button class="top-btn icon" id="themeBtn" aria-label="Mavzuni almashtirish">${document.documentElement.dataset.theme === "light" ? I.moon : I.sun}</button>

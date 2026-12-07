@@ -119,6 +119,7 @@ function refreshSellerBadge() {
 
 page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
+  if (tab === "chats") return navigate("/chats" + (params.get("c") ? "?c=" + params.get("c") : "?f=shop"), true);   // old links: chats live on one page now
   if (!memberMay(tab ? "/seller/" + tab : "/seller")) return navigate(classifieds() ? "/seller/crm" : "/seller/orders", true);
   const sh = state.me.shop;
   const here = location.pathname;
@@ -132,7 +133,7 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
     ${sh.member ? `<p class="muted member-note">👥 <b translate="no">${esc(sh.name)}</b> · <b>${STAFF_ROLES[shopRole()][0]}</b></p>` : ""}
     <div id="cabBody"></div>
   </div>`;
-  ({ "": sellerOverview, crm: sellerCrm, chats: (box, p) => chatView(box, "shop", p), orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, staff: sellerStaff, pos: sellerPos, stock: sellerStock, finance: sellerFinance, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
+  ({ "": sellerOverview, crm: sellerCrm, orders: classifieds() ? sellerDealOrders : sellerOrders, items: sellerItems, videos: sellerVideos, settings: sellerSettings, staff: sellerStaff, pos: sellerPos, stock: sellerStock, finance: sellerFinance, verify: sellerVerify }[tab] || sellerOverview)($("#cabBody"), params);
   refreshSellerBadge();
 }, { auth: true, role: "seller" });
 

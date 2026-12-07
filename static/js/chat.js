@@ -1,6 +1,6 @@
 /* ================================================================ chat: buyer <-> seller
-   /chats?c=ID            — buyer side (conversations with shops)
-   /seller/chats?c=ID     — seller side (conversations with buyers), inside the seller cabinet
+   /chats?c=ID            — all conversations in one list: personal ones (with shops)
+                            and, for a shop member, the shop's ones (with buyers); ?f=shop|user filters
    Message kinds: text, image, item (product card), order (order card, the seller accepts it here),
    receipt (payment check: photo + amount, the seller confirms it), status (system line). */
 
@@ -74,7 +74,7 @@ function newMessageAlert(c) {
   const here = state.openChat === c.id && !document.hidden;
   if (here) return;                       // it's on the screen already
   chatBeep();
-  const url = (c.side === "shop" ? "/seller/chats" : "/chats") + "?c=" + c.id;
+  const url = "/chats?c=" + c.id;
   if (document.hidden && "Notification" in window && Notification.permission === "granted") {
     try {
       const n = new Notification(c.name, { body: c.text || "Yangi xabar", tag: "chat-" + c.id, renotify: true });
@@ -125,7 +125,7 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.chatOrder && b.dataset.chatSide === "shop") {   // seller -> buyer of an order
       const r = await post("/api/chats/open", { orderId: Number(b.dataset.chatOrder) });
       document.querySelector("dialog[open]")?.close();
-      return navigate(`/seller/chats?c=${r.id}`);
+      return navigate(`/chats?c=${r.id}`);
     }
     const r = await post("/api/chats/open", { shopId: Number(b.dataset.chatShop) });
     const extra = b.dataset.chatItem ? `&item=${b.dataset.chatItem}` : b.dataset.chatOrder ? `&order=${b.dataset.chatOrder}` : "";
@@ -147,16 +147,21 @@ async function chatSheet(shopId, itemId) {
 /* ---------- pages */
 page(/^\/chats$/, (m, params) => {
   app.innerHTML = `<div class="page chat-page"><div id="chatBox"></div></div>`;
-  chatView($("#chatBox"), "user", params);
+  chatView($("#chatBox"), params);
 }, { auth: true });
 
-/** box: container; side: "user" | "shop" */
-async function chatView(box, side, params) {
-  const base = side === "shop" ? "/seller/chats" : "/chats";
+/** box: container. Personal chats and (for a shop member) the shop's chats with buyers, in one list */
+async function chatView(box, params) {
+  const base = "/chats";
+  const both = shopChats();
   let list = [];
   let cid = Number(params.get("c")) || 0;
+  let filt = both && ["shop", "user"].includes(params.get("f")) ? params.get("f") : "";
+  const FILTERS = [["", "Hammasi"], ["shop", "Do'kon"], ["user", "Shaxsiy"]];
   box.innerHTML = `<div class="chat-wrap ${cid ? "open" : ""}">
-      <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2></div>${notifBanner()}<div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
+      <aside class="chat-list"><div class="chat-list-h"><h2>Xabarlar</h2>
+        ${both ? `<div class="chat-filt" role="tablist">${FILTERS.map(([k, l]) => `<button type="button" role="tab" data-cf="${k}" class="${k === filt ? "on" : ""}">${tr(l)}<b data-cfn="${k}" hidden></b></button>`).join("")}</div>` : ""}
+      </div>${notifBanner()}<div id="chatItems"><div class="skeleton" style="height:64px;margin:10px;border-radius:12px"></div></div></aside>
       <section class="chat-main" id="chatMain"></section>
     </div>`;
   const wrap = $(".chat-wrap", box);
@@ -174,18 +179,42 @@ async function chatView(box, side, params) {
   const drawList = () => {
     const el = $("#chatItems", box);
     if (!el) return;
-    el.innerHTML = list.length ? list.map((c) => `<a class="chat-item ${c.id === cid ? "active" : ""}" href="${base}?c=${c.id}" data-cid="${c.id}">
+    const shown = filt ? list.filter((c) => c.side === filt) : list;
+    for (const [k] of FILTERS) {   // unread count on each filter button
+      const b = $(`[data-cfn="${k}"]`, box);
+      if (!b) continue;
+      const n = list.filter((c) => !k || c.side === k).reduce((a, c) => a + (c.unread || 0), 0);
+      b.textContent = n > 99 ? "99+" : n;
+      b.hidden = !n;
+    }
+    el.innerHTML = shown.length ? shown.map((c) => `<a class="chat-item ${c.id === cid ? "active" : ""}" href="${base}?c=${c.id}" data-cid="${c.id}">
         ${avatarHtml(c.peer.name, c.peer.avatar)}
-        <div class="ci-t"><b translate="no">${esc(c.peer.name)}</b><small>${esc(c.last || "")}</small></div>
+        <div class="ci-t"><span class="ci-n"><b translate="no">${esc(c.peer.name)}</b>${both && !filt ? `<em class="ci-side ${c.side}">${tr(c.side === "shop" ? "Do'kon" : "Shaxsiy")}</em>` : ""}</span><small>${esc(c.last || "")}</small></div>
         <div class="ci-r"><small>${chatTime(c.at)}</small>${c.unread ? `<b class="ci-badge">${c.unread}</b>` : ""}${c.waitingSince ? `<em class="ci-wait" title="Javob kutmoqda">⏳ ${waitText(c.waitingSince)}</em>` : ""}</div>
       </a>`).join("")
-      : `<div class="chat-none">${side === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing."}</div>`;
+      : `<div class="chat-none">${tr(filt === "shop" ? "Hali xaridorlardan xabar yo'q." : "Hali suhbatlar yo'q. Mahsulot sahifasida «Sotuvchiga savol berish» tugmasini bosing.")}</div>`;
   };
   const loadList = async () => {
-    list = await api(`/api/chats${side === "shop" ? "?as=shop" : ""}`).catch(() => list);
+    const tag = (side) => (rows) => rows.map((c) => ({ ...c, side }));
+    const [mine, shop] = await Promise.all([
+      api("/api/chats").then(tag("user")).catch(() => null),
+      both ? api("/api/chats?as=shop").then(tag("shop")).catch(() => null) : [],
+    ]);
+    if (mine && shop) {
+      const seen = new Set();
+      list = [...shop, ...mine].filter((c) => !seen.has(c.id) && seen.add(c.id)).sort((a, b) => (b.at || 0) - (a.at || 0));
+    }
     drawList();
     refreshUnread();
   };
+  $(".chat-filt", box)?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cf]");
+    if (!b) return;
+    filt = b.dataset.cf;
+    $$("[data-cf]", box).forEach((x) => x.classList.toggle("on", x === b));
+    history.replaceState({}, "", base + "?" + new URLSearchParams({ ...(cid ? { c: cid } : {}), ...(filt ? { f: filt } : {}) }));
+    drawList();
+  });
 
   $("#chatItems", box).addEventListener("click", (e) => {
     const a = e.target.closest("[data-cid]");

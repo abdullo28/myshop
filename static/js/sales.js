@@ -295,7 +295,7 @@ async function crmSegmentsView(body, seg, setSeg) {
       ${r.clients.length ? `<div class="tbl-wrap"><table class="otbl"><thead><tr><th>Mijoz</th><th>Xaridlar</th><th>Jami</th><th>Oxirgi xarid</th><th></th></tr></thead><tbody>
         ${r.clients.map((c) => `<tr data-client="${c.id}"><td><b translate="no">${esc(c.name)}</b><small class="muted">${esc(c.phone || "")}</small></td>
           <td>${c.wonCount}</td><td>${fmtPrice(c.wonSum)}</td><td>${c.lastWon ? fmtDate(c.lastWon).split(",")[0] : "—"}</td>
-          <td class="acts">${c.convId ? `<a class="icon-btn sm" href="/seller/chats?c=${c.convId}" data-link title="Chat" aria-label="Chat">${icon("chat", 16)}</a>` : ""}
+          <td class="acts">${c.convId ? `<a class="icon-btn sm" href="/chats?c=${c.convId}" data-link title="Chat" aria-label="Chat">${icon("chat", 16)}</a>` : ""}
             ${c.phone ? `<a class="icon-btn sm" href="${telHref(c.phone)}" title="Qo'ng'iroq" aria-label="Qo'ng'iroq">${icon("phone", 16)}</a>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : '<p class="muted">Bu segmentda mijoz yo\'q.</p>'}
     </section>` : '<p class="muted seg-pick">Segmentni tanlang — mijozlar ro\'yxati va ularga xabar yuborish chiqadi.</p>'}

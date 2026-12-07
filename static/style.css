@@ -1117,7 +1117,17 @@ dialog.modal.sheet { width: min(480px, calc(100vw - 24px)); padding: 22px; }
 .chat-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .chat-list-h { padding: 16px 16px 10px; }
 .chat-list-h h2 { margin: 0; font-size: 20px; }
-.seller .chat-list-h { display: none; }
+.chat-filt { display: flex; gap: 4px; margin-top: 12px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.chat-filt button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.chat-filt button:hover { color: var(--text); }
+.chat-filt button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.chat-filt b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; }
+.chat-filt b[hidden] { display: none; }
+.ci-n { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ci-side { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 10.5px; font-style: normal; font-weight: 700; vertical-align: 1px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-soft, var(--accent)); }
+.ci-side.user { background: var(--surface-2); color: var(--muted); }
 #chatItems { overflow-y: auto; flex: 1; padding: 4px 8px 8px; }
 .chat-item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; color: inherit; text-decoration: none; }
 .chat-item:hover { background: var(--surface-2); }
