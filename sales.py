@@ -124,7 +124,7 @@ def get_prefs(req):
 def put_prefs(req):
     d = req.body
     p = prefs(req.c, req.shop["id"])
-    if "payment" in d:
+    if "payment" in d and not req.member:   # payment details: the owner only
         pay = d.get("payment") or {}
         card = re.sub(r"\D", "", str(pay.get("card") or ""))
         if card and not CARD_RE.fullmatch(card):

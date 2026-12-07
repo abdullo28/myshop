@@ -121,12 +121,13 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 - **Xodimlar** (`/seller/staff`, faqat egasi): faqat myshop.uz'da ro'yxatdan o'tgan foydalanuvchi qo'shiladi —
   e-pochtasi yoki Telegram @username'i bo'yicha topiladi; unga rol beriladi (`shop_members.role`).
   Har xodimning ochiq kelishuvlari, 30 kunlik sotuvi va oxirgi faolligi ko'rinadi; rolni istalgan payt o'zgartirish
-  yoki xodimni chiqarish mumkin. Xodim shu e-pochta bilan kirsa, kabinetda faqat CRM, buyurtmalar va xabarlar ochiladi:
-  - **Menejer** — butun CRM: hisobot, segmentlar, ommaviy xabar, Excel, baholarga javob, tayyor javoblarni tahrirlash;
-    kelishuvni istalgan xodimga biriktiradi.
-  - **Sotuvchi** — xabarlar, buyurtmalar, kelishuvlar, vazifalar va mijozlar; bo'sh kelishuvni faqat o'ziga oladi.
-  Mahsulotlar, videolar, do'kon sozlamalari, hujjatlar, rekvizitlar va xodimlar ro'yxati — faqat egasi uchun
-  (`team.ROLE_ROUTES`, serverda tekshiriladi). Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan»,
+  yoki xodimni chiqarish mumkin. Xodim saytga kirsa, kabinetda roliga qarab bo'limlar ochiladi:
+  - **Menejer** — do'kon egasi kabi hammasi: bosh sahifa, CRM (hisobot, segmentlar, ommaviy xabar, Excel, baholar,
+    tayyor javoblar), buyurtmalar, xabarlar, mahsulotlar, videolar (do'kon nomidan), do'kon sozlamalari va ijtimoiy
+    tarmoqlar; kelishuvni istalgan xodimga biriktiradi.
+  - **Sotuvchi** — xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar; bo'sh kelishuvni faqat o'ziga oladi.
+  To'lov rekvizitlari, tasdiqlash hujjatlari va xodimlar ro'yxati — faqat egasi uchun (`team.member_may`,
+  serverda tekshiriladi). Xodim o'z do'konini ocha olmaydi. Kelishuvga «Mas'ul» biriktiriladi (filtr «Menga biriktirilgan»,
   xodimga Telegram xabar), tarixda kim nima qilgani ko'rinadi.
 
 Buyurtma statuslari: **Yangi → Tasdiqlandi → Yetkazilmoqda → Yetkazildi** (yoki **Bekor qilindi**).

@@ -18,6 +18,11 @@ import db
 
 from web import fail, money, route, s, to_int
 
+
+def _team():   # lazy: team.py needs the CRM tables, created after this module is imported
+    import team
+    return team
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
 MAX_VIDEO_BYTES = int(os.environ.get("MAX_VIDEO_MB", "300")) * 1024 * 1024
@@ -148,7 +153,7 @@ def shop_json(c, row, viewer=None):
         "logo": row["logo"], "phone": row["phone"], "telegram": row["telegram"],
         "instagram": row["instagram"], "address": row["address"], "status": row["status"],
         "createdAt": row["created_at"], "subscribers": subs, "subscribed": subscribed,
-        "isOwner": bool(viewer and viewer["id"] == row["owner_id"]),
+        "isOwner": bool(viewer and (viewer["id"] == row["owner_id"] or _team().manages_shop(c, viewer, row["id"]))),
         "verified": bool(row["verified"]),
         "rating": shop_rating(c, row["id"]),
     }
@@ -334,7 +339,8 @@ def get_video(req, vid):
     items = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user)
     if not items and req.user:
         own = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user, public=False)
-        if own and (own[0]["userId"] == req.user["id"] or req.user["role"] in ("admin", "moderator")):
+        if own and (own[0]["userId"] == req.user["id"] or req.user["role"] in ("admin", "moderator")
+                    or (own[0]["shop"] and _team().manages_shop(req.c, req.user, own[0]["shop"]["id"]))):
             items = own
     if not items:
         fail("Video topilmadi", 404)
@@ -410,7 +416,7 @@ def create_video(req):
     category = s(d.get("category"), 40)
     if category not in CATEGORIES:
         category = "boshqa"
-    shop = req.c.execute("SELECT * FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone()
+    shop = _team().managed_shop(req.c, req.user)   # the owner's or a manager's shop
     if shop and shop["status"] != "active":
         fail("Do'koningiz bloklangan", 403)
 
@@ -425,8 +431,8 @@ def create_video(req):
         if item_id:
             row = req.c.execute(
                 """SELECT i.id FROM items i JOIN shops sh ON sh.id = i.shop_id
-                   WHERE i.id=? AND i.active=1 AND sh.status='active' AND (i.moderation='approved' OR sh.owner_id=?)""",
-                (item_id, req.user["id"])).fetchone()
+                   WHERE i.id=? AND i.active=1 AND sh.status='active' AND (i.moderation='approved' OR sh.id=?)""",
+                (item_id, shop["id"] if shop else 0)).fetchone()
             if not row:
                 fail(f"{i}-mahsulot: myshop.uz da bunday faol mahsulot yo'q")
             products.append(("myshop", f"/p/{item_id}", "", "", None, None, "", item_id))
@@ -468,12 +474,13 @@ def create_video(req):
 
 @route("DELETE", r"/api/videos/(\d+)", role="user")
 def delete_video(req, vid):
-    v = req.c.execute("SELECT user_id FROM videos WHERE id=?", (int(vid),)).fetchone()
+    v = req.c.execute("SELECT user_id, shop_id FROM videos WHERE id=?", (int(vid),)).fetchone()
     if not v:
         fail("Video topilmadi", 404)
-    if v["user_id"] != req.user["id"] and req.user["role"] not in ("admin", "moderator"):
+    shop_side = v["user_id"] == req.user["id"] or _team().manages_shop(req.c, req.user, v["shop_id"])
+    if not shop_side and req.user["role"] not in ("admin", "moderator"):
         fail("Ruxsat yo'q", 403)
-    if v["user_id"] != req.user["id"]:
+    if not shop_side:
         t = req.c.execute("SELECT title FROM videos WHERE id=?", (int(vid),)).fetchone()
         audit.log(req, "video.delete", "video", int(vid), t["title"] if t else "")
     req.c.execute("DELETE FROM videos WHERE id=?", (int(vid),))
@@ -690,6 +697,8 @@ def slug_check(req):
 def create_shop(req):
     if req.c.execute("SELECT 1 FROM shops WHERE owner_id=?", (req.user["id"],)).fetchone():
         fail("Sizda allaqachon do'kon bor")
+    if req.c.execute("SELECT 1 FROM shop_members WHERE user_id=?", (req.user["id"],)).fetchone():
+        fail("Siz boshqa do'konda xodimsiz — o'z do'koningizni ochish uchun avval jamoadan chiqing")
     d = validate_shop(req.body, creating=True)
     if req.c.execute("SELECT 1 FROM shops WHERE slug=?", (d["slug"],)).fetchone():
         fail("Bu manzil band, boshqasini tanlang")
@@ -718,7 +727,8 @@ def update_shop(req):
 @route("GET", r"/api/shops/([a-z0-9_-]+)")
 def get_shop(req, slug):
     row = req.c.execute("SELECT * FROM shops WHERE slug=?", (slug,)).fetchone()
-    viewer_is_staff = req.user and (req.user["role"] == "admin" or (row and row["owner_id"] == req.user["id"]))
+    runs = bool(row and _team().manages_shop(req.c, req.user, row["id"]))   # owner or manager
+    viewer_is_staff = req.user and (req.user["role"] == "admin" or runs)
     if not row or (row["status"] != "active" and not viewer_is_staff):
         fail("Do'kon topilmadi", 404)
     items = req.c.execute(
@@ -727,7 +737,7 @@ def get_shop(req, slug):
         "shop": shop_json(req.c, row, req.user),
         "items": [item_json(i) for i in items],
         "videos": fetch_videos(req.c, ["v.shop_id = ?"], (row["id"],), viewer=req.user,
-                               public=not (req.user and (row["owner_id"] == req.user["id"] or req.user["role"] in ("admin", "moderator")))),
+                               public=not (req.user and (runs or req.user["role"] in ("admin", "moderator")))),
     }
 
 
@@ -904,7 +914,7 @@ def save_variants(req, item_id, base_sku, variants):
 def get_item(req, item_id):
     row = req.c.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone()
     shop = row and req.c.execute("SELECT * FROM shops WHERE id=?", (row["shop_id"],)).fetchone()
-    owner = req.user and shop and (shop["owner_id"] == req.user["id"] or req.user["role"] in ("admin", "moderator"))
+    owner = req.user and shop and (req.user["role"] in ("admin", "moderator") or _team().manages_shop(req.c, req.user, shop["id"]))
     if not row or ((not row["active"] or row["moderation"] != "approved" or shop["status"] != "active") and not owner):
         fail("Mahsulot topilmadi", 404)
     if not owner:
@@ -1265,7 +1275,7 @@ def seller_stats(req):
 
 @route("GET", r"/api/seller/videos", role="seller")
 def seller_videos(req):
-    return fetch_videos(req.c, ["v.user_id = ?"], (req.user["id"],), limit=200, public=False)
+    return fetch_videos(req.c, ["(v.shop_id = ? OR v.user_id = ?)"], (req.shop["id"], req.shop["owner_id"]), limit=200, public=False)
 
 
 # ================================================================ admin

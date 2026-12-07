@@ -1,11 +1,11 @@
 """Shop staff: the owner adds employees by e-mail, each with a role:
 
-- manager (Menejer): the whole CRM — reports, segments, bulk messages, export, ratings, quick-reply
-  templates — plus orders and chats; assigns deals to anyone on the team;
-- seller (Sotuvchi): chats, orders and the deal board / tasks / clients; takes deals for themself only.
+- manager (Menejer): everything the owner does — overview, CRM, orders, chats, products, videos, shop
+  settings and social networks — except the payment details, the verification documents and the staff list;
+- seller (Sotuvchi): chats, orders, leads and the deal board / tasks / clients; takes deals for themself only.
 
-Staff never see the shop settings, products, videos, verification documents or the staff list:
-every 'seller' route a member calls must be allowed for their role in ROLE_ROUTES (checked in server.py).
+Every 'seller' route a member calls is checked against their role in server.py (member_may);
+owner-tied checks elsewhere (videos, items, shop page) use managed_shop / manages_shop.
 Deals can be assigned to a team member; what a manager did is signed with their name in the deal history.
 """
 import re
@@ -37,20 +37,15 @@ ROLES = {"manager": "Menejer", "seller": "Sotuvchi"}
 COMMON_ROUTES = [
     ({"GET"}, r"/api/seller/stats"),
     ({"GET"}, r"/api/seller/items"),                  # products for a deal
+    ({"GET"}, r"/api/seller/orders"),                 # shop-checkout mode orders
+    ({"POST"}, r"/api/seller/orders/\d+/(status|edit)"),
     ({"GET"}, r"/api/crm/(prefs|board|stats|orders|waiting|templates)"),   # prefs: payment details
     ({"GET", "POST", "PUT"}, r"/api/crm/(deals|deals/\d+(/events|/delivery|/assign)?|clients(/\d+)?)"),   # no deleting
     ({"GET", "POST", "PUT", "DELETE"}, r"/api/crm/tasks(/\d+)?"),
 ]
-ROLE_ROUTES = {
-    "seller": COMMON_ROUTES,
-    "manager": COMMON_ROUTES + [
-        ({"GET"}, r"/api/crm/(segments|report|reviews|export)"),
-        ({"PUT"}, r"/api/crm/reviews/\d+"),                                # answer a rating
-        ({"POST"}, r"/api/crm/broadcast"),
-        ({"POST", "PUT", "DELETE"}, r"/api/crm/templates(/\d+)?"),
-    ],
-}
-OWNER_ONLY_CRM = re.compile(r"/api/crm/team.*")
+ROLE_ROUTES = {"seller": COMMON_ROUTES}       # a manager may call every 'seller' route except OWNER_ONLY
+OWNER_ONLY = re.compile(r"/api/(crm/team.*|seller/verification.*)")   # staff list, verification documents
+# (the payment details inside PUT /api/crm/prefs are kept as they are when a member saves: sales.put_prefs)
 
 ctx = threading.local()   # ctx.actor: name of the manager doing the request (signs CRM history)
 
@@ -94,8 +89,30 @@ def shop_for(c, user):
 
 
 def member_may(method, path, role):
-    return any(method in methods and re.fullmatch(rx, path) for methods, rx in ROLE_ROUTES.get(role, COMMON_ROUTES)) \
-        and not OWNER_ONLY_CRM.fullmatch(path)
+    if OWNER_ONLY.fullmatch(path):
+        return False
+    if role == "manager":
+        return True
+    return any(method in methods and re.fullmatch(rx, path) for methods, rx in ROLE_ROUTES.get(role, COMMON_ROUTES))
+
+
+def managed_shop(c, user):
+    """the shop this user runs: their own, or the one where they are a manager (not a seller)"""
+    if not user:
+        return None
+    shop, member = shop_for(c, user)
+    if shop and member and role_of(c, user) != "manager":
+        return None
+    return shop
+
+
+def manages_shop(c, user, shop_id):
+    """owner or manager of this shop"""
+    if not user or not shop_id:
+        return False
+    return bool(c.execute("""SELECT 1 FROM shops WHERE id=? AND owner_id=?
+                             UNION SELECT 1 FROM shop_members WHERE shop_id=? AND user_id=? AND role='manager'""",
+                          (shop_id, user["id"], shop_id, user["id"])).fetchone())
 
 
 def role_of(c, user):

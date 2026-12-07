@@ -119,7 +119,7 @@ function refreshSellerBadge() {
 
 page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
-  if (isShopMember() && !MEMBER_PATHS.includes("/seller/" + tab)) return navigate(classifieds() ? "/seller/crm" : "/seller/orders", true);
+  if (!memberMay(tab ? "/seller/" + tab : "/seller")) return navigate(classifieds() ? "/seller/crm" : "/seller/orders", true);
   const sh = state.me.shop;
   app.innerHTML = `<div class="page cabinet seller">
     <nav class="ptabs mtabs">${sellerNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>

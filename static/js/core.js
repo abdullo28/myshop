@@ -481,16 +481,18 @@ const SELLER_NAV = [
   { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
-const MEMBER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats"];   // what a shop manager (not the owner) works in
+const SELLER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats"];   // what a «Sotuvchi» works in
+const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
 /* staff roles: what a «Menejer» and a «Sotuvchi» may do (the server checks the same in team.py) */
 const STAFF_ROLES = {
-  manager: ["Menejer", "Butun CRM: hisobot, segmentlar, ommaviy xabar, Excel, baholar va tayyor javoblar; buyurtmalar va xabarlar. Kelishuvni istalgan xodimga biriktiradi."],
-  seller: ["Sotuvchi", "Xabarlar, buyurtmalar, kelishuvlar va vazifalar. Bo'sh kelishuvni o'ziga oladi."],
+  manager: ["Menejer", "Do'kon egasi kabi hammasi: mahsulotlar, videolar, do'kon sozlamalari, CRM, hisobot, buyurtmalar va xabarlar. Faqat to'lov rekvizitlari, hujjatlar va xodimlar — egasida."],
+  seller: ["Sotuvchi", "Xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar. Bo'sh kelishuvni o'ziga oladi."],
 };
 const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
 const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export
-const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && (!isShopMember() || MEMBER_PATHS.includes(n.path)));
+const memberMay = (path) => (shopRole() === "owner" ? true : shopRole() === "manager" ? !OWNER_PATHS.includes(path) : SELLER_PATHS.includes(path));
+const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && memberMay(n.path));
 
 /* admin panel: a separate workspace with its own menu (like the seller cabinet) */
 const ADMIN_NAV = [

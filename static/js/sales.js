@@ -111,15 +111,16 @@ async function crmSettings(onSaved) {
   let p;
   try { p = await api("/api/crm/prefs"); } catch (e) { $("#csBody", m).innerHTML = `<p class="form-error show">${esc(e.message)}</p>`; return; }
   const opt = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
+  const own = !isShopMember();   // payment details and staff: the owner only
   $("#csBody", m).innerHTML = `<form class="form" id="csForm" novalidate>
-    <section class="dr-sec"><h3>💳 To'lov rekvizitlari</h3>
+    ${own ? `<section class="dr-sec"><h3>💳 To'lov rekvizitlari</h3>
       <p class="muted">Chatda «📎 → To'lov rekvizitlari» bilan xaridorga bir bosishda yuboriladi.</p>
       <div class="row2"><div class="field"><label for="csCard">Karta raqami</label><input id="csCard" name="card" inputmode="numeric" maxlength="19" value="${esc(fmtCard(p.payment.card))}" placeholder="8600 0000 0000 0000" translate="no"></div>
         <div class="field"><label for="csHolder">Karta egasi</label><input id="csHolder" name="holder" maxlength="60" value="${esc(p.payment.holder)}" placeholder="Ism Familiya" translate="no"></div></div>
       <div class="row2"><div class="field"><label for="csClick">Click havolasi</label><input id="csClick" name="click" maxlength="200" value="${esc(p.payment.click)}" placeholder="https://my.click.uz/…" translate="no"></div>
         <div class="field"><label for="csPayme">Payme havolasi</label><input id="csPayme" name="payme" maxlength="200" value="${esc(p.payment.payme)}" placeholder="https://payme.uz/…" translate="no"></div></div>
       <div class="field"><label for="csNote">Izoh</label><input id="csNote" name="note" maxlength="200" value="${esc(p.payment.note)}" placeholder="Masalan: to'lov izohiga buyurtma raqamini yozing"></div>
-    </section>
+    </section>` : ""}
     <section class="dr-sec"><h3>⏳ Javob kutayotgan xaridorlar</h3>
       <div class="field"><label for="csReply">Telegram'ga eslatma yuborish</label><select id="csReply" name="replyHours">${opt(REPLY_HOURS, p.replyHours)}</select>
         <div class="hint">Xaridor yozib, siz shu vaqt ichida javob bermasangiz — Telegram'ga xabar keladi. Chatlar ro'yxatida ⏳ belgisi doim ko'rinadi.</div></div>
@@ -133,24 +134,24 @@ async function crmSettings(onSaved) {
         <div class="hint">Mijozga yangi mahsulotlarni taklif qilish vaqti kelganini eslatadi.</div></div>
     </section>
     <section class="dr-sec"><h3>💬 Tayyor javoblar</h3><button type="button" class="btn sm" id="csTpl">${icon("edit", 16)} Tayyor javoblarni boshqarish</button></section>
-    <section class="dr-sec"><h3>👥 Xodimlar</h3>
+    ${own ? `<section class="dr-sec"><h3>👥 Xodimlar</h3>
       <p class="muted">Xodim qo'shish va rollar (menejer, sotuvchi) — «Xodimlar» bo'limida.</p>
       <button type="button" class="btn sm" id="csStaff">${icon("staff", 16)} Xodimlar bo'limi</button>
-    </section>
+    </section>` : ""}
     <div class="form-error"></div>
     <div class="modal-foot"><button type="button" class="btn" data-x>Yopish</button><button class="btn btn-primary">Saqlash</button></div>
   </form>`;
   const f = $("#csForm", m);
-  f.card.addEventListener("input", () => { f.card.value = fmtCard(f.card.value.replace(/\D/g, "").slice(0, 16)); });
+  f.card?.addEventListener("input", () => { f.card.value = fmtCard(f.card.value.replace(/\D/g, "").slice(0, 16)); });
   $("[data-x]", m).addEventListener("click", () => m.close());
   $("#csTpl", m).addEventListener("click", () => templatesManager());
-  $("#csStaff", m).addEventListener("click", () => { m.close(); navigate("/seller/staff"); });
+  $("#csStaff", m)?.addEventListener("click", () => { m.close(); navigate("/seller/staff"); });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
       try {
         await api("/api/crm/prefs", { method: "PUT", body: JSON.stringify({
-          payment: { card: f.card.value, holder: f.holder.value.trim(), click: f.click.value.trim(), payme: f.payme.value.trim(), note: f.note.value.trim() },
+          ...(own ? { payment: { card: f.card.value, holder: f.holder.value.trim(), click: f.click.value.trim(), payme: f.payme.value.trim(), note: f.note.value.trim() } } : {}),
           replyHours: Number(f.replyHours.value), reviewAsk: f.reviewAsk.checked, repeatDays: Number(f.repeatDays.value) }) });
         tplCache = null;
         toast("Saqlandi");

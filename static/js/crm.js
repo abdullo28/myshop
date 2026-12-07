@@ -103,7 +103,7 @@ async function sellerCrm(box, params) {
   let view = views.includes(params.get("view")) ? params.get("view") : "board";
   let seg = params.get("s") || "", repDays = Number(params.get("days")) || 30;
   let filter = params.get("f") || "";
-  $("#spActs").innerHTML = `${isShopMember() ? "" : '<button class="icon-btn" id="crmSettings" aria-label="CRM sozlamalari" title="CRM sozlamalari">⚙</button>'}
+  $("#spActs").innerHTML = `${!canManageCrm() ? "" : '<button class="icon-btn" id="crmSettings" aria-label="CRM sozlamalari" title="CRM sozlamalari">⚙</button>'}
     <button class="btn" id="crmNewClient">${icon("user", 18)} <span>Mijoz</span></button>
     <button class="btn btn-primary" id="crmNewDeal">${icon("plus", 18)} <span>Kelishuv</span></button>`;
   box.innerHTML = `<div class="crm-kpis" id="crmKpis"></div>
