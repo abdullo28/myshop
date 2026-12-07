@@ -508,6 +508,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .sum-row.total { border-top: 1px solid var(--line); padding-top: 12px; font-size: 18px; }
 .sum-row.total span:last-child, .sum-row b { color: var(--text); }
 .slots { display: flex; flex-wrap: wrap; gap: 8px; }
+.slot { position: relative; }
 .slot input { position: absolute; opacity: 0; pointer-events: none; }
 .slot span { display: inline-block; padding: 10px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); cursor: pointer; font-weight: 600; }
 .slot input:checked + span { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-soft); }
