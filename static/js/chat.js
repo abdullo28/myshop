@@ -962,7 +962,6 @@ async function dealOffer(cid, itemId, done, pre = null) {
   f.item.addEventListener("change", () => { it = items.find((x) => x.id === Number(f.item.value)); pickItem(); });
   $("#dofItem", d).addEventListener("change", (e) => { const s = e.target.closest("[data-opt]"); if (s) { sel[Number(s.dataset.opt)] = s.value; paint(); } });
   $("#dofItem", d).addEventListener("click", (e) => { const b = e.target.closest("[data-dq]"); if (b) { qty = Math.max(1, Math.min(999, qty + Number(b.dataset.dq))); paint(); } });
-  $("[data-x]", d).addEventListener("click", () => d.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     if (it.options.length && !variant()) return formError(f, "Variantni tanlang (rang, o'lcham…)");
@@ -1047,7 +1046,6 @@ function editDelivery(deal, done) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Saqlash</button></div>
     </form>`);
   const f = $("#caF", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   const read = bindDelivery(f, deal.delivery || {});
   f.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1149,7 +1147,6 @@ function dealActionForm(a, info, run) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">${a === "delivery" ? "Saqlash" : "Yuborish"}</button></div>
     </form>`);
   const f = $("#caF", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   const readDelivery = a === "shipping" || a === "delivery" ? bindDelivery(f, a === "delivery" ? d.delivery || {} : {}) : null;
   f.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1211,7 +1208,6 @@ function askAbout(it, send) {
     const t = e.target.closest("[data-q]");
     if (t) { const ta = $("#askText", f); ta.value = t.dataset.q; ta.focus(); }
   });
-  $("[data-x]", d).addEventListener("click", () => d.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
@@ -1281,7 +1277,6 @@ function reportForm(cid, m) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn danger">Yuborish</button></div>
     </form>`);
   const f = $("#rpf", d);
-  $("[data-x]", d).addEventListener("click", () => d.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {
@@ -1325,7 +1320,6 @@ async function receiptForm(cid, done) {
     p.hidden = false;
     $(".rc-ph", d).hidden = true;
   });
-  d.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) d.close(); });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     const btn = $(".btn-primary", f);

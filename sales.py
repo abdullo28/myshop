@@ -17,7 +17,7 @@ import api
 import auth
 import crm
 import db
-from web import fail, route, s, to_int
+from web import fail, own, route, s, to_int
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shop_prefs (
@@ -202,10 +202,7 @@ def add_template(req):
 
 
 def own_template(req, tid):
-    r = req.c.execute("SELECT * FROM reply_templates WHERE id=? AND shop_id=?", (to_int(tid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Tayyor javob topilmadi", 404)
-    return r
+    return own(req, "reply_templates", tid, "Tayyor javob topilmadi")
 
 
 @route("PUT", r"/api/crm/templates/(\d+)", role="seller")
@@ -335,9 +332,7 @@ def my_reviews(req):
 
 @route("PUT", r"/api/crm/reviews/(\d+)", role="seller")
 def reply_review(req, rid):
-    r = req.c.execute("SELECT * FROM shop_reviews WHERE id=? AND shop_id=?", (to_int(rid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Sharh topilmadi", 404)
+    r = own(req, "shop_reviews", rid, "Sharh topilmadi")
     reply = s(req.body.get("reply"), 1000)
     if reply:
         import moderation

@@ -12,7 +12,7 @@ import re
 
 import api
 import db
-from web import fail, money, route, s, to_int
+from web import fail, money, own, route, s, to_int
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -306,9 +306,7 @@ def list_docs(req):
 
 @route("GET", r"/api/stock/docs/(\d+)", role="seller")
 def get_doc(req, did):
-    d = req.c.execute("SELECT * FROM stock_docs WHERE id=? AND shop_id=?", (to_int(did), req.shop["id"])).fetchone()
-    if not d:
-        fail("Hujjat topilmadi", 404)
+    d = own(req, "stock_docs", did, "Hujjat topilmadi")
     return doc_json(req.c, d, full=True)
 
 
@@ -395,10 +393,7 @@ def supplier_json(c, r):
 
 
 def own_supplier(req, sid):
-    r = req.c.execute("SELECT * FROM suppliers WHERE id=? AND shop_id=?", (to_int(sid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Yetkazib beruvchi topilmadi", 404)
-    return r
+    return own(req, "suppliers", sid, "Yetkazib beruvchi topilmadi")
 
 
 def supplier_fields(req):

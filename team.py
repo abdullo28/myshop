@@ -15,7 +15,7 @@ import threading
 import api
 import auth
 import db
-from web import fail, route, s, to_int
+from web import fail, own, route, s, to_int
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shop_members (
@@ -216,9 +216,7 @@ def add_member(req):
 @route("PUT", r"/api/crm/team/(\d+)", role="seller")
 def update_member(req, mid):
     owner_only(req)
-    m = req.c.execute("SELECT * FROM shop_members WHERE id=? AND shop_id=?", (to_int(mid), req.shop["id"])).fetchone()
-    if not m:
-        fail("Xodim topilmadi", 404)
+    m = own(req, "shop_members", mid, "Xodim topilmadi")
     req.c.execute("UPDATE shop_members SET role=? WHERE id=?", (clean_role(req.body.get("role")), m["id"]))
     return get_team(req)
 
@@ -226,9 +224,7 @@ def update_member(req, mid):
 @route("DELETE", r"/api/crm/team/(\d+)", role="seller")
 def remove_member(req, mid):
     owner_only(req)
-    m = req.c.execute("SELECT * FROM shop_members WHERE id=? AND shop_id=?", (to_int(mid), req.shop["id"])).fetchone()
-    if not m:
-        fail("Xodim topilmadi", 404)
+    m = own(req, "shop_members", mid, "Xodim topilmadi")
     req.c.execute("DELETE FROM shop_members WHERE id=?", (m["id"],))
     if m["user_id"]:   # their deals go back to the owner
         req.c.execute("UPDATE crm_deals SET assigned_to=NULL WHERE shop_id=? AND assigned_to=?", (req.shop["id"], m["user_id"]))

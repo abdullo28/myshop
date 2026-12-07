@@ -340,7 +340,6 @@ function askLostReason(reasons = CRM_LOST, title = "Nega bekor bo'ldi?", okLabel
       <div class="rp-list">${Object.entries(reasons).map(([k, l], i) => `<label class="rp-opt"><input type="radio" name="r" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b></span></label>`).join("")}</div>
       <div class="modal-foot"><button type="button" class="btn" data-x>Orqaga</button><button class="btn danger">${okLabel}</button></div></form>`);
     const f = $("#lrForm", dlg);
-    $("[data-x]", dlg).addEventListener("click", () => dlg.close());
     f.addEventListener("submit", (e) => { e.preventDefault(); out = f.r.value; dlg.close(); });
     dlg.addEventListener("close", () => resolve(out));
   });
@@ -895,8 +894,7 @@ async function sellerDealOrders(box, params) {
       : `<div class="empty"><div class="big">📦</div><p>${q ? "Hech narsa topilmadi" : status === "active" ? "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi." : "Bu yerda buyurtma yo'q"}</p></div>`;
   };
   await load();
-  let tm;
-  $("#soQ", box).addEventListener("input", (e) => { clearTimeout(tm); tm = setTimeout(() => { q = e.target.value.trim(); load().catch((err) => toast(err.message)); }, 300); });
+  $("#soQ", box).addEventListener("input", debounce((e) => { q = e.target.value.trim(); load().catch((err) => toast(err.message)); }, 300));
   box.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-st]");
     if (t) { status = t.dataset.st; setQuery("status", status === "active" ? "" : status); return load(); }

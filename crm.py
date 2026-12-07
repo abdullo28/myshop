@@ -19,7 +19,7 @@ import traceback
 import api
 import auth
 import db
-from web import fail, route, s, to_int
+from web import fail, own, route, s, to_int
 
 STAGES = [("new", "Yangi"), ("talking", "Gaplashilmoqda"), ("agreed", "Kelishildi"),
           ("shipping", "Yetkazilmoqda"), ("won", "Sotildi"), ("lost", "Bekor qilindi"), ("returned", "Qaytarildi")]
@@ -264,24 +264,15 @@ def deal_json(c, d, client=None, tasks=None, full=False):
 
 
 def own_client(req, cid):
-    r = req.c.execute("SELECT * FROM crm_clients WHERE id=? AND shop_id=?", (to_int(cid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Mijoz topilmadi", 404)
-    return r
+    return own(req, "crm_clients", cid, "Mijoz topilmadi")
 
 
 def own_deal(req, did):
-    r = req.c.execute("SELECT * FROM crm_deals WHERE id=? AND shop_id=?", (to_int(did), req.shop["id"])).fetchone()
-    if not r:
-        fail("Kelishuv topilmadi", 404)
-    return r
+    return own(req, "crm_deals", did, "Kelishuv topilmadi")
 
 
 def own_task(req, tid):
-    r = req.c.execute("SELECT * FROM crm_tasks WHERE id=? AND shop_id=?", (to_int(tid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Vazifa topilmadi", 404)
-    return r
+    return own(req, "crm_tasks", tid, "Vazifa topilmadi")
 
 
 def clean_items(req, raw):

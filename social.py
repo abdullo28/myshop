@@ -29,7 +29,7 @@ import urllib.request
 import api
 import auth
 import db
-from web import Redirect, fail, route, s, to_int
+from web import Redirect, fail, own, route, s
 
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 YT_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID") or auth.GOOGLE_CLIENT_ID
@@ -561,9 +561,7 @@ def list_posts(req):
 
 @route("POST", r"/api/videos/(\d+)/publish", role="seller")
 def publish(req, vid):
-    v = req.c.execute("SELECT * FROM videos WHERE id=? AND shop_id=?", (to_int(vid), req.shop["id"])).fetchone()
-    if not v:
-        fail("Video topilmadi", 404)
+    v = own(req, "videos", vid, "Video topilmadi")
     if v["source"] != "myshop":
         fail("Faqat myshop.uz'ga yuklangan videoni joylash mumkin")
     nets = req.body.get("networks") or []
@@ -575,9 +573,7 @@ def publish(req, vid):
 
 @route("POST", r"/api/social/posts/(\d+)/retry", role="seller")
 def retry(req, pid):
-    p = req.c.execute("SELECT * FROM social_posts WHERE id=? AND shop_id=?", (to_int(pid), req.shop["id"])).fetchone()
-    if not p:
-        fail("Topilmadi", 404)
+    p = own(req, "social_posts", pid, "Topilmadi")
     if p["status"] != "error":
         fail("Faqat xato bilan tugagan joylashni qayta urinish mumkin")
     req.c.execute("UPDATE social_posts SET status='queued', error='', updated_at=? WHERE id=?", (api.now(), p["id"]))

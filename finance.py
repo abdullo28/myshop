@@ -9,7 +9,7 @@ import db
 import pos
 import warehouse as wh
 import xlsx
-from web import FileResult, fail, route, s, to_int
+from web import FileResult, fail, own, route, s, to_int
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS expenses (
@@ -87,9 +87,7 @@ def add_expense(req):
 
 @route("DELETE", r"/api/finance/expenses/(\d+)", role="seller")
 def delete_expense(req, eid):
-    r = req.c.execute("SELECT * FROM expenses WHERE id=? AND shop_id=?", (to_int(eid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Xarajat topilmadi", 404)
+    r = own(req, "expenses", eid, "Xarajat topilmadi")
     if r["shift_id"]:
         fail("Kassadan to'langan xarajatni o'chirib bo'lmaydi — u smena hisobotida bor")
     req.c.execute("DELETE FROM expenses WHERE id=?", (r["id"],))

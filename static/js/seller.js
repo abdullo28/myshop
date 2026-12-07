@@ -283,8 +283,7 @@ async function sellerOrders(box, params) {
     setQuery("status", status);
     draw();
   });
-  let t;
-  $("#oq").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim().toLowerCase(); draw(); }, 150); });
+  $("#oq").addEventListener("input", debounce((e) => { q = e.target.value.trim().toLowerCase(); draw(); }, 150));
   $("#soList").addEventListener("click", (e) => {
     if (e.target.closest("a")) return;
     const tr = e.target.closest("tr[data-id]");
@@ -479,7 +478,6 @@ function excelModal(o) {
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); });
-  d.addEventListener("click", (e) => { if (e.target.closest("[data-x]")) d.close(); });
   $("#xUp", d).addEventListener("click", (e) => withBusy(e.currentTarget, async () => {
     try {
       const r = await fetch(o.upload, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } })
@@ -635,7 +633,6 @@ const OPTION_PRESETS = {
 };
 const MAX_OPTIONS = 3, MAX_VARIANTS = 200;
 const skuPart = (v) => v.toUpperCase().replace(/['ʻ’]/g, "").replace(/[^A-Z0-9]+/g, "").slice(0, 12) || "X";
-const digits = (v) => String(v ?? "").replace(/\D/g, "").slice(0, 11);
 const valLabel = (v) => v.ru && v.ru !== v.uz ? `${esc(v.uz)} / ${esc(v.ru)}` : esc(v.uz);
 
 page(/^\/seller\/items\/(new|\d+)$/, async (m) => {
@@ -828,7 +825,6 @@ page(/^\/seller\/items\/(new|\d+)$/, async (m) => {
   };
   $("#priceBox").addEventListener("input", (e) => {
     const inp = e.target;
-    if (inp.classList.contains("money")) { const d = digits(inp.value); inp.value = d ? fmtMoney(Number(d)) : ""; }
     if (inp.dataset.s) simple[inp.dataset.s] = inp.dataset.s === "stock" ? digits(inp.value) : digits(inp.value);
     const tr = inp.closest("tr[data-key]");
     if (tr && inp.dataset.f) {
@@ -1323,10 +1319,6 @@ page(/^\/add$/, async () => {
     renumber();
   });
   list.addEventListener("input", (e) => {
-    if (e.target.classList.contains("money")) {
-      const dg = e.target.value.replace(/\D/g, "").slice(0, 11);
-      e.target.value = dg ? fmtMoney(Number(dg)) : "";
-    }
     if (e.target.classList.contains("p-url")) {
       const card = e.target.closest(".pcard");
       const val = e.target.value.trim();

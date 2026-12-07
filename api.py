@@ -16,7 +16,7 @@ import audit
 import auth
 import db
 
-from web import fail, money, route, s, to_int
+from web import fail, money, own, route, s, to_int
 
 
 def _team():   # lazy: team.py needs the CRM tables, created after this module is imported
@@ -990,10 +990,7 @@ def insert_item(req, d, strict=True):
 
 
 def own_item(req, item_id):
-    row = req.c.execute("SELECT * FROM items WHERE id=? AND shop_id=?", (int(item_id), req.shop["id"])).fetchone()
-    if not row:
-        fail("Mahsulot topilmadi", 404)
-    return row
+    return own(req, "items", item_id, "Mahsulot topilmadi")
 
 
 @route("PUT", r"/api/seller/items/(\d+)", role="seller")
@@ -1197,9 +1194,7 @@ def set_order_status(req, o, status, actor):
 def seller_order_edit(req, oid):
     """the seller lowers quantities / removes lines that turned out to be unavailable.
     body: {"items": [{"id": <order item id>, "qty": <new qty, 0 = remove>}], "note": "..."}"""
-    o = req.c.execute("SELECT * FROM orders WHERE id=? AND shop_id=?", (int(oid), req.shop["id"])).fetchone()
-    if not o:
-        fail("Buyurtma topilmadi", 404)
+    o = own(req, "orders", oid, "Buyurtma topilmadi")
     if o["status"] not in db.EDITABLE_STATUSES:
         fail("Faqat yangi yoki tasdiqlangan buyurtmani o'zgartirish mumkin")
     rows = {r["id"]: r for r in req.c.execute("SELECT * FROM order_items WHERE order_id=?", (o["id"],))}
@@ -1248,9 +1243,7 @@ def seller_order_edit(req, oid):
 
 @route("POST", r"/api/seller/orders/(\d+)/status", role="seller")
 def seller_order_status(req, oid):
-    o = req.c.execute("SELECT * FROM orders WHERE id=? AND shop_id=?", (int(oid), req.shop["id"])).fetchone()
-    if not o:
-        fail("Buyurtma topilmadi", 404)
+    o = own(req, "orders", oid, "Buyurtma topilmadi")
     return set_order_status(req, o, s(req.body.get("status"), 20), "seller")
 
 

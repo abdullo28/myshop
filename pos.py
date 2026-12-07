@@ -8,7 +8,7 @@ from the expected cash is shown in the shift report (Z-report).
 import api
 import db
 import warehouse as wh
-from web import fail, route, s, to_int
+from web import fail, own, route, s, to_int
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pos_shifts (
@@ -253,10 +253,7 @@ def next_number(c, shop_id):
 def own_client(req, cid):
     if not cid:
         return None
-    r = req.c.execute("SELECT * FROM crm_clients WHERE id=? AND shop_id=?", (to_int(cid), req.shop["id"])).fetchone()
-    if not r:
-        fail("Mijoz topilmadi")
-    return r
+    return own(req, "crm_clients", cid, "Mijoz topilmadi", 400)
 
 
 @route("POST", r"/api/pos/sales", role="seller")

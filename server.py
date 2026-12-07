@@ -212,7 +212,7 @@ class Handler(SimpleHTTPRequestHandler):
             req.ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
             if user:   # "last seen" of the session, at most once in 5 minutes
                 c.execute("UPDATE sessions SET last_seen=?, ip=? WHERE token=? AND (last_seen IS NULL OR last_seen < ?)",
-                          (int(time.time()), req.ip[:64], cookies.get(auth.SESSION_COOKIE), int(time.time()) - 300))
+                          (api.now(), req.ip[:64], cookies.get(auth.SESSION_COOKIE), api.now() - 300))
             team.ctx.actor = None
             if role:
                 if not user:

@@ -5,19 +5,12 @@ const RT_DOC = { receipt: "Kirim", writeoff: "Hisobdan chiqarish", count: "Inven
 const RT_MOVE = { receipt: "Kirim", writeoff: "Hisobdan chiqarish", count: "Inventarizatsiya", return: "Yetkazuvchiga qaytarish",
   sale: "Kassa savdosi", sale_return: "Kassaga qaytarildi", online: "Onlayn savdo", online_return: "Onlayn qaytarish" };
 const RT_SUP_PAY = { cash: "Naqd", card: "Karta", bank: "Bank o'tkazmasi" };
-const rtNum = (v) => Number(String(v ?? "").replace(/\D/g, "")) || 0;
+const rtNum = (v) => Number(digits(v));
 const rtMoneyIn = (name, val, extra = "") => `<input name="${name}" data-money inputmode="numeric" autocomplete="off" value="${val ? fmtMoney(val) : ""}" ${extra}>`;
 const rtImg = (src) => src ? `<img class="rt-img" src="${esc(src)}" alt="" loading="lazy">` : `<span class="rt-img rt-noimg">${icon("box", 18)}</span>`;
 const rtName = (l) => `<b translate="no">${esc(l.title)}</b>${l.variant ? ` <span class="rt-var" translate="no">${esc(l.variant)}</span>` : ""}`;
 const rtSigned = (n) => (n > 0 ? "+" : "") + fmtMoney(n);
 
-/* money inputs: «1 250 000» while typing */
-document.addEventListener("input", (e) => {
-  const inp = e.target.closest?.("[data-money]");
-  if (!inp) return;
-  const d = String(inp.value).replace(/\D/g, "").slice(0, 12);
-  inp.value = d ? fmtMoney(Number(d)) : "";
-});
 
 /* a period picker: Bugun / 7 kun / 30 kun / Shu oy / Tanlash -> {from, to} (YYYY-MM-DD) */
 const rtIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -258,8 +251,7 @@ function posPickClient(done) {
       <span translate="no">${esc(c.phone || "")}</span>${c.debt > 0 ? `<em class="rt-debt">${tr("qarz")}: ${fmtMoney(c.debt)}</em>` : ""}</button>`).join("")
       : `<p class="muted">${tr("Mijoz topilmadi")}</p>`;
   };
-  let t;
-  $("#pcQ", m).addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
+  $("#pcQ", m).addEventListener("input", debounce(load, 200));
   $("#pcList", m).addEventListener("click", (e) => { const b = e.target.closest("[data-pc]"); if (b) { done(list[+b.dataset.pc]); m.close(); } });
   const f = $("#pcForm", m);
   f.addEventListener("submit", (e) => {
@@ -304,7 +296,6 @@ function posPayForm(cart, total, done) {
     for (const k of ["cash", "card", "qr", "debt"]) f[k].value = k === b.dataset.all ? fmtMoney(total) : "";
     calc();
   });
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter || $(".btn-primary", f), async () => {
@@ -327,7 +318,6 @@ function posReceiptModal(s, after) {
     <div class="modal-foot">${s.kind === "sale" && s.lines.some((l) => l.qty > l.returned) ? `<button type="button" class="btn" data-ret>↩ ${tr("Qaytarish")}</button>` : ""}
       <button type="button" class="btn" data-print>🖨 ${tr("Chop etish")}</button><button type="button" class="btn btn-primary" data-x>${tr("Yopish")}</button></div>`);
   $("[data-print]", m).addEventListener("click", () => rtPrint(rtReceiptHtml(s), `${tr("Chek")} #${s.number}`));
-  $("[data-x]", m).addEventListener("click", () => m.close());
   $("[data-ret]", m)?.addEventListener("click", () => { m.close(); posReturnForm(s, after); });
 }
 
@@ -346,7 +336,6 @@ function posReturnForm(s, done) {
       <div class="modal-foot"><button type="button" class="btn" data-x>${tr("Bekor qilish")}</button><button class="btn btn-primary">${tr("Qaytarish")}</button></div>
     </form>`);
   const f = $("#retForm", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     const pick = $$("[data-rl]", f).map((i) => ({ id: +i.dataset.rl, qty: +i.value || 0 })).filter((x) => x.qty > 0);
@@ -378,7 +367,6 @@ function posCashForm(done) {
     kind = b.dataset.k;
     $$(".pc-kind button", m).forEach((x) => x.classList.toggle("on", x === b));
   });
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy($(".btn-primary", f), async () => {
@@ -419,7 +407,6 @@ function posCloseForm(sh, done) {
   };
   f.counted.addEventListener("input", diff);
   diff();
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy($(".btn-primary", f), async () => {
@@ -435,7 +422,6 @@ function posZModal(z) {
   const m = modal(`<h2>${tr("Smena hisoboti")}</h2><div class="rcpt">${posZHtml(z)}</div>
     <div class="modal-foot"><button type="button" class="btn" data-print>🖨 ${tr("Chop etish")}</button><button type="button" class="btn btn-primary" data-x>${tr("Yopish")}</button></div>`);
   $("[data-print]", m).addEventListener("click", () => rtPrint(posZHtml(z), `${tr("Smena")} #${z.number}`));
-  $("[data-x]", m).addEventListener("click", () => m.close());
 }
 
 async function posSales(body) {
@@ -454,8 +440,7 @@ async function posSales(body) {
         <td class="num"><b>${x.kind === "return" ? "−" : ""}${fmtMoney(x.total)}</b></td></tr>`).join("")}</tbody></table></div>`
       : `<div class="empty"><div class="big">🧾</div><p>${tr("Bu davrda chek yo'q")}</p></div>`;
   };
-  let t;
-  $("#psQ", body).addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); load(); }, 300); });
+  $("#psQ", body).addEventListener("input", debounce((e) => { q = e.target.value.trim(); load(); }, 300));
   $("#psList", body).addEventListener("click", async (e) => {
     const r = e.target.closest("[data-sale]");
     if (!r) return;
@@ -570,8 +555,7 @@ async function stkLines(body, filter) {
     $("#skList", body)._lines = r.lines;
   };
   $("#skF", body).addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (b) { f = b.dataset.f; load(); } });
-  let t;
-  $("#skQ", body).addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); load(); }, 250); });
+  $("#skQ", body).addEventListener("input", debounce((e) => { q = e.target.value.trim(); load(); }));
   $("#skList", body).addEventListener("change", async (e) => {
     const tr_ = e.target.closest("tr[data-i]");
     if (!tr_) return;
@@ -714,7 +698,6 @@ async function stkDocForm(kind, done) {
     f.supplier.insertAdjacentHTML("beforeend", `<option value="${x.id}">${esc(x.name)}</option>`);
     f.supplier.value = x.id;
   }));
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!lines.length) return formError(f, tr("Kamida bitta mahsulot qo'shing"));
@@ -741,7 +724,6 @@ function stkSupplierForm(sup, done) {
       <div class="modal-foot"><button type="button" class="btn" data-x>${tr("Bekor qilish")}</button><button class="btn btn-primary">${tr("Saqlash")}</button></div>
     </form>`);
   const f = $("#spForm", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy($(".btn-primary", f), async () => {

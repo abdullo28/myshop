@@ -4,12 +4,16 @@
 /* ================================================================ helpers */
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const app = $("#app");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[c]));
 const fmtMoney = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const digits = (v) => String(v ?? "").replace(/\D/g, "").slice(0, 11);
+/* money inputs (.money / [data-money]) show «1 250 000» while typing */
+document.addEventListener("input", (e) => { if (e.target.matches?.(".money, [data-money]")) { const d = digits(e.target.value); e.target.value = d ? fmtMoney(Number(d)) : ""; } });
 const fmtPrice = (n) => n == null ? "" : fmtMoney(n) + " so'm";
 const fmtNum = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "K" : String(n);
 const fmtDate = (t) => new Date(t * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -90,7 +94,7 @@ function modal(html, { wide = false, drawer = false, sheet = false } = {}) {
   document.body.appendChild(d);
   d.querySelector(".modal-x").addEventListener("click", () => d.close());
   d.addEventListener("close", () => d.remove());
-  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-x]")) d.close(); });   // backdrop or any «Bekor qilish» [data-x]
   d.showModal();
   return d;
 }
@@ -395,7 +399,6 @@ function reportListing(type, id, title) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn danger">Yuborish</button></div>
     </form>`);
   const f = $("#lrf", d);
-  $("[data-x]", d).addEventListener("click", () => d.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     withBusy(e.submitter, async () => {

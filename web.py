@@ -73,6 +73,14 @@ def money(v):
     return n
 
 
+def own(req, table, row_id, missing, status=404):
+    """The shop's own row of `table` (a name written in code, never taken from the request), else fail."""
+    r = req.c.execute(f"SELECT * FROM {table} WHERE id=? AND shop_id=?", (to_int(row_id), req.shop["id"])).fetchone()
+    if not r:
+        fail(missing, status)
+    return r
+
+
 def to_int(v, default=0, lo=None, hi=None):
     try:
         n = int(v)

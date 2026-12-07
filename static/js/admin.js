@@ -334,8 +334,7 @@ async function adminLog(box) {
     draw();
   };
   await load();
-  let t;
-  $("#lq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
+  $("#lq").addEventListener("input", debounce(load, 300));
   $("#lact").addEventListener("change", load);
   $("#lactor").addEventListener("change", load);
   box.addEventListener("click", async (e) => {
@@ -538,8 +537,7 @@ async function adminUsers(box) {
     });
   await load();
   adminReload = load;
-  let t;
-  $("#uq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
+  $("#uq").addEventListener("input", debounce(load, 300));
   $("#urole").addEventListener("change", load);
   $("#uList").addEventListener("change", async (e) => {
     if (e.target.dataset.do !== "role") return;

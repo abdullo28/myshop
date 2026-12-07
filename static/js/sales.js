@@ -143,7 +143,6 @@ async function crmSettings(onSaved) {
   </form>`;
   const f = $("#csForm", m);
   f.card?.addEventListener("input", () => { f.card.value = fmtCard(f.card.value.replace(/\D/g, "").slice(0, 16)); });
-  $("[data-x]", m).addEventListener("click", () => m.close());
   $("#csTpl", m).addEventListener("click", () => templatesManager());
   $("#csStaff", m)?.addEventListener("click", () => { m.close(); navigate("/seller/staff"); });
   f.addEventListener("submit", (e) => {
@@ -205,7 +204,6 @@ function paycheckForm(pre, send) {
     </form>`);
   const f = $("#pcForm", m);
   let image = "";
-  $("[data-x]", m).addEventListener("click", () => m.close());
   $("#pcFile", f).addEventListener("change", async (e) => {
     const prev = $("#pcPrev", f);
     prev.hidden = false;
@@ -252,7 +250,6 @@ function rateForm(rating, d, done) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Yuborish</button></div>
     </form>`);
   const f = $("#rtForm", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   $("#rtStars", m).addEventListener("click", (e) => {
     const b = e.target.closest("[data-r]");
     if (!b) return;
@@ -325,7 +322,6 @@ function broadcastForm(seg, nextAt, done) {
       <div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary" ${nextAt ? "disabled" : ""}>Yuborish</button></div>
     </form>`);
   const f = $("#bcForm", m);
-  $("[data-x]", m).addEventListener("click", () => m.close());
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!confirm(tr("{} ta mijozga xabar yuborilsinmi?").replace("{}", seg.reachable))) return;
@@ -402,7 +398,6 @@ async function crmReviewsView(body) {
       <div class="field"><label for="rrText">Javobingiz (do'kon sahifasida ko'rinadi)</label><textarea id="rrText" rows="4" maxlength="1000">${esc(v.reply)}</textarea></div>
       <div class="form-error"></div><div class="modal-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button class="btn btn-primary">Saqlash</button></div></form>`);
     const f = $("#rrForm", m);
-    $("[data-x]", m).addEventListener("click", () => m.close());
     f.addEventListener("submit", (ev) => {
       ev.preventDefault();
       withBusy(ev.submitter, async () => {

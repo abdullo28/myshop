@@ -13,9 +13,7 @@ Admin va moderatorlar yozganlari tekshirilmaydi. Har bir qaror jurnalga yoziladi
 sotuvchiga Telegram orqali (bo'lsa) xabar boradi.
 """
 
-import json
 import re
-import time
 
 import api
 import audit
@@ -57,8 +55,8 @@ def init():
         if not c.execute("SELECT 1 FROM banned_words LIMIT 1").fetchone() and \
                 not c.execute("SELECT 1 FROM app_settings WHERE key='MODERATION_WORDS_SEEDED'").fetchone():
             c.executemany("INSERT OR IGNORE INTO banned_words (word, action, created_at) VALUES (?,?,?)",
-                          [(w, a, int(time.time())) for w, a in STARTER])
-            c.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('MODERATION_WORDS_SEEDED', '1', ?)", (int(time.time()),))
+                          [(w, a, api.now()) for w, a in STARTER])
+            c.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('MODERATION_WORDS_SEEDED', '1', ?)", (api.now(),))
         c.commit()
     finally:
         c.close()

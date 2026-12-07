@@ -65,10 +65,6 @@ def init():
         c.close()
 
 
-def is_staff(user):
-    return bool(user) and user["role"] in ("admin", "moderator")
-
-
 # ================================================================ listings
 def target_row(c, kind, tid):
     """-> (row, shop row) or (None, None)"""
