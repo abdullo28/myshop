@@ -22,12 +22,14 @@ function rtRange(key) {
   const n = key === "7" ? 6 : key === "90" ? 89 : 29;
   return { from: rtIso(new Date(t.getTime() - n * 86400000)), to };
 }
-function rtRangeBar(cur, onChange, withAll = false) {
-  const keys = [...(withAll ? [["all", "Butun vaqt"]] : []), ["today", "Bugun"], ["7", "7 kun"], ["30", "30 kun"], ["month", "Shu oy"], ["90", "90 kun"]];
+const RT_KEYS = [["today", "Bugun"], ["7", "7 kun"], ["30", "30 kun"], ["month", "Shu oy"], ["90", "90 kun"]];
+/* opts.keys: other period chips; opts.datesFirst: the date fields before the chips */
+function rtRangeBar(cur, onChange, { keys = RT_KEYS, datesFirst = false } = {}) {
   const el = document.createElement("div");
   el.className = "rt-range";
-  el.innerHTML = `<div class="chips">${keys.map(([k, l]) => `<button type="button" class="chip ${cur.key === k ? "active" : ""}" data-rk="${k}">${l}</button>`).join("")}</div>
-    <label class="rt-dates"><input type="date" data-rd="from" value="${cur.from}"> — <input type="date" data-rd="to" value="${cur.to}"></label>`;
+  const chips = `<div class="chips">${keys.map(([k, l]) => `<button type="button" class="chip ${cur.key === k ? "active" : ""}" data-rk="${k}">${l}</button>`).join("")}</div>`;
+  const dates = `<label class="rt-dates"><input type="date" data-rd="from" value="${cur.from}" aria-label="Dan"> — <input type="date" data-rd="to" value="${cur.to}" aria-label="Gacha"></label>`;
+  el.innerHTML = datesFirst ? dates + chips : chips + dates;
   el.addEventListener("click", (e) => {
     const b = e.target.closest("[data-rk]");
     if (b) onChange({ key: b.dataset.rk, ...rtRange(b.dataset.rk) });

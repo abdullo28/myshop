@@ -1015,10 +1015,13 @@ ORDER_SORT = {"new": "COALESCE(d.ordered_at, d.created_at) DESC", "old": "COALES
 
 
 def deal_order_rows(req, limit=300):
-    """the shop's orders by ?status, ?q, ?pay, ?from/?to (Tashkent days), ?sort; ?ids=1,2 picks exactly those"""
+    """the shop's orders by ?status, ?stage, ?q, ?pay, ?from/?to (Tashkent days), ?sort; ?ids=1,2 picks exactly those"""
     import warehouse   # day_bounds
     where = [ORDER_FILTER.get(req.q("status"), "1"), ORDER_PAY.get(req.q("pay"), "1")]
     params = [req.shop["id"]]
+    if req.q("stage") in STAGE_KEYS:   # one exact status
+        where.append("d.stage = ?")
+        params.append(req.q("stage"))
     q = req.q("q").strip()[:60]
     if q:
         digits = "".join(ch for ch in q if ch.isdigit())

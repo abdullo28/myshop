@@ -965,20 +965,22 @@ async function buyerDeals() {
 
 /* seller: /seller/orders */
 async function sellerDealOrders(box, params) {
-  let status = params.get("status") ?? "active", q = "", pay = "", sort = "new";
-  let range = { key: "all", from: "", to: "" };
+  let status = params.get("status") ?? "active", q = "", pay = "", sort = "new", stage = "";
+  let range = { key: "", from: "", to: "" };
   const picked = new Set();
   box.innerHTML = `<div class="chips" id="soTabs"></div>
     <label class="psearch so-q">${SEARCH_IC}<input type="search" id="soQ" placeholder="Raqam, mijoz, telefon yoki mahsulot"></label>
     <div class="so-filters"><div id="soRange"></div>
+      <select id="soStage" aria-label="Holat"><option value="">Holat: hammasi</option>${CRM_STAGES.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
       <select id="soPay" aria-label="To'lov"><option value="">To'lov: hammasi</option><option value="paid">To'langan</option><option value="unpaid">To'lanmagan</option><option value="refunded">Pul qaytarilgan</option></select>
       <select id="soSort" aria-label="Saralash"><option value="new">Avval yangilari</option><option value="old">Avval eskilari</option><option value="sum">Summa bo'yicha</option></select>
+      <button type="button" class="btn sm so-reset" id="soReset" hidden>✕ Tozalash</button>
       ${canManageCrm() ? `<button type="button" class="btn sm" id="soXls">⬇ Excel</button>` : ""}</div>
     <p class="muted so-hint">Chatda yoki CRM'da qabul qilingan kelishuvlar va xaridorlar yuborgan takliflar. Holat o'zgarsa, xaridorga chatda xabar boradi.</p>
     <div class="so-bar" id="soBar"></div>
     <div id="soList"><div class="skeleton" style="height:160px;border-radius:18px"></div></div>`;
   let data = { orders: [], counts: {} };
-  const qs = () => `status=${status}&q=${encodeURIComponent(q)}&pay=${pay}&sort=${sort}&from=${range.from}&to=${range.to}`;
+  const qs = () => `status=${status}&stage=${stage}&q=${encodeURIComponent(q)}&pay=${pay}&sort=${sort}&from=${range.from}&to=${range.to}`;
   const sel = () => data.orders.filter((o) => picked.has(o.id));
   const can = (o, a) => o.nextActions.includes(a);
   const drawBar = () => {
@@ -996,17 +998,30 @@ async function sellerDealOrders(box, params) {
     data = await api(`/api/crm/orders?${qs()}`);
     for (const id of [...picked]) if (!data.orders.some((o) => o.id === id)) picked.delete(id);
     $("#soTabs", box).innerHTML = DEAL_TABS.map(([k, l]) => `<button type="button" class="chip ${k === status ? "active" : ""}" data-st="${k}">${l}${k && data.counts[k] ? ` <b class="cnt">${data.counts[k]}</b>` : ""}</button>`).join("");
-    const filtered = q || pay || range.from;
+    const filtered = q || pay || stage || range.from || range.to;
+    $("#soReset", box).hidden = !(filtered || sort !== "new");
     $("#soList", box).innerHTML = data.orders.length ? data.orders.map((o) => orderCardHtml(o, "shop")).join("")
       : `<div class="empty"><div class="big">📦</div><p>${filtered ? "Hech narsa topilmadi" : status === "active" ? "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi." : "Bu yerda buyurtma yo'q"}</p></div>`;
     drawBar();
   };
   const reload = () => load().catch((err) => toast(err.message));
-  const drawRange = () => $("#soRange", box).replaceChildren(rtRangeBar(range, (r) => { range = r; drawRange(); reload(); }, true));
+  const drawRange = () => $("#soRange", box).replaceChildren(rtRangeBar(range, (r) => { range = r; drawRange(); reload(); },
+    { keys: [["today", "Bugun"], ["7", "1 hafta"], ["30", "30 kun"]], datesFirst: true }));
   drawRange();
   await load();
   $("#soQ", box).addEventListener("input", debounce((e) => { q = e.target.value.trim(); reload(); }, 300));
   $("#soPay", box).addEventListener("change", (e) => { pay = e.target.value; reload(); });
+  $("#soStage", box).addEventListener("change", (e) => {   // one exact status: look through every tab
+    stage = e.target.value;
+    if (stage) { status = ""; setQuery("status", status); }
+    reload();
+  });
+  $("#soReset", box).addEventListener("click", () => {
+    q = pay = stage = ""; sort = "new"; range = { key: "", from: "", to: "" };
+    $("#soQ", box).value = $("#soPay", box).value = $("#soStage", box).value = "";
+    $("#soSort", box).value = "new";
+    drawRange(); reload();
+  });
   $("#soSort", box).addEventListener("change", (e) => { sort = e.target.value; reload(); });
   $("#soXls", box)?.addEventListener("click", () => { location.href = `/api/crm/orders/export?${qs()}`; });
   box.addEventListener("change", (e) => {
@@ -1019,7 +1034,7 @@ async function sellerDealOrders(box, params) {
   });
   box.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-st]");
-    if (t) { status = t.dataset.st; picked.clear(); setQuery("status", status === "active" ? "" : status); return reload(); }
+    if (t) { status = t.dataset.st; stage = ""; $("#soStage", box).value = ""; picked.clear(); setQuery("status", status === "active" ? "" : status); return reload(); }
     const bk = e.target.closest("[data-bulk]");
     if (bk) {
       const act = bk.dataset.bulk, s = sel();
