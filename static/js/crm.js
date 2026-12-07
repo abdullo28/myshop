@@ -114,7 +114,9 @@ async function sellerCrm(box, params) {
     <div class="chips crm-filters" id="crmFilters"></div>
     <div id="crmBody"><div class="skeleton" style="height:300px;border-radius:16px"></div></div>`;
   let q = "", deals = [], clients = [], tasks = [], dayEnd = 0, stats = null, tag = "";
-  const cf = { kind: "", act: "", sort: "recent" }, picked = new Set();   // the client list: filters and ticked rows
+  const CF0 = () => ({ kind: "", sort: "recent", range: { key: "", from: "", to: "" } });
+  let cf = CF0();
+  const picked = new Set();   // the client list: filters and ticked rows
   let mStage = localStorage.getItem("crmStage") || "new";   // the column shown on a phone
   const body = $("#crmBody", box);
 
@@ -198,21 +200,22 @@ async function sellerCrm(box, params) {
 
   const CL_KIND = { bought: (c) => c.wonCount > 0, never: (c) => !c.wonCount, open: (c) => c.openDeals > 0,
                     site: (c) => c.fromSite, manual: (c) => !c.fromSite };
-  const CL_ACT = { "7": (c) => nowS() - c.updatedAt < 7 * 86400, "30": (c) => nowS() - c.updatedAt < 30 * 86400,
-                   sleep: (c) => nowS() - c.updatedAt >= 90 * 86400 };
+  const dayTs = (iso) => new Date(iso + "T00:00").getTime() / 1000;   // a local day's start
+  const inRange = (c) => (!cf.range.from || c.updatedAt >= dayTs(cf.range.from)) && (!cf.range.to || c.updatedAt < dayTs(cf.range.to) + 86400);
+  const clFiltered = () => !!(q || tag || cf.kind || cf.range.from || cf.range.to || cf.sort !== "recent");
   const CL_SORT = { recent: (a, b) => b.updatedAt - a.updatedAt, won: (a, b) => b.wonTotal - a.wonTotal || b.wonCount - a.wonCount,
                     name: (a, b) => a.name.localeCompare(b.name), added: (a, b) => b.createdAt - a.createdAt };
-  const shownClients = () => clients.filter((c) => (!tag || c.tags.includes(tag)) && (!cf.kind || CL_KIND[cf.kind](c)) && (!cf.act || CL_ACT[cf.act](c)))
+  const shownClients = () => clients.filter((c) => (!tag || c.tags.includes(tag)) && (!cf.kind || CL_KIND[cf.kind](c)) && inRange(c))
     .sort(CL_SORT[cf.sort]);
   const opt = (k, v, l) => `<option value="${v}" ${cf[k] === v ? "selected" : ""}>${l}</option>`;
   const drawClients = () => {
     const list = shownClients(), bulk = canManageCrm();
     for (const id of [...picked]) if (!list.some((c) => c.id === id)) picked.delete(id);
     const sel = list.filter((c) => picked.has(c.id));
-    const tools = `<div class="cl-tools">
+    const tools = `<div class="cl-tools"><div class="cl-range" title="Oxirgi faollik"></div>
         <select data-cf="kind" aria-label="Mijozlar">${opt("kind", "", "Barcha mijozlar")}${opt("kind", "bought", "Sotib olganlar")}${opt("kind", "never", "Hali sotib olmaganlar")}${opt("kind", "open", "Ochiq kelishuvi bor")}${opt("kind", "site", "myshop.uz'dan kelganlar")}${opt("kind", "manual", "Qo'lda qo'shilganlar")}</select>
-        <select data-cf="act" aria-label="Faollik">${opt("act", "", "Faollik: har qanday")}${opt("act", "7", "7 kun ichida faol")}${opt("act", "30", "30 kun ichida faol")}${opt("act", "sleep", "90 kundan beri jim")}</select>
         <select data-cf="sort" aria-label="Saralash">${opt("sort", "recent", "Oxirgi faollik bo'yicha")}${opt("sort", "won", "Ko'p sotib olganlar")}${opt("sort", "name", "Ism bo'yicha")}${opt("sort", "added", "Yangi qo'shilganlar")}</select>
+        ${clFiltered() ? `<button type="button" class="btn sm" data-creset>✕ Tozalash</button>` : ""}
       </div>
       ${list.length ? `<div class="so-bar">${bulk ? `<label class="so-all"><input type="checkbox" id="clAll" ${sel.length && sel.length === list.length ? "checked" : ""}> ${sel.length ? `${sel.length} ta tanlandi` : "Hammasini belgilash"}</label>` : ""}
         ${sel.length ? `<button type="button" class="btn sm" data-cbulk="tag">🏷 Teg qo'shish</button>
@@ -233,10 +236,19 @@ async function sellerCrm(box, params) {
         <td>${timeAgo(c.updatedAt)}</td>
         <td class="acts">${c.phone ? `<a class="icon-btn sm" href="${telHref(c.phone)}" title="Qo'ng'iroq" aria-label="Qo'ng'iroq">${icon("phone", 16)}</a>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>`
-      : `<div class="empty"><div class="big">👥</div><p>${q || tag || cf.kind || cf.act ? "Hech narsa topilmadi" : "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi."}</p></div>`);
+      : `<div class="empty"><div class="big">👥</div><p>${clFiltered() ? "Hech narsa topilmadi" : "Hali mijozlar yo'q. Xaridor chatda yozsa yoki qo'ng'iroq tugmasini bossa, shu yerda paydo bo'ladi."}</p></div>`);
+    $(".cl-range", body).replaceChildren(rtRangeBar(cf.range, (r) => { cf.range = r; picked.clear(); drawClients(); },
+      { keys: [["today", "Bugun"], ["7", "1 hafta"], ["30", "30 kun"]], datesFirst: true }));
   };
   /* the bulk buttons above the client list; true when the click was theirs */
   const clientsClick = (e) => {
+    if (e.target.closest("[data-creset]")) {   // every filter back to the start, the search too
+      const hadQ = q;
+      cf = CF0(); tag = q = ""; picked.clear();
+      $("#crmQ", box).value = "";
+      hadQ ? reload() : draw();
+      return true;
+    }
     if (e.target.closest("[data-cpick], .cl-ck, .so-all, .cl-tools")) return true;
     const b = e.target.closest("[data-cbulk]");
     if (!b) return false;
