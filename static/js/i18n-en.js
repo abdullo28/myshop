@@ -1085,6 +1085,7 @@ const EN = {
   "Kassada sotish, xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar. Bo'sh kelishuvni o'ziga oladi.": "Selling at the register, messages, orders, leads and deals, tasks and clients. Takes free deals for themself.",
   "Siz boshqa do'konda xodimsiz — o'z do'koningizni ochish uchun avval jamoadan chiqing": "You're staff at another shop — leave that team before opening your own",
   "Kassa": "Register",
+  "Savdo va ombor": "Sales & stock",
   "Ombor": "Stock",
   "Moliya": "Finance",
   "Sotuv": "Sale",

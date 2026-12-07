@@ -121,9 +121,13 @@ page(/^\/seller(?:\/(\w+))?$/, (m, params) => {
   const tab = m[1] || "";
   if (!memberMay(tab ? "/seller/" + tab : "/seller")) return navigate(classifieds() ? "/seller/crm" : "/seller/orders", true);
   const sh = state.me.shop;
+  const here = location.pathname;
+  const retail = RETAIL_TABS.filter((t) => memberMay(t.path));
+  const inRetail = retail.length > 1 && retail.some((t) => t.path === here);
   app.innerHTML = `<div class="page cabinet seller">
-    <nav class="ptabs mtabs">${sellerNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
-    <div class="sp-head"><h1>${SELLER_TITLES[tab] ?? SELLER_TITLES[""]}</h1><div class="sp-acts" id="spActs"></div></div>
+    <nav class="ptabs mtabs">${sellerNav().map((n) => `<a href="${n.path}" data-link class="${n.path === here || n.also?.includes(here) ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
+    <div class="sp-head"><h1>${inRetail ? "Savdo va ombor" : SELLER_TITLES[tab] ?? SELLER_TITLES[""]}</h1><div class="sp-acts" id="spActs"></div></div>
+    ${inRetail ? `<nav class="ptabs rt-group">${retail.map((t) => `<a href="${t.path}" data-link class="${t.path === here ? "active" : ""}">${icon(t.icon, 18)} ${t.label}</a>`).join("")}</nav>` : ""}
     ${sh.status !== "active" ? '<div class="form-error show">Do\'koningiz administrator tomonidan bloklangan. Xaridorlar uni ko\'rmaydi.</div>' : ""}
     ${sh.member ? `<p class="muted member-note">👥 <b translate="no">${esc(sh.name)}</b> · <b>${STAFF_ROLES[shopRole()][0]}</b></p>` : ""}
     <div id="cabBody"></div>

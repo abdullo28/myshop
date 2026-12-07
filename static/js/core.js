@@ -480,17 +480,21 @@ const SELLER_NAV = [
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", badge: "orders", when: () => !classifieds() },
   { path: "/seller/orders", label: "Buyurtmalar", icon: "orders", when: () => classifieds() },
   { path: "/seller/chats", label: "Xabarlar", icon: "chat", badge: "chats" },
-  { path: "/seller/pos", label: "Kassa", icon: "pos" },
-  { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
-  { path: "/seller/stock", label: "Ombor", icon: "stock" },
-  { path: "/seller/finance", label: "Moliya", icon: "money" },
+  { path: "/seller/pos", label: "Savdo va ombor", icon: "pos", also: ["/seller/items", "/seller/stock", "/seller/finance"] },
   { path: "/seller/videos", label: "Videolar", icon: "feed" },
   { path: "/seller/staff", label: "Xodimlar", icon: "staff" },
   { path: "/seller/settings", label: "Sozlamalar", icon: "gear" },
   { path: "/seller/verify", label: "Do'konni tasdiqlash", icon: "check" },
 ];
 
-const SELLER_PATHS = ["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
+/* «Savdo va ombor»: one menu entry, these are its tabs */
+const RETAIL_TABS = [
+  { path: "/seller/pos", label: "Kassa", icon: "pos" },
+  { path: "/seller/items", label: "Mahsulotlar", icon: "box" },
+  { path: "/seller/stock", label: "Ombor", icon: "stock" },
+  { path: "/seller/finance", label: "Moliya", icon: "money" },
+];
+const SELLER_PATHS =["/seller/crm", "/seller/orders", "/seller/chats", "/seller/pos"];   // what a «Sotuvchi» works in
 const OWNER_PATHS = ["/seller/staff", "/seller/verify"];                     // never for staff
 const isShopMember = () => !!state.me?.shop?.member;
 /* staff roles: what a «Menejer» and a «Sotuvchi» may do (the server checks the same in team.py) */
@@ -501,7 +505,8 @@ const STAFF_ROLES = {
 const shopRole = () => (isShopMember() ? (STAFF_ROLES[state.me.shop.memberRole] ? state.me.shop.memberRole : "seller") : "owner");
 const canManageCrm = () => shopRole() !== "seller";   // owner or manager: reports, segments, bulk messages, export
 const memberMay = (path) => (shopRole() === "owner" ? true : shopRole() === "manager" ? !OWNER_PATHS.includes(path) : SELLER_PATHS.includes(path));
-const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && memberMay(n.path));
+const sellerNav = () => SELLER_NAV.filter((n) => (!n.when || n.when()) && memberMay(n.path))
+  .map((n) => (n.also && shopRole() === "seller" ? { ...n, label: "Kassa" } : n));   // a «Sotuvchi» has only the Kassa tab
 
 /* admin panel: a separate workspace with its own menu (like the seller cabinet) */
 const ADMIN_NAV = [
@@ -549,7 +554,7 @@ function renderChrome() {
   } else if (sellerMode) {
     const sh = state.me.shop;
     const on = (p) => path === p || (p !== "/seller" && path.startsWith(p + "/"));
-    const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
+    const sl = (n) => `<a href="${n.path}" data-link class="${on(n.path) || n.also?.some(on) ? "active" : ""}" title="${n.label}">${I[n.icon]}<span>${n.label}</span>${n.badge ? `<b class="nav-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`;
     $("#nav").innerHTML = `<a class="shop-switch" href="/s/${esc(sh.slug)}" data-link title="Do'konni ko'rish">${avatarHtml(sh.name, sh.logo, "avatar sm")}
         <span class="ss-t"><b>${esc(sh.name)}</b><small>Do'konni ko'rish</small></span>${I.ext}</a>`
       + sellerNav().map(sl).join("")

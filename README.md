@@ -132,6 +132,9 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
 
 ### Kassa, Ombor va Moliya (oflayn do'kon uchun)
 
+Menyuda bitta «Savdo va ombor» bo'limi bor. Uning ichida Kassa, Mahsulotlar, Ombor va Moliya tablari turadi.
+Sotuvchi faqat Kassani ko'radi.
+
 - **Kassa** (`/seller/pos`, `pos.py`): smena ochiladi (kassadagi naqd pul bilan). Mahsulot nomi, SKU yoki
   shtrix-kod bo'yicha qidiriladi — skaner kodni yozib Enter bossa, mahsulot darrov savatchaga tushadi.
   Qatorga va butun chekka chegirma (so'm yoki %), mijozni tanlash yoki qo'shish. To'lov: naqd (qaytim hisoblanadi),

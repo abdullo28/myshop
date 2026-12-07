@@ -1104,6 +1104,7 @@ const RU = {
   "Kassada sotish, xabarlar, buyurtmalar, lid va kelishuvlar, vazifalar va mijozlar. Bo'sh kelishuvni o'ziga oladi.": "Продажи на кассе, сообщения, заказы, лиды и сделки, задачи и клиенты. Берёт свободные сделки себе.",
   "Siz boshqa do'konda xodimsiz — o'z do'koningizni ochish uchun avval jamoadan chiqing": "Вы сотрудник другого магазина — чтобы открыть свой, сначала выйдите из команды",
   "Kassa": "Касса",
+  "Savdo va ombor": "Торговля и склад",
   "Ombor": "Склад",
   "Moliya": "Финансы",
   "Sotuv": "Продажа",
