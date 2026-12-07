@@ -1117,6 +1117,7 @@ dialog.modal.sheet { width: min(480px, calc(100vw - 24px)); padding: 22px; }
 .chat-list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .chat-list-h { padding: 16px 16px 10px; }
 .chat-list-h h2 { margin: 0; font-size: 20px; }
+.nd-num { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .chat-search { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 10px; height: 40px; padding: 0 10px 0 12px;
   border-radius: 12px; background: var(--surface-2); border: 1px solid transparent; color: var(--muted); transition: border-color .15s; }
 .chat-search:focus-within { border-color: var(--accent); color: var(--text); }

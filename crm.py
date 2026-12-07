@@ -503,7 +503,10 @@ def create_deal(req):
         add_task(req.c, req.shop["id"], did, cl["id"], task.get("kind") if task.get("kind") in TASK_KINDS else "call",
                  s(task.get("text"), 300), clean_due(task.get("dueAt")))
     req.c.execute("UPDATE crm_clients SET updated_at=? WHERE id=?", (t, cl["id"]))
-    return deal_json(req.c, req.c.execute("SELECT * FROM crm_deals WHERE id=?", (did,)).fetchone(), full=True)
+    fresh = req.c.execute("SELECT * FROM crm_deals WHERE id=?", (did,)).fetchone()
+    # «Buyurtma qabul qilish»: the deal is born accepted -> the buyer (if they have a chat) gets the status line
+    notified = stage == "agreed" and notify_stage(req.c, fresh, "new")
+    return {**deal_json(req.c, fresh, full=True), "notified": notified}
 
 
 @route("PUT", r"/api/crm/deals/(\d+)", role="seller")

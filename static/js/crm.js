@@ -744,20 +744,23 @@ function crmFeedHtml(list) {
   }).join("")}</ol>`;
 }
 
-/* ---------- a new deal: client (existing or new), products, the first step */
+/* ---------- a new deal: client (existing or new), products, the first step.
+   preset.order: «Buyurtma qabul qilish» — the deal starts at «Kelishildi», the number (#id) is given automatically */
 async function newDealDrawer(onChange, preset = {}) {
+  const order = !!preset.order;
   const dlg = modal(`<div class="drawer-body" id="ndBody"><div class="skeleton" style="height:300px;border-radius:16px"></div></div>`, { drawer: true });
   const body = $("#ndBody", dlg);
   const [items, clients] = await Promise.all([api("/api/seller/items").catch(() => []), preset.clientId ? [] : api("/api/crm/clients").catch(() => [])]);
   let lines = [];
   body.innerHTML = `
-    <header class="dr-head"><h2>Yangi kelishuv</h2></header>
+    <header class="dr-head"><h2>${order ? "✅ Buyurtma qabul qilish" : "Yangi kelishuv"}</h2>
+      ${order ? `<div class="dr-meta"><span class="nd-num">${icon("orders", 14)} ${tr("Buyurtma raqami avtomatik beriladi")}</span></div>` : ""}</header>
     <section class="dr-sec"><h3>Mijoz</h3>
       ${preset.clientId ? `<div class="dl-client"><b translate="no">${esc(preset.clientName || "")}</b></div>`
         : `<div class="field"><select id="ndClient"><option value="">+ Yangi mijoz</option>${clients.map((c) => `<option value="${c.id}">${esc(c.name)}${c.phone ? " · " + esc(c.phone) : ""}</option>`).join("")}</select></div>
         <div class="row2" id="ndNew"><div class="field"><label>Ism *</label><input id="ndName" maxlength="80" placeholder="Mijoz ismi"></div>
           <div class="field"><label>Telefon</label><input id="ndPhone" inputmode="tel" placeholder="+998 90 123 45 67"></div></div>`}
-      <div class="field"><label>Qayerdan keldi</label><select id="ndSrc">${Object.entries(CRM_SOURCE).filter(([k]) => k !== "chat").map(([k, l]) => `<option value="${k}" ${k === "call" ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label>Qayerdan keldi</label><select id="ndSrc">${Object.entries(CRM_SOURCE).filter(([k]) => k !== "chat").map(([k, l]) => `<option value="${k}" ${k === (order ? "manual" : "call") ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </section>
     <section class="dr-sec"><h3>Mahsulotlar</h3>
       <div id="dlLines">${linesHtml(lines)}</div>
@@ -765,12 +768,18 @@ async function newDealDrawer(onChange, preset = {}) {
         <button type="button" class="btn sm" id="dlCustom">+ Boshqa</button></div>
       <div class="dr-total"><span>Jami</span><b id="dlTotal">${fmtPrice(0)}</b></div>
     </section>
-    <section class="dr-sec"><h3>Birinchi qadam</h3>${taskFormHtml().replace('<div class="dr-acts"><button type="button" class="btn sm" id="tfCancel">Bekor</button><button type="button" class="btn sm btn-primary" id="tfSave">Vazifa qo\'yish</button></div>', "")}</section>
+    ${order ? `<section class="dr-sec"><h3>Yetkazish</h3>
+      <div class="row2"><div class="field"><label>Yetkazish sanasi</label><input type="date" id="ndDate"></div>
+        <div class="field"><label>Izoh</label><input id="ndNote" maxlength="300" placeholder="Manzil, rang, qachon qo'ng'iroq qilish…"></div></div>
+      <p class="muted">Xaridor saytda chat orqali yozgan bo'lsa, unga «Buyurtma qabul qilindi» xabari boradi.</p></section>`
+    : `<section class="dr-sec"><h3>Birinchi qadam</h3>${taskFormHtml().replace('<div class="dr-acts"><button type="button" class="btn sm" id="tfCancel">Bekor</button><button type="button" class="btn sm btn-primary" id="tfSave">Vazifa qo\'yish</button></div>', "")}</section>`}
     <div class="form-error" id="ndErr"></div>
-    <div class="dr-acts dl-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button type="button" class="btn btn-primary" id="ndSave">Kelishuvni ochish</button></div>`;
+    <div class="dr-acts dl-foot"><button type="button" class="btn" data-x>Bekor qilish</button><button type="button" class="btn btn-primary" id="ndSave">${order ? "✅ Buyurtmani qabul qilish" : "Kelishuvni ochish"}</button></div>`;
   const first = duePresets()[0];
-  $("#tfDue", body).value = toLocalInput(first[1]);
-  $(`[data-due="${first[1]}"]`, body)?.classList.add("active");
+  if (!order) {
+    $("#tfDue", body).value = toLocalInput(first[1]);
+    $(`[data-due="${first[1]}"]`, body)?.classList.add("active");
+  }
   const redraw = () => { $("#dlLines", body).innerHTML = linesHtml(lines); $("#dlTotal", body).textContent = fmtPrice(linesTotal(lines)); };
   const lineOf = (el) => lines[Number(el.closest?.("[data-i]")?.dataset.i)];
   $("#ndClient", body)?.addEventListener("change", (e) => { $("#ndNew", body).hidden = !!e.target.value; });
@@ -804,13 +813,24 @@ async function newDealDrawer(onChange, preset = {}) {
     if (pre) { $("#tfDue", body).value = toLocalInput(Number(pre.dataset.due)); return $$("[data-due]", body).forEach((x) => x.classList.toggle("active", x === pre)); }
     if (t.closest("#ndSave")) {
       const payload = { items: lines.map(({ itemId, variantId, title, qty, price }) => ({ itemId, variantId, title, qty, price })), source: $("#ndSrc", body).value };
-      const due = $("#tfDue", body).value;
+      const fail = (msg) => { const x = $("#ndErr", body); x.textContent = tr(msg); x.classList.add("show"); };
+      if (order) {
+        if (!payload.items.some((i) => i.itemId || i.title.trim())) return fail("Kamida bitta mahsulot qo'shing");
+        Object.assign(payload, { stage: "agreed", deliveryDate: $("#ndDate", body).value, note: $("#ndNote", body).value.trim() });
+      }
+      const due = !order && $("#tfDue", body).value;
       if (due) payload.task = { kind: $("[data-tk].active", body)?.dataset.tk || "call", text: $("#tfText", body).value.trim(), dueAt: fromLocalInput(due) };
       if (preset.clientId) payload.clientId = preset.clientId;
       else if ($("#ndClient", body).value) payload.clientId = Number($("#ndClient", body).value);
       else payload.client = { name: $("#ndName", body).value.trim(), phone: $("#ndPhone", body).value.trim() };
       withBusy(t.closest("#ndSave"), async () => {
-        try { const d = await post("/api/crm/deals", payload); dlg.close(); toast("Kelishuv ochildi"); onChange?.(); dealView(d.id, onChange); }
+        try {
+          const d = await post("/api/crm/deals", payload);
+          dlg.close();
+          toast(order ? `${tr("Buyurtma #{} qabul qilindi").replace("{}", d.id)}${d.notified ? " · " + tr("xaridorga chatda xabar bordi") : ""}` : "Kelishuv ochildi");
+          onChange?.();
+          dealView(d.id, onChange);
+        }
         catch (err) { const x = $("#ndErr", body); x.textContent = err.message; x.classList.add("show"); }
       });
     }
@@ -836,7 +856,8 @@ async function clientDrawer(id, onChange) {
         <div class="dr-acts">
         ${c.phone ? `<a class="btn sm" href="${telHref(c.phone)}">${icon("phone", 16)} ${esc(c.phone)}</a>` : ""}
         ${c.convId ? `<a class="btn sm" href="/seller/chats?c=${c.convId}" data-link data-close-modal>${icon("chat", 16)} Chat</a>` : ""}
-        <button type="button" class="btn sm btn-primary" id="clNewDeal">${icon("plus", 16)} Yangi kelishuv</button>
+        <button type="button" class="btn sm btn-primary" id="clOrder">✅ Buyurtma qabul qilish</button>
+        <button type="button" class="btn sm" id="clNewDeal">${icon("plus", 16)} Yangi kelishuv</button>
         ${edit ? "" : `<button type="button" class="btn sm" id="clEdit">${icon("edit", 14)} Tahrirlash</button>`}
       </div>` : ""}
       ${edit ? `<form class="dr-sec form" id="clForm">
@@ -889,6 +910,7 @@ async function clientDrawer(id, onChange) {
     if (t.closest("#clEdit")) { edit = true; return render(); }
     if (t.closest("#clCancel")) { edit = false; return render(); }
     if (t.closest("#clNewDeal")) { d.close(); return newDealDrawer(onChange, { clientId: c.id, clientName: c.name }); }
+    if (t.closest("#clOrder")) { d.close(); return newDealDrawer(onChange, { clientId: c.id, clientName: c.name, order: true }); }
     if (t.closest("#clDel")) {
       if (!confirm(tr("Mijoz va uning barcha kelishuvlari o'chirilsinmi?"))) return;
       try { await api(`/api/crm/clients/${c.id}`, { method: "DELETE" }); d.close(); toast("O'chirildi"); onChange?.(); }
@@ -991,6 +1013,11 @@ async function sellerDealOrders(box, params) {
     <p class="muted so-hint">Chatda yoki CRM'da qabul qilingan kelishuvlar va xaridorlar yuborgan takliflar. Holat o'zgarsa, xaridorga chatda xabar boradi.</p>
     <div class="so-bar" id="soBar"></div>
     <div id="soList"><div class="skeleton" style="height:160px;border-radius:18px"></div></div>`;
+  const acts = $("#spActs");
+  if (acts) {
+    acts.innerHTML = `<button type="button" class="btn btn-primary" id="soNew">✅ ${tr("Buyurtma qabul qilish")}</button>`;
+    $("#soNew", acts).addEventListener("click", () => newDealDrawer(() => reload(), { order: true }));
+  }
   let data = { orders: [], counts: {} };
   const qs = () => `status=${status}&stage=${stage}&q=${encodeURIComponent(q)}&pay=${pay}&sort=${sort}&from=${range.from}&to=${range.to}`;
   const sel = () => data.orders.filter((o) => picked.has(o.id));
