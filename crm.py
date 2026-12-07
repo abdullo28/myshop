@@ -980,25 +980,59 @@ def my_deals(req):
     return [order_json(req.c, d, True) for d in rows]
 
 
+ORDER_PAY = {"paid": "d.payment = 'paid'", "unpaid": "d.payment = ''", "refunded": "d.payment = 'refunded'"}
+ORDER_SORT = {"new": "COALESCE(d.ordered_at, d.created_at) DESC", "old": "COALESCE(d.ordered_at, d.created_at)",
+              "sum": "d.total DESC, d.id DESC"}
+
+
+def deal_order_rows(req, limit=300):
+    """the shop's orders by ?status, ?q, ?pay, ?from/?to (Tashkent days), ?sort; ?ids=1,2 picks exactly those"""
+    import warehouse   # day_bounds
+    where = [ORDER_FILTER.get(req.q("status"), "1"), ORDER_PAY.get(req.q("pay"), "1")]
+    params = [req.shop["id"]]
+    q = req.q("q").strip()[:60]
+    if q:
+        digits = "".join(ch for ch in q if ch.isdigit())
+        where.append("(cl.name LIKE ? OR d.items LIKE ?" + (" OR REPLACE(cl.phone, ' ', '') LIKE ? OR d.id = ?" if digits else "") + ")")
+        params += [f"%{q}%", f"%{q}%"] + ([f"%{digits}%", int(digits)] if digits else [])
+    if req.q("from") or req.q("to"):
+        start, end, _, _ = warehouse.day_bounds(req)
+        where.append("COALESCE(d.ordered_at, d.created_at) >= ? AND COALESCE(d.ordered_at, d.created_at) < ?")
+        params += [start, end]
+    ids = [to_int(x) for x in req.q("ids").split(",") if to_int(x)][:500]
+    if ids:
+        where = [f"d.id IN ({','.join('?' * len(ids))})"]
+        params = [req.shop["id"], *ids]
+    return req.c.execute(f"""SELECT d.*, cl.user_id, cl.name AS cname, cl.phone AS cphone FROM crm_deals d
+                             JOIN crm_clients cl ON cl.id = d.client_id
+                             WHERE d.shop_id=? AND {IS_ORDER} AND {' AND '.join(where)}
+                             ORDER BY {ORDER_SORT.get(req.q("sort"), ORDER_SORT["new"])} LIMIT {int(limit)}""", params).fetchall()
+
+
 @route("GET", r"/api/crm/orders", role="seller")
 def seller_deal_orders(req):
     """seller: "Buyurtmalar" — accepted deals and buyers' offers, by status"""
-    st = req.q("status")
-    where = ORDER_FILTER.get(st, "1")
-    q = req.q("q").strip()[:60]
-    params = [req.shop["id"]]
-    extra = ""
-    if q:
-        digits = "".join(ch for ch in q if ch.isdigit())
-        extra = " AND (cl.name LIKE ? OR d.items LIKE ?" + (" OR REPLACE(cl.phone, ' ', '') LIKE ? OR d.id = ?" if digits else "") + ")"
-        params += [f"%{q}%", f"%{q}%"] + ([f"%{digits}%", int(digits)] if digits else [])
-    rows = req.c.execute(f"""SELECT d.*, cl.user_id, cl.name AS cname, cl.phone AS cphone FROM crm_deals d
-                             JOIN crm_clients cl ON cl.id = d.client_id
-                             WHERE d.shop_id=? AND {IS_ORDER} AND {where}{extra}
-                             ORDER BY COALESCE(d.ordered_at, d.created_at) DESC LIMIT 300""", params).fetchall()
+    rows = deal_order_rows(req)
     counts = {k: req.c.execute(f"SELECT COUNT(*) FROM crm_deals d WHERE d.shop_id=? AND {IS_ORDER} AND {w}",
                                (req.shop["id"],)).fetchone()[0] for k, w in ORDER_FILTER.items()}
     return {"orders": [order_json(req.c, d, False) for d in rows], "counts": counts}
+
+
+@route("GET", r"/api/crm/orders/export", role="seller")
+def export_deal_orders(req):
+    """the same list as Excel (owner and manager: staff routes do not include it)"""
+    import xlsx
+    from web import FileResult
+    import warehouse
+    when = lambda t: warehouse.dt.datetime.fromtimestamp(t, warehouse.TZ).strftime("%d.%m.%Y %H:%M") if t else ""
+    rows = [[d["id"], when(d["ordered_at"] or d["created_at"]), STAGE_NAME.get(d["stage"], d["stage"]), d["cname"], d["cphone"],
+             "; ".join(f"{i['title']} × {i['qty']}" for i in json.loads(d["items"])), d["total"],
+             PAYMENTS.get(d["payment"], d["payment"]), d["paid_amount"], d["delivery_date"] or "", d["note"]]
+            for d in deal_order_rows(req, 5000)]
+    sheet = xlsx.Sheet("Buyurtmalar", [["№", "Sana", "Holat", "Mijoz", "Telefon", "Mahsulotlar", "Summa", "To'lov", "To'langan",
+                                        "Yetkazish sanasi", "Izoh"]] + rows, [7, 17, 14, 22, 16, 50, 13, 15, 13, 14, 30])
+    return FileResult(xlsx.write_xlsx([sheet]), f"buyurtmalar_{api.dt.date.today().isoformat()}.xlsx",
+                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 # ================================================================ Telegram reminders

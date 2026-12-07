@@ -846,7 +846,7 @@ function orderCardHtml(o, side) {
        ${o.client.phone ? `<a class="muted" href="${telHref(o.client.phone)}">${esc(o.client.phone)}</a>` : ""}`;
   return `<article class="order fsec dord" id="d${o.id}" data-oid="${o.id}">
     <header class="order-head">
-      <div><b>Buyurtma #${o.id}</b> <span class="dbar-st st-${esc(o.stage)}">${esc(side === "user" ? o.buyerLabel : o.stageLabel)}</span>
+      <div>${side === "shop" ? `<input type="checkbox" class="so-pick" data-pick aria-label="Belgilash">` : ""}<b>Buyurtma #${o.id}</b> <span class="dbar-st st-${esc(o.stage)}">${esc(side === "user" ? o.buyerLabel : o.stageLabel)}</span>
         ${pay ? `<span class="dbar-pay ${pay[0]}">${pay[1]}</span>` : ""}<small>${fmtDate(o.orderedAt || o.createdAt)}</small></div>
       <div class="dord-who">${head}</div>
     </header>
@@ -897,25 +897,82 @@ async function buyerDeals() {
 
 /* seller: /seller/orders */
 async function sellerDealOrders(box, params) {
-  let status = params.get("status") ?? "active", q = "";
+  let status = params.get("status") ?? "active", q = "", pay = "", sort = "new";
+  let range = { key: "all", from: "", to: "" };
+  const picked = new Set();
   box.innerHTML = `<div class="chips" id="soTabs"></div>
     <label class="psearch so-q">${SEARCH_IC}<input type="search" id="soQ" placeholder="Raqam, mijoz, telefon yoki mahsulot"></label>
+    <div class="so-filters"><div id="soRange"></div>
+      <select id="soPay" aria-label="To'lov"><option value="">To'lov: hammasi</option><option value="paid">To'langan</option><option value="unpaid">To'lanmagan</option><option value="refunded">Pul qaytarilgan</option></select>
+      <select id="soSort" aria-label="Saralash"><option value="new">Avval yangilari</option><option value="old">Avval eskilari</option><option value="sum">Summa bo'yicha</option></select>
+      ${canManageCrm() ? `<button type="button" class="btn sm" id="soXls">⬇ Excel</button>` : ""}</div>
     <p class="muted so-hint">Chatda yoki CRM'da qabul qilingan kelishuvlar va xaridorlar yuborgan takliflar. Holat o'zgarsa, xaridorga chatda xabar boradi.</p>
+    <div class="so-bar" id="soBar"></div>
     <div id="soList"><div class="skeleton" style="height:160px;border-radius:18px"></div></div>`;
   let data = { orders: [], counts: {} };
-  const load = async () => {
-    data = await api(`/api/crm/orders?status=${status}&q=${encodeURIComponent(q)}`);
-    $("#soTabs", box).innerHTML = DEAL_TABS.map(([k, l]) => `<button type="button" class="chip ${k === status ? "active" : ""}" data-st="${k}">${l}${k && data.counts[k] ? ` <b class="cnt">${data.counts[k]}</b>` : ""}</button>`).join("");
-    $("#soList", box).innerHTML = data.orders.length ? data.orders.map((o) => orderCardHtml(o, "shop")).join("")
-      : `<div class="empty"><div class="big">📦</div><p>${q ? "Hech narsa topilmadi" : status === "active" ? "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi." : "Bu yerda buyurtma yo'q"}</p></div>`;
+  const qs = () => `status=${status}&q=${encodeURIComponent(q)}&pay=${pay}&sort=${sort}&from=${range.from}&to=${range.to}`;
+  const sel = () => data.orders.filter((o) => picked.has(o.id));
+  const can = (o, a) => o.nextActions.includes(a);
+  const drawBar = () => {
+    const s = sel(), n = data.orders.length;
+    const ship = s.filter((o) => can(o, "shipping")).length, done = s.filter((o) => can(o, "delivered")).length;
+    $("#soBar", box).innerHTML = n ? `<label class="so-all"><input type="checkbox" id="soAll" ${s.length === n ? "checked" : ""}> ${s.length ? `${s.length} ta tanlandi` : "Hammasini belgilash"}</label>
+      ${s.length ? `${ship ? `<button type="button" class="btn sm btn-primary" data-bulk="shipping">🚚 Yo'lga chiqarish (${ship})</button>` : ""}
+        ${done ? `<button type="button" class="btn sm btn-primary" data-bulk="won">📦 Yetkazildi (${done})</button>` : ""}
+        ${canManageCrm() ? `<button type="button" class="btn sm" data-bulk="xls">⬇ Excel (${s.length})</button>` : ""}
+        <button type="button" class="btn sm" data-bulk="none">Bekor</button>`
+      : `<span class="muted">${n} ta buyurtma · ${fmtPrice(data.orders.reduce((a, o) => a + o.total, 0))}</span>`}` : "";
+    $$("[data-pick]", box).forEach((c) => { c.checked = picked.has(Number(c.closest("[data-oid]").dataset.oid)); });
   };
+  const load = async () => {
+    data = await api(`/api/crm/orders?${qs()}`);
+    for (const id of [...picked]) if (!data.orders.some((o) => o.id === id)) picked.delete(id);
+    $("#soTabs", box).innerHTML = DEAL_TABS.map(([k, l]) => `<button type="button" class="chip ${k === status ? "active" : ""}" data-st="${k}">${l}${k && data.counts[k] ? ` <b class="cnt">${data.counts[k]}</b>` : ""}</button>`).join("");
+    const filtered = q || pay || range.from;
+    $("#soList", box).innerHTML = data.orders.length ? data.orders.map((o) => orderCardHtml(o, "shop")).join("")
+      : `<div class="empty"><div class="big">📦</div><p>${filtered ? "Hech narsa topilmadi" : status === "active" ? "Jarayondagi buyurtmalar yo'q. Chatda «Buyurtmani qabul qilish» bosilgan kelishuvlar shu yerga tushadi." : "Bu yerda buyurtma yo'q"}</p></div>`;
+    drawBar();
+  };
+  const reload = () => load().catch((err) => toast(err.message));
+  const drawRange = () => $("#soRange", box).replaceChildren(rtRangeBar(range, (r) => { range = r; drawRange(); reload(); }, true));
+  drawRange();
   await load();
-  $("#soQ", box).addEventListener("input", debounce((e) => { q = e.target.value.trim(); load().catch((err) => toast(err.message)); }, 300));
+  $("#soQ", box).addEventListener("input", debounce((e) => { q = e.target.value.trim(); reload(); }, 300));
+  $("#soPay", box).addEventListener("change", (e) => { pay = e.target.value; reload(); });
+  $("#soSort", box).addEventListener("change", (e) => { sort = e.target.value; reload(); });
+  $("#soXls", box)?.addEventListener("click", () => { location.href = `/api/crm/orders/export?${qs()}`; });
+  box.addEventListener("change", (e) => {
+    if (e.target.id === "soAll") { picked.clear(); if (e.target.checked) data.orders.forEach((o) => picked.add(o.id)); return drawBar(); }
+    if (e.target.matches("[data-pick]")) {
+      const id = Number(e.target.closest("[data-oid]").dataset.oid);
+      if (e.target.checked) picked.add(id); else picked.delete(id);
+      drawBar();
+    }
+  });
   box.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-st]");
-    if (t) { status = t.dataset.st; setQuery("status", status === "active" ? "" : status); return load(); }
+    if (t) { status = t.dataset.st; picked.clear(); setQuery("status", status === "active" ? "" : status); return reload(); }
+    const bk = e.target.closest("[data-bulk]");
+    if (bk) {
+      const act = bk.dataset.bulk, s = sel();
+      if (act === "none") { picked.clear(); return drawBar(); }
+      if (act === "xls") { location.href = `/api/crm/orders/export?ids=${s.map((o) => o.id).join(",")}`; return; }
+      const list = s.filter((o) => can(o, act === "shipping" ? "shipping" : "delivered"));
+      if (!confirm(tr(`${list.length} ta buyurtma «${act === "shipping" ? "Yo'lda" : "Yetkazildi"}» holatiga o'tkazilsinmi? Har bir xaridorga chatda xabar boradi.`))) return;
+      await withBusy(bk, async () => {
+        let ok = 0;
+        for (const o of list) {   // one by one: each buyer gets their own chat message
+          try { await api(`/api/crm/deals/${o.id}`, { method: "PUT", body: JSON.stringify({ stage: act }) }); ok++; }
+          catch (err) { toast(`#${o.id}: ${err.message}`); }
+        }
+        picked.clear();
+        toast(`${ok} ta buyurtma yangilandi`);
+        await reload();
+      });
+      return;
+    }
     const card = e.target.closest("[data-oid]");
-    if (!card) return;
+    if (!card || e.target.matches("[data-pick]")) return;
     const id = Number(card.dataset.oid);
     const oc = e.target.closest("[data-open-client]");
     if (oc) return clientDrawer(Number(oc.dataset.openClient), load);

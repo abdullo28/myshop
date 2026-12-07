@@ -103,6 +103,12 @@ uslubida. Xaridor chatda yozsa yoki «Qo'ng'iroq» / «Telegram» tugmasini boss
   «Buyurtmalar» (`/seller/orders`) bo'limi: Jarayonda / Yetkazilgan / Bekor qilingan / Qaytarilgan filtrlari,
   qidiruv, «Yo'lga chiqarish» va «Yetkazildi» tugmalari (xaridorga chatda xabar boradi). Buyurtma deb
   qabul qilingan yoki xaridor taklif yuborgan kelishuvlar hisoblanadi (`ordered_at`).
+  Qo'shimcha imkoniyatlar:
+  - Davr filtri: Butun vaqt / Bugun / 7 / 30 / 90 kun / Shu oy yoki aniq sanalar.
+  - To'lov filtri: to'langan, to'lanmagan, pul qaytarilgan.
+  - Saralash: avval yangilari, avval eskilari yoki summa bo'yicha.
+  - Ommaviy belgilash: tanlanganlarni birdaniga «Yo'lga chiqarish» yoki «Yetkazildi» qilish, Excel'ga yuklash.
+  - Excel'ga yuklash (`/api/crm/orders/export`) faqat do'kon egasi va menejerga ochiq.
 - **Tayyor javoblar**: chatda 💬 tugmasi yoki «/» yozilganda shablonlar ro'yxati; `{ism}`, `{dokon}`, `{karta}`
   avtomatik almashtiriladi. CRM ⚙ sozlamalarida tahrirlanadi (`reply_templates`).
 - **To'lov rekvizitlari va chek**: sotuvchi ⚙ da karta / Click / Payme havolasini kiritadi va chatda

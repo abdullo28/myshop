@@ -16,13 +16,14 @@ const rtSigned = (n) => (n > 0 ? "+" : "") + fmtMoney(n);
 const rtIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function rtRange(key) {
   const t = new Date(), to = rtIso(t);
+  if (key === "all") return { from: "", to: "" };
   if (key === "today") return { from: to, to };
   if (key === "month") return { from: rtIso(new Date(t.getFullYear(), t.getMonth(), 1)), to };
   const n = key === "7" ? 6 : key === "90" ? 89 : 29;
   return { from: rtIso(new Date(t.getTime() - n * 86400000)), to };
 }
-function rtRangeBar(cur, onChange) {
-  const keys = [["today", "Bugun"], ["7", "7 kun"], ["30", "30 kun"], ["month", "Shu oy"], ["90", "90 kun"]];
+function rtRangeBar(cur, onChange, withAll = false) {
+  const keys = [...(withAll ? [["all", "Butun vaqt"]] : []), ["today", "Bugun"], ["7", "7 kun"], ["30", "30 kun"], ["month", "Shu oy"], ["90", "90 kun"]];
   const el = document.createElement("div");
   el.className = "rt-range";
   el.innerHTML = `<div class="chips">${keys.map(([k, l]) => `<button type="button" class="chip ${cur.key === k ? "active" : ""}" data-rk="${k}">${l}</button>`).join("")}</div>
