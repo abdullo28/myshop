@@ -29,6 +29,7 @@ import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram,
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import catalog  # noqa: F401  (categories and sections, edited in the admin panel)
 import search  # noqa: F401  (search conditions and suggestions under the search box)
+import admin_tools  # noqa: F401  (admin: all products, Ctrl+K search, «Bugun» block)
 import audit  # noqa: F401  (admin actions log)
 import moderation  # noqa: F401  (listings queue, banned words)
 import trust  # noqa: F401  (complaints about listings, seller verification)

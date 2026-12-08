@@ -596,6 +596,7 @@ const ADMIN_NAV = [
   { path: "/admin/users", label: "Foydalanuvchilar", icon: "users" },
   { path: "/admin/shops", label: "Do'konlar", icon: "store" },
   { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() && isAdmin() },
+  { path: "/admin/items", label: "Mahsulotlar", icon: "box" },
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
   { path: "/admin/catalog", label: "Katalog", icon: "explore", when: isAdmin },
   { path: "/admin/moderation", label: "Moderatsiya", icon: "check", badge: "moderation" },

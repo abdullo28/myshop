@@ -2,17 +2,18 @@
 /* admin panel */
 
 const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
-  videos: "Videolar", catalog: "Katalog", moderation: "Moderatsiya", reports: "Shikoyatlar", verify: "Sotuvchini tasdiqlash", log: "Amallar jurnali", system: "Tizim sozlamalari" };
+  items: "Mahsulotlar", videos: "Videolar", catalog: "Katalog", moderation: "Moderatsiya", reports: "Shikoyatlar", verify: "Sotuvchini tasdiqlash", log: "Amallar jurnali", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   let tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
   if (!adminNav().some((n) => n.path === "/admin" + (tab ? "/" + tab : ""))) tab = "";   // e.g. a moderator on /admin/system
   app.innerHTML = `<div class="page cabinet seller admin">
     <nav class="ptabs mtabs">${adminNav().map((n) => `<a href="${n.path}" data-link class="${n.path === location.pathname ? "active" : ""}">${icon(n.icon, 18)} ${n.label}${n.badge ? `<b class="tab-badge" data-badge="${n.badge}" hidden></b>` : ""}</a>`).join("")}</nav>
-    <div class="sp-head"><h1>${ADMIN_TITLES[tab]}</h1><div class="sp-acts" id="admActs"></div></div>
+    <div class="sp-head"><h1>${ADMIN_TITLES[tab]}</h1><div class="sp-acts"><div class="sp-acts" id="admActs"></div>
+      <button type="button" class="ak-btn" data-ak title="Ctrl+K">${I.search}<span>Qidirish</span><kbd>Ctrl K</kbd></button></div></div>
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
-  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos, catalog: adminCatalog,
+  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, items: adminItems, videos: adminVideos, catalog: adminCatalog,
     moderation: adminModeration, reports: adminReports, verify: adminVerify, log: adminLog, system: adminSystem }[tab];
   adminReload = null;
   paintUnread();
@@ -110,13 +111,42 @@ async function adminSystem(box) {
   keysForm($("#keysBox", box)).catch((ex) => { $("#keysBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
 }
 
+/* «Bugun»: what is waiting for the team + today against yesterday */
+function todayHtml(d) {
+  const t = d.todo, orders = !classifieds() && isAdmin();
+  const todo = [
+    [t.oldOrders, "/admin/orders?status=new", "buyurtma 1 kundan beri javobsiz", "danger", orders],
+    [t.moderation, "/admin/moderation", "ta e'lon tekshiruvni kutmoqda", "", true],
+    [t.complaints, "/admin/reports?kind=listing", "ta e'lon bo'yicha shikoyat", "", true],
+    [t.reports, "/admin/reports?kind=chat", "ta chat xabari bo'yicha shikoyat", "", true],
+    [t.verify, "/admin/verify", "ta tasdiqlash arizasi", "", true],
+    [t.ordersNew, "/admin/orders?status=new", "ta yangi buyurtma", "", orders],
+  ].filter(([n, , , , on]) => n && on);
+  const M = [["users", "Yangi foydalanuvchilar", fmtNum], ["shops", "Yangi do'konlar", fmtNum], ["videos", "Yangi videolar", fmtNum],
+    ["items", "Yangi mahsulotlar", fmtNum], ...(classifieds() ? [] : [["orders", "Buyurtmalar", fmtNum], ["revenue", "Buyurtmalar summasi", fmtPrice]])];
+  const delta = (a, b) => {
+    if (a === b) return `<em class="td-d eq">= <span>kechagidek</span></em>`;
+    const up = a > b, p = b ? Math.round(Math.abs(a - b) / b * 100) : null;
+    return `<em class="td-d ${up ? "up" : "down"}">${up ? "↑" : "↓"} ${p === null ? "" : p + "%"}</em>`;
+  };
+  return `<section class="today">
+    <div class="td-card td-todo"><h2>Bugun nima qilish kerak</h2>
+      ${todo.length ? todo.map(([n, href, label, cls]) => `<a class="td-row ${cls}" href="${href}" data-link><b>${fmtNum(n)}</b> <span>${label}</span><i>›</i></a>`).join("")
+        : `<div class="td-ok">${I.check}<span>Hammasi joyida — kutayotgan ish yo'q</span></div>`}
+    </div>
+    <div class="td-card"><h2>Bugun <small>kecha bilan solishtirganda</small></h2>
+      <div class="td-grid">${M.map(([k, label, f]) => `<div class="td-m"><small>${label}</small><b>${f(d.today[k])}</b>
+        <span class="td-y">${delta(d.today[k], d.yesterday[k])} <span class="muted"><span>kecha:</span> ${f(d.yesterday[k])}</span></span></div>`).join("")}</div>
+    </div></section>`;
+}
+
 async function adminStats(box) {
-  const s = await api("/api/admin/stats");
-  box.innerHTML = `<div class="stats">
+  const [s, td] = await Promise.all([api("/api/admin/stats"), api("/api/admin/today").catch(() => null)]);
+  box.innerHTML = `${td ? todayHtml(td) : ""}<div class="stats">
     <a class="stat" href="/admin/users" data-link><small>Foydalanuvchilar</small><b>${s.users}</b><em>+${s.newUsers7d} so'nggi 7 kunda</em></a>
     <a class="stat" href="/admin/users?role=seller" data-link><small>Sotuvchilar</small><b>${s.sellers}</b></a>
     <a class="stat" href="/admin/shops" data-link><small>Do'konlar</small><b>${s.shops}</b></a>
-    <div class="stat"><small>Mahsulotlar</small><b>${s.items}</b></div>
+    <a class="stat" href="/admin/items" data-link><small>Mahsulotlar</small><b>${s.items}</b></a>
     <a class="stat" href="/admin/videos" data-link><small>Videolar</small><b>${s.videos}</b></a>
     ${classifieds() ? "" : `<a class="stat" href="/admin/orders" data-link><small>Buyurtmalar</small><b>${s.orders}</b></a>
     <a class="stat accent" href="/admin/orders?status=new" data-link><small>Yangi buyurtmalar</small><b>${s.ordersNew}</b></a>`}
@@ -562,7 +592,7 @@ async function adminUsers(box) {
 }
 
 async function adminShops(box) {
-  box.innerHTML = `<div class="bar"><input class="bar-search" id="shq" placeholder="Do'kon nomi, manzili yoki egasi…">
+  box.innerHTML = `<div class="bar"><input class="bar-search" id="shq" placeholder="Do'kon nomi, manzili yoki egasi…" value="${esc(new URLSearchParams(location.search).get("q") || "")}">
     <select id="shst"><option value="">Barcha holatlar</option><option value="active">Faol</option><option value="blocked">Bloklangan</option></select></div>
     <div id="shList"></div>`;
   let shops = [];
@@ -604,10 +634,12 @@ async function adminShops(box) {
 
 async function adminOrders(box) {
   const status = new URLSearchParams(location.search).get("status") || "";
+  const oid = new URLSearchParams(location.search).get("id") || "";   // one order, opened from Ctrl+K
   const load = async () => {
-    const orders = await api("/api/admin/orders" + (status ? "?status=" + status : ""));
+    const orders = await api("/api/admin/orders" + (oid ? "?id=" + encodeURIComponent(oid) : status ? "?status=" + status : ""));
     box.innerHTML = `<div class="chips">${[["", "Hammasi"], ...Object.entries(state.config.statuses)].map(([k, l]) =>
-        `<a class="chip ${k === status ? "active" : ""}" href="/admin/orders${k ? "?status=" + k : ""}" data-link>${esc(l)}</a>`).join("")}</div>
+        `<a class="chip ${k === status && !oid ? "active" : ""}" href="/admin/orders${k ? "?status=" + k : ""}" data-link>${esc(l)}</a>`).join("")}
+        ${oid ? `<a class="chip active" href="/admin/orders" data-link>№ ${esc(oid)} ✕</a>` : ""}</div>
       ${orders.length ? `<div class="tbl-wrap"><table class="tbl">
       <thead><tr><th>#</th><th>Sana</th><th>Do'kon</th><th>Xaridor</th><th>Yetkazish</th><th>Summa</th><th>Status</th></tr></thead>
       <tbody>${orders.map((o) => `<tr data-id="${o.id}">
@@ -629,7 +661,7 @@ async function adminOrders(box) {
 
 async function adminVideos(box) {
   const params = new URLSearchParams(location.search);
-  box.innerHTML = `<div class="bar"><input class="bar-search" id="vq" placeholder="Sarlavha, tavsif, muallif yoki do'kon…">
+  box.innerHTML = `<div class="bar"><input class="bar-search" id="vq" placeholder="Sarlavha, tavsif, muallif yoki do'kon…" value="${esc(params.get("q") || "")}">
     <select id="vcat"><option value="">Barcha kategoriyalar</option>${state.catTree.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select>
     <select id="vst"><option value="">Hammasi</option><option value="visible">Ko'rinadi</option><option value="hidden" ${params.get("st") === "hidden" ? "selected" : ""}>Yashirilgan</option></select></div>
     <div id="vList"></div>`;
@@ -682,6 +714,136 @@ async function adminVideos(box) {
     }
   });
 }
+
+/* ================================================================ every shop's products */
+const ITEM_ST = { approved: "Sotuvda", pending: "Tekshiruvda", rejected: "Olib tashlangan", inactive: "Sotuvchi yashirgan", nostock: "Tugagan" };
+const ITEM_SORT_L = { new: "Avval yangilari", price: "Avval qimmatlari", cheap: "Avval arzonlari", stock: "Qoldig'i kam" };
+const itemTag = (it) => it.moderation === "pending" ? '<a class="role-tag r-moderator" href="/admin/moderation" data-link>Tekshiruvda</a>'
+  : it.moderation === "rejected" ? `<span class="role-tag r-hidden" title="${esc(it.modReason || "")}">Olib tashlangan</span>`
+  : !it.active ? '<span class="role-tag">Sotuvchi yashirgan</span>'
+  : it.stock <= 0 ? '<span class="role-tag r-hidden">Tugagan</span>' : '<span class="role-tag r-ok">Sotuvda</span>';
+
+async function adminItems(box) {
+  const params = new URLSearchParams(location.search);
+  box.innerHTML = `<div class="bar">
+      <input class="bar-search" id="iq" placeholder="Nomi, SKU yoki do'kon…" value="${esc(params.get("q") || "")}">
+      <select id="ist"><option value="">Barcha holatlar</option>${Object.entries(ITEM_ST).map(([k, l]) => `<option value="${k}" ${params.get("status") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select id="ishop"><option value="">Barcha do'konlar</option></select>
+      <select id="isort">${Object.entries(ITEM_SORT_L).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+    </div><p class="muted it-total" id="iTotal"></p><div id="iList"></div><div class="more" id="iMore"></div>`;
+  let items = [], shopsDone = false, seq = 0;
+  const url = (offset) => {
+    const p = new URLSearchParams({ offset });
+    [["q", "#iq"], ["status", "#ist"], ["shop", "#ishop"], ["sort", "#isort"]].forEach(([k, id]) => { const v = $(id).value.trim(); if (v) p.set(k, v); });
+    return "/api/admin/items?" + p;
+  };
+  const draw = (total) => {
+    $("#iTotal").innerHTML = `<span>Topildi:</span> <b>${fmtNum(total)}</b>`;
+    $("#iList").innerHTML = items.length ? `<div class="tbl-wrap"><table class="tbl">
+      <thead><tr>${chkHead}<th>Mahsulot</th><th>Do'kon</th><th>Narx</th><th>Qoldiq</th><th>Videoda / sotildi</th><th>Holat</th><th></th></tr></thead>
+      <tbody>${items.map((it) => `<tr data-id="${it.id}" class="${it.moderation === "rejected" ? "is-blocked" : ""}">${chkCell(it.id)}
+        <td><div class="vcell"><a class="ithumb" href="/p/${it.id}" data-link>${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy">` : I.box}</a>
+          <div><b translate="no">${esc(it.title)}</b><small>#${it.id} · <span translate="no">${esc(it.sku)}</span> · ${fmtDate(it.createdAt).split(",")[0]}</small></div></div></td>
+        <td><a href="/s/${esc(it.shop.slug)}" data-link translate="no">${esc(it.shop.name)}</a>${it.shop.status !== "active" ? ' <span class="role-tag r-hidden">bloklangan</span>' : ""}</td>
+        <td class="num">${fmtPrice(it.price)}${it.oldPrice ? `<small class="muted" style="display:block"><s>${fmtPrice(it.oldPrice)}</s></small>` : ""}</td>
+        <td class="num ${it.stock <= 0 ? "neg" : ""}">${fmtMoney(it.stock)}</td>
+        <td><small>🎬 ${it.inVideos} · 🛍 ${fmtNum(it.sold)}</small></td>
+        <td>${itemTag(it)}</td>
+        <td class="acts">${it.moderation === "rejected" || it.moderation === "pending"
+          ? `<button class="btn sm" data-do="approve">Tasdiqlash</button>` : `<button class="btn sm danger" data-do="reject">Olib tashlash</button>`}</td>
+      </tr>`).join("")}</tbody></table></div>` : '<div class="empty"><div class="big">📦</div><p>Mahsulotlar topilmadi</p></div>';
+    sel.sync();
+  };
+  const load = async (more = false) => {
+    const my = ++seq;
+    const d = await api(url(more ? items.length : 0));
+    if (my !== seq) return;
+    if (!shopsDone) { $("#ishop").insertAdjacentHTML("beforeend", d.shops.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")); shopsDone = true; }
+    items = more ? items.concat(d.items) : d.items;
+    draw(d.total);
+    $("#iMore").innerHTML = items.length < d.total ? `<button class="btn" id="iMoreBtn">Yana ko'rsatish</button>` : "";
+  };
+  const act = async (action, ids) => {
+    let reason = "";
+    if (action === "reject" && !(reason = await askReason(ids.length))) return false;
+    return runBulk("/api/admin/items/bulk", { ids, action, reason });
+  };
+  const sel = bulkSelect($("#iList"), () => `
+      <button type="button" class="btn sm" data-bulk="approve">Tasdiqlash</button>
+      <button type="button" class="btn sm danger" data-bulk="reject">Olib tashlash</button>`,
+    async (action, ids) => { if (await act(action, ids)) await load(); });
+  adminReload = () => load();
+  let timer = 0;
+  $("#iq").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => load(), 250); });
+  ["#ist", "#ishop", "#isort"].forEach((id) => $(id).addEventListener("change", () => load()));
+  $("#iMore").addEventListener("click", (e) => { if (e.target.id === "iMoreBtn") withBusy(e.target, () => load(true)); });
+  $("#iList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    await withBusy(b, async () => { if (await act(b.dataset.do, [Number(b.closest("tr").dataset.id)])) await load(); });
+  });
+  await load();
+}
+
+/* ================================================================ Ctrl+K: one search for users, shops, products, videos, orders */
+function adminSearch() {
+  if ($("#akQ")) return $("#akQ").focus();
+  const dlg = modal(`<div class="ak">
+      <div class="ak-in">${I.search}<input id="akQ" placeholder="Ism, telefon, do'kon, mahsulot, SKU yoki №…" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
+      <div class="ak-res" id="akRes"><p class="ak-hint">Foydalanuvchi, do'kon, mahsulot, video yoki buyurtmani bitta joydan toping. Raqam bilan ham: <b>#125</b></p></div>
+    </div>`, { wide: true });
+  dlg.classList.add("ak-dlg");
+  const input = $("#akQ", dlg), res = $("#akRes", dlg);
+  let timer = 0, seq = 0, sel = 0;
+  const G = [
+    ["users", "Foydalanuvchilar", (u) => ({ attr: `data-user="${u.id}"`, ic: avatarHtml(u.name, u.avatar, "avatar sm"), t: u.name,
+      sub: [tr(ROLE_NAME[u.role] || u.role), u.email, u.phone, u.blocked ? tr("bloklangan") : ""].filter(Boolean).join(" · ") })],
+    ["shops", "Do'konlar", (x) => ({ attr: `data-go="/admin/shops?q=${encodeURIComponent(x.name)}"`, ic: avatarHtml(x.name, x.logo, "avatar sm"), t: x.name,
+      sub: "@" + x.slug + (x.status !== "active" ? " · " + tr("bloklangan") : "") })],
+    ["items", "Mahsulotlar", (x) => ({ attr: `data-go="/admin/items?q=${encodeURIComponent(x.sku || x.title)}"`,
+      ic: x.image ? `<img class="ak-img" src="${esc(x.image)}" alt="">` : I.box, t: x.title, sub: [x.sku, x.shop, fmtPrice(x.price)].filter(Boolean).join(" · ") })],
+    ["videos", "Videolar", (x) => ({ attr: `data-go="/admin/videos?q=${encodeURIComponent(x.title)}"`, ic: I.feed, t: x.title, sub: `#${x.id} · ${x.shop || ""}` })],
+    ["orders", "Buyurtmalar", (x) => ({ attr: `data-go="/admin/orders?id=${x.id}"`, ic: I.orders, t: `№ ${x.id} · ${x.customer}`,
+      sub: [x.shop, fmtPrice(x.total), tr(state.config.statuses[x.status] || x.status), fmtDate(x.createdAt).split(",")[0]].join(" · ") })],
+  ];
+  const items = () => $$(".ak-item", res);
+  const mark = () => items().forEach((x, i) => { x.classList.toggle("on", i === sel); if (i === sel) x.scrollIntoView({ block: "nearest" }); });
+  const load = async () => {
+    const q = input.value.trim();
+    if (!q) { res.innerHTML = `<p class="ak-hint">Foydalanuvchi, do'kon, mahsulot, video yoki buyurtmani bitta joydan toping. Raqam bilan ham: <b>#125</b></p>`; return; }
+    const my = ++seq;
+    let d;
+    try { d = await api("/api/admin/search?q=" + encodeURIComponent(q)); } catch (ex) { res.innerHTML = `<p class="ak-hint">${esc(ex.message)}</p>`; return; }
+    if (my !== seq) return;
+    const html = G.filter(([k]) => d[k]?.length).map(([k, label, f]) => `<div class="ak-g">${label}</div>` + d[k].map((x) => {
+      const r = f(x);
+      return `<button type="button" class="ak-item" ${r.attr}><span class="ak-ic">${r.ic}</span><span class="ak-t"><b translate="no">${esc(r.t)}</b><small translate="no">${esc(r.sub)}</small></span><i>↵</i></button>`;
+    }).join("")).join("");
+    res.innerHTML = html || `<p class="ak-hint">Hech narsa topilmadi</p>`;
+    sel = 0; mark();
+  };
+  const open = (b) => {
+    dlg.close();
+    if (b.dataset.user) return userCard(Number(b.dataset.user));
+    navigate(b.dataset.go);
+  };
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 180); });
+  input.addEventListener("keydown", (e) => {
+    const list = items();
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && list.length) {
+      e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+      mark();
+    } else if (e.key === "Enter" && list[sel]) { e.preventDefault(); open(list[sel]); }
+  });
+  res.addEventListener("click", (e) => { const b = e.target.closest(".ak-item"); if (b) open(b); });
+  res.addEventListener("mousemove", (e) => { const b = e.target.closest(".ak-item"); if (b) { sel = items().indexOf(b); mark(); } });
+  input.focus();
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k" && isStaff()) { e.preventDefault(); adminSearch(); }
+});
+document.addEventListener("click", (e) => { if (e.target.closest("[data-ak]")) adminSearch(); });
 
 /* catalogue: categories and their sections — names (uz / ru / en), order, add, delete.
    Keys never change, so videos keep their category; a deleted category's videos go to «Boshqa». */

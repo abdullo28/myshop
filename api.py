@@ -1594,6 +1594,8 @@ def admin_orders(req):
     where, params = "", []
     if status in db.ORDER_STATUSES:
         where, params = "WHERE status=?", [status]
+    if req.q("id").isdigit():   # one order (Ctrl+K search)
+        where, params = "WHERE id=?", [int(req.q("id"))]
     rows = req.c.execute(f"SELECT * FROM orders {where} ORDER BY id DESC LIMIT 300", params).fetchall()
     return [order_json(req.c, o, with_user=True) for o in rows]
 
