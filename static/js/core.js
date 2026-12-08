@@ -716,8 +716,83 @@ async function logout() {
   navigate("/");
 }
 
-$("#searchForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const q = $("#searchInput").value.trim();
-  navigate("/explore" + (q ? "?q=" + encodeURIComponent(q) : ""));
-});
+/* ================================================================ search box: suggestions while typing, recent searches */
+(() => {
+  const form = $("#searchForm"), input = $("#searchInput");
+  const box = document.createElement("div");
+  box.className = "sugg"; box.id = "sugg"; box.hidden = true; box.setAttribute("role", "listbox");
+  form.appendChild(box);
+  input.setAttribute("aria-controls", "sugg"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false");
+  const LOUPE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
+  let timer = 0, seq = 0, sel = -1;
+  const recent = () => store.get("recentQ", []);
+  const remember = (q) => store.set("recentQ", [q, ...recent().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8));
+  const hl = (t, q) => {   // the typed part in bold
+    const i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<b>" + esc(t.slice(i, i + q.length)) + "</b>" + esc(t.slice(i + q.length));
+  };
+  const items = () => [...box.querySelectorAll(".sg-item")];
+  const show = (html) => {
+    box.innerHTML = html; box.hidden = !html; sel = -1;
+    input.setAttribute("aria-expanded", String(!!html));
+  };
+  const renderRecent = () => {
+    const r = recent();
+    show(r.length ? `<div class="sg-head"><span>Oxirgi qidiruvlar</span><button type="button" class="sg-clear" data-clear>Tozalash</button></div>`
+      + r.map((q) => `<div class="sg-row"><button type="button" class="sg-item" data-q="${esc(q)}">${I.clock}<span translate="no">${esc(q)}</span></button>
+          <button type="button" class="sg-rm" data-rm="${esc(q)}" aria-label="O'chirish" title="O'chirish">${I.close}</button></div>`).join("") : "");
+  };
+  const load = async () => {
+    const q = input.value.trim();
+    if (!q) return renderRecent();
+    const my = ++seq;
+    let d;
+    try { d = await api("/api/search/suggest?q=" + encodeURIComponent(q)); } catch { return; }
+    if (my !== seq || document.activeElement !== input) return;
+    const parts = [];
+    parts.push(...(d.texts.length ? d.texts : [q]).map((t) =>
+      `<button type="button" class="sg-item" data-q="${esc(t)}">${LOUPE}<span translate="no">${hl(t, q)}</span></button>`));
+    if (d.cats.length) parts.push(`<div class="sg-head"><span>Kategoriyalar</span></div>` + d.cats.map((c) =>
+      `<a class="sg-item" href="${exploreHref(c.key, c.sub)}" data-link>${I.explore}<span>${hl(catLoc(c), q)}${c.parent ? ` <small>· ${esc(catLoc(c.parent))}</small>` : ""}</span></a>`).join(""));
+    if (d.shops.length) parts.push(`<div class="sg-head"><span>Do'konlar</span></div>` + d.shops.map((s) =>
+      `<a class="sg-item" href="/s/${esc(s.slug)}" data-link>${avatarHtml(s.name, s.logo, "avatar sm")}<span translate="no">${hl(s.name, q)}</span>${vmark(s, "sm")}</a>`).join(""));
+    show(parts.join(""));
+  };
+  const close = () => { clearTimeout(timer); seq++; show(""); };
+  const go = (q) => {
+    input.value = q;
+    remember(q);
+    close(); input.blur();
+    // inside a category the search stays in it (a chip «Hammasi» widens it)
+    navigate(location.pathname === "/explore" && state.category ? exploreHref(state.category, state.sub, q) : exploreHref("", "", q));
+  };
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 150); });
+  input.addEventListener("focus", load);
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
+  input.addEventListener("keydown", (e) => {
+    const list = items();
+    if (e.key === "Escape") { close(); return; }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && list.length) {
+      e.preventDefault();
+      sel = e.key === "ArrowDown" ? (sel + 1 >= list.length ? -1 : sel + 1) : (sel < 0 ? list.length - 1 : sel - 1);
+      list.forEach((x, i) => x.classList.toggle("on", i === sel));
+      if (sel >= 0) list[sel].scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key === "Enter" && sel >= 0 && list[sel]) { e.preventDefault(); list[sel].click(); }
+  });
+  box.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus in the box while clicking
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button, a");
+    if (!b) return;
+    if ("clear" in b.dataset) { store.set("recentQ", []); return renderRecent(); }
+    if (b.dataset.rm) { store.set("recentQ", recent().filter((x) => x !== b.dataset.rm)); return renderRecent(); }
+    if (b.dataset.q) return go(b.dataset.q);
+    if (b.tagName === "A") { remember(input.value.trim() || b.textContent.trim()); close(); input.blur(); }   // the router follows the link
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (q) go(q); else { close(); navigate("/explore"); }
+  });
+})();

@@ -306,12 +306,11 @@ def list_videos(req):
         if sub and sub in catalog.sub_keys(cat):
             where.append("v.subcategory = ?")
             params.append(sub)
-    text = req.q("q").strip()[:100]
-    if text:
-        where.append("""(v.title LIKE ? OR v.description LIKE ? OR v.author LIKE ? OR s.name LIKE ?
-            OR EXISTS (SELECT 1 FROM products p LEFT JOIN items i ON i.id = p.item_id WHERE p.video_id = v.id
-                       AND (p.title LIKE ? OR p.shop LIKE ? OR i.title LIKE ?)))""")
-        params += [f"%{text}%"] * 7
+    import search
+    found = search.condition(req.q("q"))   # every word somewhere in the video, its shop, products or category
+    if found:
+        where.append(found[0])
+        params += found[1]
     if "ids" in req.query:
         ids = [int(x) for x in req.q("ids").split(",") if x.isdigit()][:200]
         if not ids:
@@ -333,6 +332,9 @@ def list_videos(req):
         boost = (f"(CASE WHEN v.shop_id IN (SELECT shop_id FROM subscriptions WHERE user_id = {int(req.user['id'])}) "
                  "THEN 2.0 ELSE 1.0 END)") if req.user else "1.0"
         order = f"((v.likes * 3 + v.saves * 4 + v.views + 5) * {boost} / {age}) DESC, v.id DESC"
+    elif found and req.q("sort") != "popular":   # best matches first: title, then shop / category, then the rest
+        order = f"{found[2]} DESC, (v.likes * 3 + v.saves * 4 + v.views) DESC, v.id DESC"
+        params += found[3]
     return fetch_videos(req.c, where, params, order, 60, to_int(req.q("offset"), 0, 0), viewer=req.user)
 
 

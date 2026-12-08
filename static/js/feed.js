@@ -606,6 +606,7 @@ async function loadGrid(opts, reset) {
   if (!state.grid.length) {
     const msg = opts.saved ? ["🔖", "Hali hech narsa saqlamagansiz.", "/", "Lentaga o'tish"]
       : opts.subscribed ? ["🏪", "Hali hech bir do'konga obuna bo'lmagansiz. Videoni ko'rayotganda «Obuna bo'lish» tugmasini bosing.", "/", "Lentaga o'tish"]
+      : state.q && state.category ? ["🔎", "Bu kategoriyada hech narsa topilmadi.", exploreHref("", "", state.q), "Barcha kategoriyalarda qidirish"]
       : ["🎬", state.q || state.category ? "Hech narsa topilmadi." : "Hali videolar yo'q.", "/add", "Video qo'shish"];
     grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="big">${msg[0]}</div><p>${esc(msg[1])}</p>
       <a class="btn btn-primary" href="${msg[2]}" data-link>${msg[3]}</a></div>`;

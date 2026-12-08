@@ -112,6 +112,26 @@ summary.cat-row:hover { background: var(--surface-2); }
   background: var(--surface-2); border: 1px solid transparent; outline: none; font-size: 17px;
 }
 .search input:focus { border-color: var(--accent); }
+/* search suggestions */
+.sugg { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 90; padding: 6px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+  max-height: min(70vh, 520px); overflow-y: auto; }
+.sugg[hidden] { display: none; }
+.sg-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 4px;
+  font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.sg-clear { border: 0; background: none; padding: 0; color: var(--accent-soft); font-size: 12px; text-transform: none; letter-spacing: 0; }
+.sg-row { display: flex; align-items: center; gap: 2px; }
+.sg-item { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 9px 10px; border: 0; border-radius: 10px;
+  background: none; color: var(--text); font-size: 15px; text-align: left; }
+.sg-item > svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.sg-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.sg-item > span b { color: var(--text); font-weight: 600; }
+.sg-item small { color: var(--muted); font-size: 12.5px; }
+.sg-item:hover, .sg-item.on { background: var(--surface-2); }
+.sg-item .avatar.sm { width: 28px; height: 28px; font-size: 12px; }
+.sg-rm { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); }
+.sg-rm:hover { background: var(--surface-2); color: var(--text); }
+.sg-rm svg { width: 14px; height: 14px; }
 .top-btn {
   display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px;
   border-radius: 14px; border: 0; background: transparent; font-weight: 600; font-size: 17px; white-space: nowrap;

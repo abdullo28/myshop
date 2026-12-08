@@ -166,10 +166,25 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 """
 
 
+# search normalisation: lower case (Cyrillic too), Cyrillic -> Latin, no apostrophes / hyphens,
+# so «Koʻylak», «ko'ylak», «koylak» and «КЎЙЛАК» are the same text
+_CYR = dict(zip("абвгдезийклмнопрстуфхцчшщъыьэюяёўқғҳ",
+                ["a", "b", "v", "g", "d", "e", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "x",
+                 "ts", "ch", "sh", "sh", "", "i", "", "e", "yu", "ya", "yo", "o", "q", "g", "h"]))
+_CYR["ж"] = "j"
+_NORM = str.maketrans({**{k: v for k, v in _CYR.items()}, "'": "", "ʻ": "", "ʼ": "", "’": "", "‘": "", "`": "",
+                       "-": " ", "_": " "})
+
+
+def norm(text):
+    return " ".join(str(text or "").lower().translate(_NORM).split())
+
+
 def connect():
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.create_function("norm", 1, norm, deterministic=True)
     return conn
 
 
