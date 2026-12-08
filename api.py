@@ -285,9 +285,14 @@ def config(req):
     return {
         "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
         "devLogin": auth.DEV_LOGIN, "categories": catalog.keys(),
-        "categoryTree": catalog.public(), "regions": REGIONS,
+        "categoryTree": catalog.public(), "maintenance": _maintenance(), "regions": REGIONS,
         "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES, "checkout": CHECKOUT,
     }
+
+
+def _maintenance():
+    import maintenance
+    return maintenance.public()
 
 
 @route("GET", r"/api/categories")

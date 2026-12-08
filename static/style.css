@@ -71,6 +71,29 @@ svg { display: block; }
 .side-cats { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--line); }
 .side-cats h4 { margin: 10px 12px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .side-cats a { padding: 7px 12px; border-radius: 10px; font-size: 14px; color: var(--muted); }
+/* maintenance mode */
+body.maint-mode :is(.side, .top, .bottom-nav) { display: none !important; }
+body.maint-mode .shell { padding-bottom: 0; }
+.maint { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 32px 20px; text-align: center; }
+.maint-ic { width: 96px; height: 96px; border-radius: 28px; display: grid; place-items: center; font-size: 48px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, .25), rgba(236, 72, 153, .25)); }
+.maint h1 { margin: 6px 0 0; font-size: 30px; }
+.maint-msg { margin: 0; max-width: 460px; color: var(--muted); font-size: 17px; line-height: 1.5; white-space: pre-line; }
+.maint-until { margin: 0; font-size: 15px; }
+.maint-login { color: var(--muted); font-size: 13px; margin-top: 18px; text-decoration: underline; }
+.maint-bar { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; padding: 7px 14px;
+  background: #f59e0b; color: #1c1917; font-size: 13.5px; font-weight: 600; }
+.maint-bar a { text-decoration: underline; }
+.mt-card { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.mt-card.on { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b inset; }
+.mt-head { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; }
+.mt-head > div { display: grid; gap: 4px; }
+.mt-head small { color: var(--muted); font-size: 13px; max-width: 620px; }
+.mt-st { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.mt-st small { color: var(--muted); }
+.mt-dot { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; }
+.mt-dot.on { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245, 158, 11, .2); }
+.mt-card .btn { justify-self: start; }
 /* admin: Ctrl+K search */
 .ak-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; border-radius: 12px;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 14px; }

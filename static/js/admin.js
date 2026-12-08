@@ -75,10 +75,51 @@ async function keysForm(el) {
   });
 }
 
+/* maintenance: close the site for everyone except admins / moderators */
+async function maintForm(el) {
+  const d = await api("/api/admin/maintenance");
+  el.innerHTML = `<div class="mt-card ${d.on ? "on" : ""}">
+    <div class="mt-head">
+      <div><b>Texnik xizmat rejimi</b>
+        <small>Yoqilsa, saytni faqat administrator va moderatorlar ko'radi. Qolganlarga «Texnik ishlar» sahifasi chiqadi, xaridlar va e'lonlar to'xtaydi.</small></div>
+      <label class="switch mt-sw"><input type="checkbox" id="mtOn" ${d.on ? "checked" : ""} aria-label="Texnik xizmat rejimi"><span></span></label>
+    </div>
+    <div class="mt-st">${d.on ? `<b class="mt-dot on"></b><span>Yoqilgan — sayt yopiq</span>${d.since ? ` <small>· ${timeAgo(d.since)}</small>` : ""}`
+      : `<b class="mt-dot"></b><span>O'chirilgan — sayt ishlayapti</span>`}</div>
+    <div class="row2">
+      <div class="field"><label for="mtMsg">Foydalanuvchilarga xabar</label>
+        <textarea id="mtMsg" maxlength="300" rows="2" placeholder="${esc(d.default)}">${esc(d.message)}</textarea></div>
+      <div class="field"><label for="mtUntil">Taxminiy tugash vaqti <small class="muted">(ixtiyoriy)</small></label>
+        <input id="mtUntil" type="datetime-local" value="${esc(d.until)}"></div>
+    </div>
+    <div class="form-error"></div>
+    <button type="button" class="btn sm" id="mtSave">Xabarni saqlash</button>
+  </div>`;
+  const save = (on, btn) => withBusy(btn, async () => {
+    try {
+      const r = await post("/api/admin/maintenance", { on, message: $("#mtMsg", el).value.trim(), until: $("#mtUntil", el).value }, "PUT");
+      state.config.maintenance = { on: r.on, message: r.message || r.default, until: r.until };
+      toast(on === d.on ? "Saqlandi" : on ? "Sayt yopildi — texnik xizmat yoqildi" : "Sayt yana ochiq");
+      maintBar();
+      await maintForm(el);
+    } catch (ex) { formError($(".mt-card", el), ex.message); $("#mtOn", el).checked = d.on; }
+  });
+  $("#mtOn", el).addEventListener("change", (e) => {
+    const on = e.target.checked;
+    if (on && !confirm("Sayt foydalanuvchilar uchun yopilsinmi? Ular «Texnik ishlar» sahifasini ko'radi.")) { e.target.checked = false; return; }
+    save(on, e.target);
+  });
+  $("#mtSave", el).addEventListener("click", (e) => save(d.on, e.currentTarget));
+}
+
 async function adminSystem(box) {
   const d = await api("/api/admin/system");
   const st = { queued: "navbatda", running: "yuklanmoqda…", done: "joylandi", error: "xato" };
   box.innerHTML = `
+    <section class="sys-sec">
+      <h2>Texnik xizmat <span class="hint">saytni vaqtincha yopish</span></h2>
+      <div id="mtBox"><div class="hint">Yuklanmoqda…</div></div>
+    </section>
     <section class="sys-sec">
       <h2>Rejim</h2>
       <div class="sys-mode"><b>${d.mode === "classifieds" ? "E'lonlar doskasi" : "Marketpleys (savat va buyurtma)"}</b>
@@ -108,6 +149,7 @@ async function adminSystem(box) {
           <td translate="no">${esc(d.networks[e.network]?.name || e.network)}</td><td><a href="/v/${e.videoId}" data-link>#${e.videoId}</a></td>
           <td class="sys-err">${esc(e.error)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     </section>`;
+  maintForm($("#mtBox", box)).catch((ex) => { $("#mtBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
   keysForm($("#keysBox", box)).catch((ex) => { $("#keysBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
 }
 
@@ -284,6 +326,7 @@ const LOG_ACTION = {
   "video.category": "Video kategoriyasini o'zgartirdi", "video.delete": "Videoni o'chirdi",
   "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
   "settings.update": "API kalitlarini o'zgartirdi",
+  "maintenance.on": "Texnik xizmat rejimini yoqdi", "maintenance.off": "Texnik xizmat rejimini o'chirdi",
   "category.create": "Kategoriya qo'shdi", "category.edit": "Kategoriyani tahrirladi", "category.delete": "Kategoriyani o'chirdi",
   "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",
   "item.approve": "Mahsulotni tasdiqladi", "item.reject": "Mahsulotni rad etdi",

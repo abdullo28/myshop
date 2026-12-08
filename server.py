@@ -30,6 +30,7 @@ import settings  # noqa: F401  (API keys entered in the admin panel)
 import catalog  # noqa: F401  (categories and sections, edited in the admin panel)
 import search  # noqa: F401  (search conditions and suggestions under the search box)
 import admin_tools  # noqa: F401  (admin: all products, Ctrl+K search, «Bugun» block)
+import maintenance  # (the site closed for maintenance by the admin)
 import audit  # noqa: F401  (admin actions log)
 import moderation  # noqa: F401  (listings queue, banned words)
 import trust  # noqa: F401  (complaints about listings, seller verification)
@@ -217,6 +218,8 @@ class Handler(SimpleHTTPRequestHandler):
                 c.execute("UPDATE sessions SET last_seen=?, ip=? WHERE token=? AND (last_seen IS NULL OR last_seen < ?)",
                           (api.now(), req.ip[:64], cookies.get(auth.SESSION_COOKIE), api.now() - 300))
             team.ctx.actor = None
+            if maintenance.blocked(u.path, user):
+                raise HttpError(503, maintenance.public()["message"])
             if role:
                 if not user:
                     raise HttpError(401, "Avval tizimga kiring")

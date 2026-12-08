@@ -33,6 +33,7 @@ async function api(path, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.me) { state.me = null; renderChrome(); }
+  if (res.status === 503 && !isStaff() && !state.config?.maintenance?.on) location.reload();   // the site was just closed for maintenance
   if (!res.ok) throw new Error(data.error || "Xatolik yuz berdi");
   return data;
 }
@@ -524,7 +525,11 @@ async function route() {
   const params = new URLSearchParams(location.search);
   if (typeof teardownFeed === "function") teardownFeed();
   if (typeof teardownChat === "function") teardownChat();
+  const closed = state.config.maintenance?.on && !isStaff();
+  document.body.classList.toggle("maint-mode", !!closed && path !== "/login");
+  if (closed && path !== "/login") return renderMaintenance();
   renderChrome();
+  maintBar();
   app.scrollTop = 0;
   for (const p of PAGES) {
     const m = path.match(p.re);
@@ -536,6 +541,32 @@ async function route() {
     return p.fn(m, params);
   }
   renderMessage("🤷", "Sahifa topilmadi.", '<a class="btn btn-primary" href="/" data-link>Bosh sahifaga</a>');
+}
+
+/* ================================================================ maintenance mode (Tizim → Texnik xizmat) */
+function renderMaintenance() {
+  const m = state.config.maintenance;
+  const until = m.until ? new Date(m.until) : null;
+  app.innerHTML = `<div class="maint">
+    <div class="maint-ic">🛠</div>
+    <h1>Texnik ishlar</h1>
+    <p class="maint-msg">${esc(m.message)}</p>
+    ${until && !isNaN(until) ? `<p class="maint-until"><span>Taxminan shu vaqtgacha:</span> <b>${[until.getDate(), until.getMonth() + 1].map((n) => String(n).padStart(2, "0")).join(".")}.${until.getFullYear()}, ${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}</b></p>` : ""}
+    <button class="btn btn-primary" type="button" onclick="location.reload()">Yangilash</button>
+    ${state.me ? "" : `<a class="maint-login" href="/login" data-link>Xodimlar uchun kirish</a>`}
+  </div>`;
+}
+/* staff see the site while it is closed: a bar reminds them */
+function maintBar() {
+  const on = state.config.maintenance?.on && isStaff();
+  let bar = document.getElementById("maintBar");
+  if (!on) return bar?.remove();
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "maintBar"; bar.className = "maint-bar";
+    document.querySelector(".shell").prepend(bar);
+  }
+  bar.innerHTML = `🛠 <span>Sayt texnik xizmat rejimida — foydalanuvchilar uchun yopiq.</span>${isAdmin() ? ` <a href="/admin/system" data-link>Boshqarish</a>` : ""}`;
 }
 
 function renderMessage(emoji, text, extra = "") {
