@@ -2,15 +2,32 @@
 /* login, profile, shop page, item page, cart, checkout, my orders */
 
 /* ================================================================ login */
-page(/^\/login$/, (m, params) => {
-  const next = params.get("next") || "/";
-  if (state.me) return navigate(next, true);
+page(/^\/login$/, (m, params) => loginPage(params));
+/* the admin panel's own sign-in address: works while the site is closed for maintenance, lets in staff only */
+page(/^\/admin\/login$/, (m, params) => loginPage(params, true));
+
+function loginPage(params, admin = false) {
+  const next = params.get("next") || (admin ? "/admin" : "/");
+  if (state.me && (!admin || isStaff())) return navigate(next, true);
   const cfg = state.config;
   const none = !cfg.googleClientId && !cfg.telegramBot && !cfg.devLogin;
-  app.innerHTML = `<div class="auth-wrap"><div class="auth-card">
-    <span class="logo-mark big">${I.myshop}</span>
+  if (admin && state.me) {   // signed in, but not as staff
+    app.innerHTML = `<div class="auth-wrap"><div class="auth-card admin-auth">
+      <span class="logo-mark big adm">${I.shield}</span>
+      <h1>Admin panel</h1>
+      <p class="form-error show">Bu hisobda admin paneliga kirish huquqi yo'q.</p>
+      <p class="sub" translate="no">${esc(state.me.name || state.me.email || "")}</p>
+      <button class="btn btn-primary" id="otherAcc">Boshqa hisob bilan kirish</button>
+    </div></div>`;
+    $("#otherAcc").addEventListener("click", async () => { await post("/api/auth/logout").catch(() => {}); state.me = null; route(); });
+    return;
+  }
+  app.innerHTML = `<div class="auth-wrap"><div class="auth-card ${admin ? "admin-auth" : ""}">
+    ${admin ? `<span class="logo-mark big adm">${I.shield}</span>
+    <h1>Admin panelga kirish</h1>
+    <p class="sub">Faqat administrator va moderatorlar uchun.</p>` : `<span class="logo-mark big">${I.myshop}</span>
     <h1>myshop.uz ga kirish</h1>
-    <p class="sub">Buyurtma berish, do'konlarga obuna bo'lish va o'z do'koningizni ochish uchun kiring.</p>
+    <p class="sub">Buyurtma berish, do'konlarga obuna bo'lish va o'z do'koningizni ochish uchun kiring.</p>`}
     <div class="auth-btns">
       ${cfg.telegramBot ? '<div id="tgLogin" class="tg-slot"></div>' : ""}
       ${cfg.googleClientId ? '<div id="gLogin" class="g-slot"></div>' : ""}
@@ -22,11 +39,12 @@ page(/^\/login$/, (m, params) => {
         <button class="btn btn-primary">Kirish</button>
       </form>` : ""}
     ${none ? `<p class="form-error show">Kirish usullari hali sozlanmagan. Administrator README.md bo'yicha GOOGLE_CLIENT_ID va TELEGRAM_BOT_TOKEN ni o'rnatishi kerak.</p>` : ""}
-    <p class="fine">Kirish orqali siz <a href="/terms" data-link>Foydalanuvchi shartnomasi</a> va <a href="/privacy" data-link>Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>
+    ${admin ? "" : `<p class="fine">Kirish orqali siz <a href="/terms" data-link>Foydalanuvchi shartnomasi</a> va <a href="/privacy" data-link>Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>`}
   </div></div>`;
 
   const done = (r) => {
     state.me = r.user;
+    if (admin && !isStaff()) return route();   // «no access» card above
     toast(`Xush kelibsiz, ${r.user.name}!`);
     navigate(next, true);
   };
@@ -67,7 +85,7 @@ page(/^\/login$/, (m, params) => {
     withBusy(f.querySelector("button"), () =>
       post("/api/auth/dev", { email: f.email.value, name: f.name.value }).then(done).catch((err) => formError(f, err.message)));
   });
-});
+}
 
 /* ================================================================ profile */
 page(/^\/profile$/, () => {

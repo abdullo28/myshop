@@ -483,7 +483,8 @@ document.addEventListener("click", (e) => {
 }, true);
 
 function loginRedirect() {
-  navigate("/login?next=" + encodeURIComponent(location.pathname + location.search));
+  const admin = location.pathname.startsWith("/admin");
+  navigate((admin ? "/admin/login" : "/login") + "?next=" + encodeURIComponent(location.pathname + location.search));
 }
 
 document.addEventListener("click", (e) => {
@@ -526,8 +527,12 @@ async function route() {
   if (typeof teardownFeed === "function") teardownFeed();
   if (typeof teardownChat === "function") teardownChat();
   const closed = state.config.maintenance?.on && !isStaff();
-  document.body.classList.toggle("maint-mode", !!closed && path !== "/login");
-  if (closed && path !== "/login") return renderMaintenance();
+  // while the site is closed only staff may sign in: /login is the admin sign-in (it also lets a user switch accounts)
+  if (closed && path === "/login") return navigate("/admin/login" + location.search, true);
+  const signIn = path === "/admin/login";
+  if (closed && !state.me && path.startsWith("/admin") && !signIn) return loginRedirect();   // staff reach the panel while it is closed
+  document.body.classList.toggle("maint-mode", !!closed || path === "/admin/login");   // a bare page: no site menus
+  if (closed && !signIn) return renderMaintenance();
   renderChrome();
   maintBar();
   app.scrollTop = 0;
