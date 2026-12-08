@@ -413,13 +413,15 @@ async function crmReviewsView(body) {
 /* ---------- «Xodimlar»: the owner adds staff by e-mail and gives each a role (Menejer / Sotuvchi) */
 async function sellerStaff(box) {
   const roleOpts = (cur) => Object.entries(STAFF_ROLES).map(([k, [l]]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${l}</option>`).join("");
-  box.innerHTML = `<div class="st-roles">${Object.entries(STAFF_ROLES).map(([k, [l, h]]) => `<div class="st-role st-${k}"><b>${l}</b><p>${h}</p></div>`).join("")}
-      <div class="st-role st-owner"><b>Do'kon egasi (siz)</b><p>Hammasi: mahsulotlar, videolar, do'kon sozlamalari, hujjatlar, rekvizitlar va xodimlar.</p></div></div>
+  const ROLE_IC = { manager: "users", seller: "pos", owner: "store" };
+  const roleCard = (k, l, h) => `<div class="st-role st-${k}"><div class="st-role-h"><span class="st-role-ic">${icon(ROLE_IC[k] || "user", 18)}</span><b>${l}</b></div><p>${h}</p></div>`;
+  box.innerHTML = `<div class="st-roles">${Object.entries(STAFF_ROLES).map(([k, [l, h]]) => roleCard(k, l, h)).join("")}
+      ${roleCard("owner", "Do'kon egasi (siz)", "Hammasi: mahsulotlar, videolar, do'kon sozlamalari, hujjatlar, rekvizitlar va xodimlar.")}</div>
     <form class="st-add" id="stAdd" novalidate>
-      <h3>Xodim qo'shish</h3>
+      <h3>${icon("plus", 18)} Xodim qo'shish</h3>
       <div class="st-add-row">
-        <input type="text" name="who" maxlength="120" placeholder="E-pochta yoki @telegram" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="E-pochta yoki Telegram username">
-        <select name="role" aria-label="Rol">${roleOpts("seller")}</select>
+        <label class="st-in">${icon("user", 18)}<input type="text" name="who" maxlength="120" placeholder="E-pochta yoki @telegram" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="E-pochta yoki Telegram username"></label>
+        <select name="role" class="st-sel" aria-label="Rol">${roleOpts("seller")}</select>
         <button class="btn btn-primary">${icon("plus", 18)} Qo'shish</button>
       </div>
       <p class="muted">Faqat myshop.uz'da ro'yxatdan o'tgan foydalanuvchini qo'shish mumkin — uning e-pochtasi yoki Telegram @username'ini yozing. Xodim saytga kirganda «Sotuvchi kabineti» ochiladi. Ko'pi bilan 10 ta xodim.</p>
@@ -428,11 +430,11 @@ async function sellerStaff(box) {
   const draw = (list) => {
     $("#stList", box).innerHTML = `<div class="st-row st-me"><span class="avatar sm">${esc((state.me.name || "?")[0].toUpperCase())}</span>
         <div class="st-who"><b translate="no">${esc(state.me.name)}</b><small translate="no">${esc(state.me.email || "")}</small></div>
-        <span class="chip st-chip">Ega</span></div>
+        <span class="st-owner-tag">${icon("store", 14)} Egasi</span></div>
       ${list.map((t) => `<div class="st-row" data-sid="${t.id}"><span class="avatar sm">${esc((t.name || t.email)[0].toUpperCase())}</span>
         <div class="st-who"><b translate="no">${esc(t.name || t.email)}</b><small><span translate="no">${esc(t.email)}</span> · ${t.joined ? (t.lastSeen ? `faol: ${timeAgo(t.lastSeen)}` : "kirgan") : `<em class="st-wait">hali kirmagan</em>`}</small></div>
         <div class="st-stats"><span title="Ochiq kelishuvlar"><b>${t.openDeals}</b> ochiq</span><span title="Sotildi · 30 kun"><b>${t.won30}</b> sotuv · ${fmtPrice(t.revenue30)}</span></div>
-        <select class="st-rolesel" data-role="${t.id}" aria-label="Rol">${roleOpts(t.role)}</select>
+        <select class="st-sel st-rolesel" data-role="${t.id}" aria-label="Rol">${roleOpts(t.role)}</select>
         <button type="button" class="icon-btn sm" data-st-rm="${t.id}" aria-label="Olib tashlash" title="Olib tashlash">${icon("trash", 16)}</button></div>`).join("")}
       ${list.length ? "" : '<p class="muted st-empty">Hozircha faqat siz. Yuqorida xodimning e-pochtasini kiriting va rolini tanlang.</p>'}`;
   };
