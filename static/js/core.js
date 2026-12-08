@@ -553,7 +553,6 @@ function renderMaintenance() {
     <p class="maint-msg">${esc(m.message)}</p>
     ${until && !isNaN(until) ? `<p class="maint-until"><span>Taxminan shu vaqtgacha:</span> <b>${[until.getDate(), until.getMonth() + 1].map((n) => String(n).padStart(2, "0")).join(".")}.${until.getFullYear()}, ${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}</b></p>` : ""}
     <button class="btn btn-primary" type="button" onclick="location.reload()">Yangilash</button>
-    ${state.me ? "" : `<a class="maint-login" href="/login" data-link>Xodimlar uchun kirish</a>`}
   </div>`;
 }
 /* staff see the site while it is closed: a bar reminds them */

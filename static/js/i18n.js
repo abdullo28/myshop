@@ -520,7 +520,6 @@ const RU = {
   "Saytda texnik ishlar olib borilmoqda. Tez orada qaytamiz!": "На сайте ведутся технические работы. Скоро вернёмся!",
   "Taxminan shu vaqtgacha:": "Примерно до:",
   "Yangilash": "Обновить",
-  "Xodimlar uchun kirish": "Вход для сотрудников",
   "Sayt texnik xizmat rejimida — foydalanuvchilar uchun yopiq.": "Сайт в режиме техобслуживания — закрыт для пользователей.",
   "Texnik xizmat rejimini yoqdi": "Включил техобслуживание",
   "Texnik xizmat rejimini o'chirdi": "Выключил техобслуживание",

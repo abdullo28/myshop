@@ -501,7 +501,6 @@ const EN = {
   "Saytda texnik ishlar olib borilmoqda. Tez orada qaytamiz!": "We're doing some maintenance. Back soon!",
   "Taxminan shu vaqtgacha:": "Expected until:",
   "Yangilash": "Refresh",
-  "Xodimlar uchun kirish": "Staff sign-in",
   "Sayt texnik xizmat rejimida — foydalanuvchilar uchun yopiq.": "The site is in maintenance mode — closed to users.",
   "Texnik xizmat rejimini yoqdi": "Turned maintenance on",
   "Texnik xizmat rejimini o'chirdi": "Turned maintenance off",
