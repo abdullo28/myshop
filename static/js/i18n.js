@@ -549,6 +549,7 @@ const RU = {
   "Pochta yoki parol noto'g'ri": "Неверная почта или пароль",
   "Joriy parol noto'g'ri": "Текущий пароль неверен",
   "Parol o'rnatish uchun hisobda pochta manzili bo'lishi kerak": "Чтобы задать пароль, в аккаунте должна быть почта",
+  "Bu hisobga hali parol o'rnatilmagan. Administratorga murojaat qiling.": "Для этого аккаунта пароль ещё не задан. Обратитесь к администратору.",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",

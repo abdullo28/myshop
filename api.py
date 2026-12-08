@@ -653,7 +653,9 @@ def login_password(req):
         fail("Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urinib ko'ring.", 429)
     row = req.c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone() if email else None
     if row is not None and not row["password_hash"]:
-        fail("Bu hisobga parol o'rnatilmagan. Google yoki Telegram orqali kiring.", 403)
+        ways = " yoki ".join(w for w, on in (("Google", auth.GOOGLE_CLIENT_ID), ("Telegram", auth.TELEGRAM_BOT_TOKEN)) if on)
+        fail(f"Bu hisobga parol o'rnatilmagan. {ways} orqali kiring." if ways
+             else "Bu hisobga hali parol o'rnatilmagan. Administratorga murojaat qiling.", 403)
     if row is None or not auth.check_password(row["password_hash"], password[:200]):
         auth.note_fail(*keys)
         fail("Pochta yoki parol noto'g'ri", 403)

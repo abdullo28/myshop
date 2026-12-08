@@ -530,6 +530,7 @@ const EN = {
   "Pochta yoki parol noto'g'ri": "Wrong email or password",
   "Joriy parol noto'g'ri": "Current password is wrong",
   "Parol o'rnatish uchun hisobda pochta manzili bo'lishi kerak": "An email address is required to set a password",
+  "Bu hisobga hali parol o'rnatilmagan. Administratorga murojaat qiling.": "This account has no password yet. Contact the administrator.",
   "Kassadan xaridlar": "Register purchases",
   "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",
