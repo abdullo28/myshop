@@ -44,6 +44,11 @@ svg { display: block; }
   display: flex; flex-direction: column; gap: 18px; padding: 18px 14px;
   overflow-y: auto; border-right: 1px solid var(--line);
 }
+.side-head { display: flex; align-items: center; gap: 4px; }
+.side-toggle { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px;
+  background: transparent; color: var(--muted); }
+.side-toggle:hover { background: var(--surface); color: var(--text); }
+.side-toggle svg { width: 22px; height: 22px; }
 .logo { display: flex; align-items: center; gap: 10px; padding: 4px 6px; }
 .logo-mark {
   width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
@@ -244,7 +249,22 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
   background: var(--surface-2); font-size: 15px; font-weight: 500;
 }
 .chip.active { background: var(--text); color: var(--bg); }
-.chips + .sub-chips { padding-top: 0; margin-top: -4px; }
+.chips-wrap { position: relative; }
+.chips-wrap::before, .chips-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 72px; z-index: 1;
+  pointer-events: none; opacity: 0; transition: opacity .15s; }
+.chips-wrap::before { left: 0; background: linear-gradient(90deg, var(--bg) 35%, transparent); }
+.chips-wrap::after { right: 0; background: linear-gradient(270deg, var(--bg) 35%, transparent); }
+.chips-wrap.can-l::before, .chips-wrap.can-r::after { opacity: 1; }
+.chips-arr { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+.chips-arr:hover { background: var(--surface-3, var(--surface-2)); border-color: var(--muted); }
+.chips-arr[hidden] { display: none; }
+.chips-arr.l { left: 0; }
+.chips-arr.r { right: 0; }
+@media (hover: none) { .chips-arr { display: none; } }
+.chips { scroll-behavior: smooth; }
+.chips-wrap + .chips-wrap .chips { padding-top: 0; margin-top: -4px; }
 .sub-chips .chip { padding: 7px 14px; font-size: 14px; background: transparent; border: 1px solid var(--line); }
 .sub-chips .chip.active { background: var(--surface-2); border-color: var(--text); color: var(--text); }
 .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
@@ -316,11 +336,19 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 
 /* =============================================== responsive */
 @media (max-width: 1400px) { .info { width: 380px; } }
+/* a narrow icon rail: on smaller screens, or when the user folds the menu (☰, remembered) */
+html.side-mini { --side-w: 84px; }
+html.side-mini :is(.logo-text, .nav a span, .side-cats, .side-foot) { display: none; }
+html.side-mini .nav a { justify-content: center; padding: 12px; position: relative; }
+html.side-mini .side { align-items: center; }
+html.side-mini .side-head { flex-direction: column; gap: 10px; }
+.side { transition: width .18s ease; }
 @media (max-width: 1280px) {
   :root { --side-w: 84px; }
   .logo-text, .nav a span, .side-cats, .side-foot { display: none; }
   .nav a { justify-content: center; padding: 12px; }
   .side { align-items: center; }
+  .side-toggle { display: none; }
 }
 @media (max-width: 1060px) {
   .info { width: 340px; }
@@ -803,6 +831,9 @@ dialog.modal.drawer {
 .icon-btn.sm { width: 28px; height: 28px; }
 .icon-btn.sm svg { width: 14px; height: 14px; }
 
+html.side-mini .shop-switch { padding: 6px; background: none; margin: 0; }
+html.side-mini :is(.shop-switch .ss-t, .shop-switch > svg) { display: none; }
+html.side-mini .nav-badge { position: absolute; top: 2px; right: 2px; padding: 0 6px; }
 @media (max-width: 1280px) {
   .shop-switch { padding: 6px; background: none; margin: 0; }
   .shop-switch .ss-t, .shop-switch > svg { display: none; }

@@ -572,19 +572,17 @@ async function renderGrid(opts) {
     <h1>${esc(opts.title)}</h1>
     <p class="sub">${esc(opts.sub)}</p>
     ${opts.subscribed ? '<div class="shop-strip" id="shopStrip"></div>' : ""}
-    ${opts.chips ? '<div class="chips" id="chips"></div>' : '<div style="height:14px"></div>'}
+    ${opts.chips ? '<div id="chipsBox"></div>' : '<div style="height:14px"></div>'}
     <div class="grid" id="grid">${Array.from({ length: 10 }, () => '<div class="card skeleton"></div>').join("")}</div>
     <div class="more" id="more"></div>
   </div>`;
   if (opts.chips) {
-    $("#chips").innerHTML = [["", "Hammasi"], ...state.catTree]
-      .map(([v, l]) => `<a class="chip${v === state.category ? " active" : ""}" data-link href="${exploreHref(v, "", state.q)}">${esc(l)}</a>`)
-      .join("");
     const subs = catNode(state.category)?.[2] || [];
-    if (subs.length) $("#chips").insertAdjacentHTML("afterend", `<div class="chips sub-chips">${[["", "Hammasi"], ...subs]
-      .map(([v, l]) => `<a class="chip${v === state.sub ? " active" : ""}" data-link href="${exploreHref(state.category, v, state.q)}">${esc(l)}</a>`)
-      .join("")}</div>`);
-    $("#chips .active")?.scrollIntoView({ block: "nearest", inline: "center" });
+    $("#chipsBox").innerHTML = chipRow([["", "Hammasi"], ...state.catTree]
+      .map(([v, l]) => `<a class="chip${v === state.category ? " active" : ""}" data-link href="${exploreHref(v, "", state.q)}">${esc(l)}</a>`).join(""))
+      + (subs.length ? chipRow([["", "Hammasi"], ...subs]
+        .map(([v, l]) => `<a class="chip${v === state.sub ? " active" : ""}" data-link href="${exploreHref(state.category, v, state.q)}">${esc(l)}</a>`).join(""), "sub-chips") : "");
+    bindChipRows($("#chipsBox"));
   }
   state.grid = [];
   await loadGrid(opts, true);

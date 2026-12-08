@@ -184,6 +184,31 @@ const refreshCats = async () => setCatTree(await api("/api/categories"));
 const catNode = (k) => state.catTree.find((c) => c[0] === k);
 const catName = (k) => catNode(k)?.[1] || k || "";
 const subName = (k, sub) => catNode(k)?.[2].find((x) => x[0] === sub)?.[1] || "";
+/** a horizontal row of chips with ‹ › buttons and faded edges while it overflows; wire with bindChipRows */
+const CHEV = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const chipRow = (html, cls = "") => `<div class="chips-wrap">
+    <button type="button" class="chips-arr l" aria-label="Chapga" hidden>${CHEV("m15 18-6-6 6-6")}</button>
+    <div class="chips ${cls}">${html}</div>
+    <button type="button" class="chips-arr r" aria-label="O'ngga" hidden>${CHEV("m9 18 6-6-6-6")}</button></div>`;
+function bindChipRows(root) {
+  root.querySelectorAll(".chips-wrap").forEach((w) => {
+    const row = w.querySelector(".chips"), [l, r] = w.querySelectorAll(".chips-arr");
+    const upd = () => {
+      const max = row.scrollWidth - row.clientWidth, a = row.scrollLeft > 4, b = row.scrollLeft < max - 4;
+      l.hidden = !a; r.hidden = !b;
+      w.classList.toggle("can-l", a); w.classList.toggle("can-r", b);
+    };
+    const by = (k) => row.scrollBy({ left: k * Math.max(200, row.clientWidth * 0.7), behavior: "smooth" });
+    l.addEventListener("click", () => by(-1));
+    r.addEventListener("click", () => by(1));
+    row.addEventListener("scroll", upd, { passive: true });
+    new ResizeObserver(upd).observe(row);
+    const act = row.querySelector(".active");   // keep the chosen chip in sight
+    if (act && act.offsetLeft + act.offsetWidth > row.clientWidth) row.scrollLeft = act.offsetLeft - row.clientWidth / 2 + act.offsetWidth / 2;
+    upd();
+  });
+}
+
 /** /explore link for a category / section (keeps the search text) */
 const exploreHref = (c = "", sub = "", q = "") => {
   const p = new URLSearchParams();
@@ -469,6 +494,19 @@ document.addEventListener("click", (e) => {
   }
 });
 window.addEventListener("popstate", () => route());
+
+/* ☰ folds the left menu into an icon rail (remembered on this device) */
+const sideTitle = () => {
+  const b = document.getElementById("sideToggle");
+  if (!b) return;
+  const t = document.documentElement.classList.contains("side-mini") ? "Menyuni ochish" : "Menyuni yig'ish";
+  b.title = t; b.setAttribute("aria-label", t);
+};
+sideTitle();
+document.getElementById("sideToggle")?.addEventListener("click", () => {
+  store.set("sideMini", document.documentElement.classList.toggle("side-mini"));
+  sideTitle();
+});
 
 async function boot() {
   if (state.config) return;
