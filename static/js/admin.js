@@ -2,7 +2,7 @@
 /* admin panel */
 
 const ADMIN_TITLES = { "": "Statistika", users: "Foydalanuvchilar", shops: "Do'konlar", orders: "Buyurtmalar",
-  videos: "Videolar", moderation: "Moderatsiya", reports: "Shikoyatlar", verify: "Sotuvchini tasdiqlash", log: "Amallar jurnali", system: "Tizim sozlamalari" };
+  videos: "Videolar", catalog: "Katalog", moderation: "Moderatsiya", reports: "Shikoyatlar", verify: "Sotuvchini tasdiqlash", log: "Amallar jurnali", system: "Tizim sozlamalari" };
 
 page(/^\/admin(?:\/(\w+))?$/, (m) => {
   let tab = ADMIN_TITLES[m[1] || ""] !== undefined ? m[1] || "" : "";
@@ -12,7 +12,7 @@ page(/^\/admin(?:\/(\w+))?$/, (m) => {
     <div class="sp-head"><h1>${ADMIN_TITLES[tab]}</h1><div class="sp-acts" id="admActs"></div></div>
     <div id="admBody"><div class="skeleton" style="height:200px;border-radius:18px"></div></div>
   </div>`;
-  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos,
+  const fn = { "": adminStats, users: adminUsers, shops: adminShops, orders: adminOrders, videos: adminVideos, catalog: adminCatalog,
     moderation: adminModeration, reports: adminReports, verify: adminVerify, log: adminLog, system: adminSystem }[tab];
   adminReload = null;
   paintUnread();
@@ -254,6 +254,7 @@ const LOG_ACTION = {
   "video.category": "Video kategoriyasini o'zgartirdi", "video.delete": "Videoni o'chirdi",
   "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
   "settings.update": "API kalitlarini o'zgartirdi",
+  "category.create": "Kategoriya qo'shdi", "category.edit": "Kategoriyani tahrirladi", "category.delete": "Kategoriyani o'chirdi",
   "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",
   "item.approve": "Mahsulotni tasdiqladi", "item.reject": "Mahsulotni rad etdi",
   "complaint.dismiss": "E'lon shikoyatini rad etdi", "complaint.hide": "Shikoyat bo'yicha e'lonni olib tashladi",
@@ -679,6 +680,89 @@ async function adminVideos(box) {
       try { await api(`/api/videos/${v.id}`, { method: "DELETE" }); toast("O'chirildi"); await load(); }
       catch (err) { toast(err.message); }
     }
+  });
+}
+
+/* catalogue: categories and their sections — names (uz / ru / en), order, add, delete.
+   Keys never change, so videos keep their category; a deleted category's videos go to «Boshqa». */
+const catOpen = new Set();
+async function adminCatalog(box) {
+  const tree = await api("/api/admin/categories");
+  $("#admActs").innerHTML = `<button class="btn btn-primary sm" id="catAdd">${icon("plus", 16)} Kategoriya qo'shish</button>`;
+  const reload = async () => { await refreshCats().catch(() => {}); await adminCatalog(box); };
+  $("#catAdd").onclick = () => catDialog(null, null, reload);
+  const movable = tree.filter((n) => n.key !== "boshqa");
+  const acts = (n, i, len, fixed) => `<span class="cat-acts">
+      ${fixed ? "" : `<button type="button" class="icon-btn sm" data-move="-1" ${i === 0 ? "disabled" : ""} title="Yuqoriga" aria-label="Yuqoriga">${I.up}</button>
+      <button type="button" class="icon-btn sm" data-move="1" ${i === len - 1 ? "disabled" : ""} title="Pastga" aria-label="Pastga">${I.down}</button>`}
+      <button type="button" class="icon-btn sm" data-edit title="Tahrirlash" aria-label="Tahrirlash">${I.edit}</button>
+      ${fixed ? "" : `<button type="button" class="icon-btn sm danger" data-del title="O'chirish" aria-label="O'chirish">${I.trash}</button>`}
+    </span>`;
+  const names = (n) => `<span class="cat-name"><b translate="no">${esc(n.name)}</b>
+      <small translate="no">${esc([n.ru, n.en].filter(Boolean).join(" · ")) || `<i>${tr("tarjima yo'q")}</i>`}</small></span>`;
+  box.innerHTML = `<p class="sub">Kategoriya va bo'limlar sayt katalogida, chap menyuda va video qo'shish formasida ko'rinadi. Kalitlar o'zgarmaydi — nomni o'zgartirsangiz, videolar o'z joyida qoladi.</p>
+    <div class="cat-list">${tree.map((n) => {
+      const fixed = n.key === "boshqa", i = movable.indexOf(n);
+      return `<details class="cat-box" data-id="${n.id}" ${catOpen.has(n.id) ? "open" : ""}>
+        <summary class="cat-row" data-id="${n.id}"><span class="cat-chev">›</span>${names(n)}
+          <span class="cat-n">${fmtNum(n.subs.length)} <span>bo'lim</span> · ${fmtNum(n.videos)} <span>video</span></span>${acts(n, i, movable.length, fixed)}</summary>
+        ${n.subs.map((x, j) => `<div class="cat-row sub" data-id="${x.id}" data-parent="${n.id}">${names(x)}
+          <span class="cat-n">${fmtNum(x.videos)} <span>video</span></span>${acts(x, j, n.subs.length, false)}</div>`).join("")}
+        ${fixed ? `<div class="cat-row sub muted">Bu kategoriyaga bo'lim qo'shilmaydi va u o'chirilmaydi</div>`
+          : `<button type="button" class="cat-addsub" data-addsub="${n.id}">${icon("plus", 16)} Bo'lim qo'shish</button>`}
+      </details>`;
+    }).join("")}</div>`;
+  const find = (id) => { for (const n of tree) { if (n.id === id) return [n, null]; const x = n.subs.find((s) => s.id === id); if (x) return [x, n]; } return [null, null]; };
+  box.querySelectorAll(".cat-box").forEach((d) => d.addEventListener("toggle", () => { const id = +d.dataset.id; d.open ? catOpen.add(id) : catOpen.delete(id); }));
+  box.onclick = async (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    e.preventDefault();   // a button inside <summary> must not fold the category
+    if (b.dataset.addsub) { catOpen.add(+b.dataset.addsub); return catDialog(null, find(+b.dataset.addsub)[0], reload); }
+    const [n, parent] = find(+b.closest("[data-id]").dataset.id);
+    if (!n) return;
+    if ("edit" in b.dataset) return catDialog(n, parent, reload);
+    if (b.dataset.move) {
+      await withBusy(b, () => post(`/api/admin/categories/${n.id}/move`, { dir: +b.dataset.move }).then(reload)).catch((ex) => toast(ex.message));
+      return;
+    }
+    if ("del" in b.dataset) {
+      const what = parent ? `«${n.name}» bo'limi` : `«${n.name}» kategoriyasi${n.subs.length ? ` (${n.subs.length} ta bo'limi bilan)` : ""}`;
+      const tail = n.videos ? (parent ? ` ${n.videos} ta video bo'limsiz qoladi.` : ` ${n.videos} ta video «Boshqa» ga o'tadi.`) : "";
+      if (!confirm(`${what} o'chirilsinmi?${tail}`)) return;
+      try { await post(`/api/admin/categories/${n.id}`, {}, "DELETE"); toast("O'chirildi"); await reload(); }
+      catch (ex) { toast(ex.message); }
+    }
+  };
+}
+
+function catDialog(node, parent, done) {
+  const dlg = modal(`<form class="form" id="catForm" novalidate>
+    <h2>${node ? (parent ? "Bo'limni tahrirlash" : "Kategoriyani tahrirlash") : parent ? "Yangi bo'lim" : "Yangi kategoriya"}</h2>
+    ${parent ? `<p class="sub">Kategoriya: <b translate="no">${esc(parent.name)}</b></p>` : ""}
+    <div class="field"><label for="cfName">Nomi (o'zbekcha) *</label><input id="cfName" name="name" maxlength="60" required value="${esc(node?.name || "")}" placeholder="Masalan: Uy hayvonlari"></div>
+    <div class="row2">
+      <div class="field"><label for="cfRu">Ruscha nomi</label><input id="cfRu" name="nameRu" maxlength="60" value="${esc(node?.ru || "")}" translate="no"></div>
+      <div class="field"><label for="cfEn">Inglizcha nomi</label><input id="cfEn" name="nameEn" maxlength="60" value="${esc(node?.en || "")}" translate="no"></div>
+    </div>
+    ${node ? `<small class="hint"><span>Kalit (o'zgarmaydi):</span> <code translate="no">${esc(node.key)}</code></small>` : ""}
+    <small class="hint">Tarjima bo'sh bo'lsa, o'zbekcha nomi ko'rinadi.</small>
+    <div class="form-error"></div>
+    <button class="btn btn-primary big" type="submit">Saqlash</button>
+  </form>`);
+  const f = dlg.querySelector("#catForm");
+  f.name.focus();
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value.trim(), nameRu: f.nameRu.value.trim(), nameEn: f.nameEn.value.trim() };
+    if (body.name.length < 2) return formError(f, "Nomini kiriting");
+    if (!node && parent) body.parentId = parent.id;
+    withBusy(e.submitter, async () => {
+      try {
+        await (node ? post(`/api/admin/categories/${node.id}`, body, "PUT") : post("/api/admin/categories", body));
+        dlg.close(); toast("Saqlandi"); done();
+      } catch (ex) { formError(f, ex.message); }
+    });
   });
 }
 

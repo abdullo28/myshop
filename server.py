@@ -27,6 +27,7 @@ import pos  # noqa: F401  (the register: shifts, sales, returns, customers' debt
 import finance  # noqa: F401  (profit, expenses, ABC analysis, Excel)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import settings  # noqa: F401  (API keys entered in the admin panel)
+import catalog  # noqa: F401  (categories and sections, edited in the admin panel)
 import audit  # noqa: F401  (admin actions log)
 import moderation  # noqa: F401  (listings queue, banned words)
 import trust  # noqa: F401  (complaints about listings, seller verification)

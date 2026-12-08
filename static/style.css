@@ -66,6 +66,28 @@ svg { display: block; }
 .side-cats { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--line); }
 .side-cats h4 { margin: 10px 12px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .side-cats a { padding: 7px 12px; border-radius: 10px; font-size: 14px; color: var(--muted); }
+/* admin: catalogue */
+.cat-list { display: grid; gap: 10px; margin-top: 14px; }
+.cat-box { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.cat-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; min-height: 56px; }
+summary.cat-row { cursor: pointer; list-style: none; }
+summary.cat-row::-webkit-details-marker { display: none; }
+summary.cat-row:hover { background: var(--surface-2); }
+.cat-chev { width: 14px; font-size: 20px; line-height: 1; color: var(--muted); transition: transform .15s; }
+.cat-box[open] .cat-chev { transform: rotate(90deg); }
+.cat-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.cat-name b { font-weight: 600; }
+.cat-name small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-row.sub { padding-left: 40px; border-top: 1px solid var(--line); min-height: 50px; }
+.cat-row.sub.muted { font-size: 13px; color: var(--muted); }
+.cat-n { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.cat-acts { display: flex; gap: 2px; }
+.cat-acts .icon-btn[disabled] { opacity: .3; cursor: default; }
+.cat-acts .icon-btn.danger:hover { color: #e5484d; }
+.cat-addsub { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 40px; border: 0; border-top: 1px dashed var(--line);
+  background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.cat-addsub:hover { color: var(--text); background: var(--surface-2); }
+@media (max-width: 640px) { .cat-n { display: none; } .cat-row.sub, .cat-addsub { padding-left: 26px; } }
 .side-subs { display: grid; gap: 1px; margin: 2px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--line); }
 .side-subs a { padding: 5px 10px; font-size: 13px; }
 .side-cats a:hover, .side-cats a.active { background: var(--surface); color: var(--text); }

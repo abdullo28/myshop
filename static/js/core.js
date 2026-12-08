@@ -177,6 +177,10 @@ const state = {
 };
 
 /* ================================================================ categories (two levels) */
+/* the server sends [{key, name, ru, en, subs: [...]}] (edited in the admin panel); kept as [key, name, [[key, name]]] in the UI language */
+const catLoc = (n) => (LANG === "ru" && n.ru) || (LANG === "en" && n.en) || n.name;
+const setCatTree = (tree) => { state.catTree = (tree || []).map((c) => [c.key, catLoc(c), c.subs.map((x) => [x.key, catLoc(x)])]); };
+const refreshCats = async () => setCatTree(await api("/api/categories"));
 const catNode = (k) => state.catTree.find((c) => c[0] === k);
 const catName = (k) => catNode(k)?.[1] || k || "";
 const subName = (k, sub) => catNode(k)?.[2].find((x) => x[0] === sub)?.[1] || "";
@@ -471,7 +475,7 @@ async function boot() {
   const [config, me] = await Promise.all([api("/api/config"), api("/api/me").catch(() => ({ user: null }))]);
   state.config = config;
   state.categories = config.categories;
-  state.catTree = config.categoryTree || [];
+  setCatTree(config.categoryTree);
   state.me = me.user;
   if (state.me && typeof refreshUnread === "function") refreshUnread();
 }
@@ -555,6 +559,7 @@ const ADMIN_NAV = [
   { path: "/admin/shops", label: "Do'konlar", icon: "store" },
   { path: "/admin/orders", label: "Buyurtmalar", icon: "orders", when: () => !classifieds() && isAdmin() },
   { path: "/admin/videos", label: "Videolar", icon: "feed" },
+  { path: "/admin/catalog", label: "Katalog", icon: "explore", when: isAdmin },
   { path: "/admin/moderation", label: "Moderatsiya", icon: "check", badge: "moderation" },
   { path: "/admin/reports", label: "Shikoyatlar", icon: "shield", badge: "reports" },
   { path: "/admin/verify", label: "Tasdiqlash arizalari", icon: "store", badge: "verify" },
