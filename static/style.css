@@ -563,8 +563,13 @@ html.side-mini .side-head { flex-direction: column; gap: 10px; }
 .logo-mark.big { width: 64px; height: 64px; border-radius: 18px; }
 .logo-mark.big svg { width: 32px; height: 32px; }
 .auth-btns { display: grid; gap: 12px; justify-items: center; margin: 8px 0; min-height: 10px; }
-.dev-login { width: 100%; text-align: left; border-top: 1px dashed var(--line); padding-top: 16px; }
-.dev-note { font-size: 12px; color: #facc15; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.auth-seg { width: 100%; }
+.auth-seg button { flex: 1; }
+.auth-form { width: 100%; text-align: left; }
+.auth-form:not([data-mode="register"]) .reg-only { display: none; }
+.auth-form .hint { margin: -4px 0 0; }
+.auth-or { width: 100%; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .fine { color: var(--muted); font-size: 12px; margin: 0; }
 
 /* profile */

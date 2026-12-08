@@ -4,6 +4,7 @@ Faqat Python standart kutubxonasi ishlatiladi (o'rnatish shart emas):
     py server.py                      # http://localhost:8000
     py server.py --dev                # lokal sinov: pochta bilan parolsiz kirish yoqiladi
     py server.py make-admin EMAIL     # foydalanuvchini admin qilish (yoki Telegram ID)
+    py server.py set-password EMAIL   # hisobga parol o'rnatish (pochta + parol bilan kirish uchun)
 Sozlamalar: README.md
 """
 
@@ -277,10 +278,28 @@ def make_admin(who):
     print("Tayyor: admin qilindi." if cur.rowcount else "Topilmadi: avval saytga shu hisob bilan kiring.")
 
 
+def set_password(email):
+    import getpass
+    db.init()
+    c = db.connect()
+    if not c.execute("SELECT 1 FROM users WHERE email=?", (email.lower(),)).fetchone():
+        return print("Topilmadi: bunday pochtali foydalanuvchi yo'q.")
+    password = getpass.getpass("Yangi parol: ")
+    if (problem := auth.password_problem(password)):
+        return print(problem)
+    if getpass.getpass("Parolni takrorlang: ") != password:
+        return print("Parollar mos kelmadi.")
+    c.execute("UPDATE users SET password_hash=? WHERE email=?", (auth.hash_password(password), email.lower()))
+    c.commit()
+    print("Tayyor: parol o'rnatildi.")
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] == ["make-admin"] and len(args) == 2:
         return make_admin(args[1])
+    if args[:1] == ["set-password"] and len(args) == 2:
+        return set_password(args[1])
     auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
     db.init()
     social.start_worker()   # after db.init: the worker reads the videos table

@@ -10,7 +10,7 @@ function loginPage(params, admin = false) {
   const next = params.get("next") || (admin ? "/admin" : "/");
   if (state.me && (!admin || isStaff())) return navigate(next, true);
   const cfg = state.config;
-  const none = !cfg.googleClientId && !cfg.telegramBot && !cfg.devLogin;
+  const social = !admin && (cfg.googleClientId || cfg.telegramBot);
   if (admin && state.me) {   // signed in, but not as staff
     app.innerHTML = `<div class="auth-wrap"><div class="auth-card admin-auth">
       <span class="logo-mark big adm">${I.shield}</span>
@@ -28,17 +28,19 @@ function loginPage(params, admin = false) {
     <p class="sub">Faqat administrator va moderatorlar uchun.</p>` : `<span class="logo-mark big">${I.myshop}</span>
     <h1>myshop.uz ga kirish</h1>
     <p class="sub">Buyurtma berish, do'konlarga obuna bo'lish va o'z do'koningizni ochish uchun kiring.</p>`}
+    ${admin ? "" : `<div class="seg auth-seg"><button type="button" data-mode="login" class="on">Kirish</button><button type="button" data-mode="register">Ro'yxatdan o'tish</button></div>`}
+    <form class="form auth-form" id="authForm" data-mode="login">
+      <div class="field reg-only"><label>Ism</label><input name="name" maxlength="60" autocomplete="name" placeholder="Ismingiz"></div>
+      <div class="field"><label>Pochta</label><input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="siz@gmail.com"></div>
+      <div class="field"><label>Parol</label><input name="password" type="password" required maxlength="200" autocomplete="current-password"></div>
+      <p class="hint reg-only">Kamida 8 belgi, harf va raqam aralash.</p>
+      <button class="btn btn-primary" type="submit">Kirish</button>
+    </form>
+    ${social ? `<div class="auth-or"><span>yoki</span></div>
     <div class="auth-btns">
-      ${cfg.telegramBot ? '<div id="tgLogin" class="tg-slot"></div>' : ""}
       ${cfg.googleClientId ? '<div id="gLogin" class="g-slot"></div>' : ""}
-    </div>
-    ${cfg.devLogin ? `<form class="form dev-login" id="devForm">
-        <div class="dev-note">Sinov rejimi (--dev): parolsiz kirish</div>
-        <div class="field"><label>Pochta</label><input name="email" type="email" required placeholder="siz@gmail.com"></div>
-        <div class="field"><label>Ism</label><input name="name" maxlength="60" placeholder="Ismingiz"></div>
-        <button class="btn btn-primary">Kirish</button>
-      </form>` : ""}
-    ${none ? `<p class="form-error show">Kirish usullari hali sozlanmagan. Administrator README.md bo'yicha GOOGLE_CLIENT_ID va TELEGRAM_BOT_TOKEN ni o'rnatishi kerak.</p>` : ""}
+      ${cfg.telegramBot ? '<div id="tgLogin" class="tg-slot"></div>' : ""}
+    </div>` : ""}
     ${admin ? "" : `<p class="fine">Kirish orqali siz <a href="/terms" data-link>Foydalanuvchi shartnomasi</a> va <a href="/privacy" data-link>Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>`}
   </div></div>`;
 
@@ -49,7 +51,27 @@ function loginPage(params, admin = false) {
     navigate(next, true);
   };
 
-  if (cfg.telegramBot) {
+  const form = $("#authForm");
+  const setMode = (mode) => {
+    form.dataset.mode = mode;
+    form.name.required = mode === "register";
+    form.password.autocomplete = mode === "register" ? "new-password" : "current-password";
+    form.querySelector("button[type=submit]").textContent = mode === "register" ? "Ro'yxatdan o'tish" : "Kirish";
+    $$(".auth-seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    formError(form, "");
+  };
+  $$(".auth-seg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  if (!admin && params.get("mode") === "register") setMode("register");
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const reg = form.dataset.mode === "register";
+    const body = { email: form.email.value.trim(), password: form.password.value };
+    if (reg) body.name = form.name.value.trim();
+    withBusy(form.querySelector("button[type=submit]"), () =>
+      post(reg ? "/api/auth/register" : "/api/auth/login", body).then(done).catch((err) => formError(form, err.message)));
+  });
+
+  if (cfg.telegramBot && social) {
     window.onTelegramAuth = (user) => post("/api/auth/telegram", user).then(done).catch((err) => toast(err.message));
     const sc = document.createElement("script");
     sc.async = true;
@@ -62,7 +84,7 @@ function loginPage(params, admin = false) {
     sc.dataset.lang = LANG;
     $("#tgLogin").appendChild(sc);
   }
-  if (cfg.googleClientId) {
+  if (cfg.googleClientId && social) {
     const init = () => {
       google.accounts.id.initialize({
         client_id: cfg.googleClientId,
@@ -79,12 +101,6 @@ function loginPage(params, admin = false) {
       document.head.appendChild(sc);
     }
   }
-  $("#devForm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const f = e.target;
-    withBusy(f.querySelector("button"), () =>
-      post("/api/auth/dev", { email: f.email.value, name: f.name.value }).then(done).catch((err) => formError(f, err.message)));
-  });
 }
 
 /* ================================================================ profile */
@@ -106,6 +122,19 @@ page(/^\/profile$/, () => {
         <button class="btn btn-primary">Saqlash</button>
       </section>
     </form>
+    ${me.email ? `<form class="form" id="pwForm" style="margin-top:18px">
+      <section class="fsec">
+        <h3>${me.hasPassword ? "Parolni o'zgartirish" : "Parol o'rnatish"}</h3>
+        ${me.hasPassword ? "" : `<p class="hint">Parol o'rnatsangiz, pochta va parol bilan ham kira olasiz.</p>`}
+        <input type="email" name="username" value="${esc(me.email)}" autocomplete="username" hidden>
+        <div class="row2">
+          ${me.hasPassword ? `<div class="field"><label>Joriy parol</label><input name="current" type="password" required autocomplete="current-password"></div>` : ""}
+          <div class="field"><label>Yangi parol</label><input name="password" type="password" required autocomplete="new-password"></div>
+        </div>
+        <p class="hint">Kamida 8 belgi, harf va raqam aralash.</p>
+        <button class="btn btn-primary">Saqlash</button>
+      </section>
+    </form>` : ""}
     <section class="fsec" style="margin-top:18px">
       <div class="quick-links">
         <a class="btn" href="/orders" data-link>${icon("orders")} Buyurtmalarim</a>
@@ -117,6 +146,19 @@ page(/^\/profile$/, () => {
     </section>
   </div>`;
   $("#logoutBtn").addEventListener("click", logout);
+  $("#pwForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target;
+    withBusy(f.querySelector("button"), async () => {
+      try {
+        await post("/api/me/password", { current: f.current?.value || "", password: f.password.value });
+        const first = !state.me.hasPassword;
+        state.me.hasPassword = true;
+        toast(first ? "Parol o'rnatildi" : "Parol o'zgartirildi");
+        if (first) route(); else { f.reset(); formError(f, ""); }
+      } catch (err) { formError(f, err.message); }
+    });
+  });
   $("#profForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const f = e.target;

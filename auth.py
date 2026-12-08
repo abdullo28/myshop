@@ -67,6 +67,67 @@ def destroy_session(c, token):
     c.execute("UPDATE sessions SET expires_at=? WHERE token=?", (int(time.time()), token))
 
 
+# ---------------------------------------------------------------- passwords
+PBKDF2_ITERS = 240_000
+MIN_PASSWORD = 8
+
+
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ITERS).hex()
+    return f"pbkdf2${PBKDF2_ITERS}${salt}${h}"
+
+
+def check_password(stored, password):
+    try:
+        algo, iters, salt, h = (stored or "").split("$")
+        if algo != "pbkdf2":
+            return False
+        got = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iters)).hex()
+    except ValueError:
+        return False
+    return hmac.compare_digest(got, h)
+
+
+def password_problem(password):
+    if len(password) < MIN_PASSWORD:
+        return f"Parol kamida {MIN_PASSWORD} belgidan iborat bo'lsin"
+    if len(password) > 200:
+        return "Parol juda uzun"
+    if password.isdigit() or password.isalpha():
+        return "Parolda harf ham, raqam ham bo'lsin"
+    return None
+
+
+# failed sign-ins per key: 10 per email (50 per IP) in 15 minutes
+_FAILS = {}
+_FAILS_LOCK = threading.Lock()
+FAIL_LIMIT, FAIL_WINDOW = 10, 900
+
+
+def too_many_fails(*keys):
+    cutoff = time.time() - FAIL_WINDOW
+    with _FAILS_LOCK:
+        for k in keys:
+            _FAILS[k] = [t for t in _FAILS.get(k, []) if t > cutoff]
+            # many users can share one IP (mobile NAT), so an IP gets a looser limit
+            if len(_FAILS[k]) >= FAIL_LIMIT * (5 if k.startswith("ip:") else 1):
+                return True
+    return False
+
+
+def note_fail(*keys):
+    with _FAILS_LOCK:
+        for k in keys:
+            _FAILS.setdefault(k, []).append(time.time())
+
+
+def clear_fails(*keys):
+    with _FAILS_LOCK:
+        for k in keys:
+            _FAILS.pop(k, None)
+
+
 # ---------------------------------------------------------------- users
 def upsert_user(c, *, key, value, email="", name="", avatar="", tg_username=""):
     """Find a user by key (google_sub | tg_id | email) or create one. Returns the row."""

@@ -137,6 +137,7 @@ def user_json(c, u):
         "id": u["id"], "name": u["name"], "email": u["email"], "tgUsername": u["tg_username"],
         "hasTelegram": u["tg_id"] is not None, "avatar": u["avatar"], "phone": u["phone"],
         "role": u["role"], "blocked": bool(u["blocked"]), "createdAt": u["created_at"],
+        "hasPassword": bool(u["password_hash"]),
         "shop": {**dict(shop), "member": member, "memberRole": mrole} if shop else None,
     }
 
@@ -619,12 +620,73 @@ def login_telegram(req):
                   tg_username=info["username"])
 
 
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]{2,}")
+
+
+@route("POST", r"/api/auth/register")
+def register(req):
+    name = s(req.body.get("name"), 60)
+    email = s(req.body.get("email"), 120).lower()
+    password = str(req.body.get("password") or "")
+    if len(name) < 2:
+        fail("Ismingizni kiriting")
+    if not EMAIL_RE.fullmatch(email):
+        fail("Pochta manzili noto'g'ri")
+    if (problem := auth.password_problem(password)):
+        fail(problem)
+    if auth.too_many_fails("reg:" + req.ip):
+        fail("Juda ko'p urinish. 15 daqiqadan keyin qayta urinib ko'ring.", 429)
+    if req.c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+        auth.note_fail("reg:" + req.ip)
+        fail("Bu pochta allaqachon ro'yxatdan o'tgan. «Kirish» bo'limidan foydalaning.", 409)
+    user = auth.upsert_user(req.c, key="email", value=email, email=email, name=name)
+    req.c.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(password), user["id"]))
+    return 201, login_response(req, req.c.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
+
+
+@route("POST", r"/api/auth/login")
+def login_password(req):
+    email = s(req.body.get("email"), 120).lower()
+    password = str(req.body.get("password") or "")
+    keys = ("ip:" + req.ip, "em:" + email)
+    if auth.too_many_fails(*keys):
+        fail("Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urinib ko'ring.", 429)
+    row = req.c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone() if email else None
+    if row is not None and not row["password_hash"]:
+        fail("Bu hisobga parol o'rnatilmagan. Google yoki Telegram orqali kiring.", 403)
+    if row is None or not auth.check_password(row["password_hash"], password[:200]):
+        auth.note_fail(*keys)
+        fail("Pochta yoki parol noto'g'ri", 403)
+    auth.clear_fails(*keys)
+    return _login(req, key="email", value=email, email=email)
+
+
+@route("POST", r"/api/me/password", role="user")
+def change_password(req):
+    current = str(req.body.get("current") or "")
+    password = str(req.body.get("password") or "")
+    u = req.user
+    if not u["email"]:
+        fail("Parol o'rnatish uchun hisobda pochta manzili bo'lishi kerak")
+    if u["password_hash"]:
+        keys = ("pw:" + str(u["id"]),)
+        if auth.too_many_fails(*keys):
+            fail("Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urinib ko'ring.", 429)
+        if not auth.check_password(u["password_hash"], current[:200]):
+            auth.note_fail(*keys)
+            fail("Joriy parol noto'g'ri", 403)
+    if (problem := auth.password_problem(password)):
+        fail(problem)
+    req.c.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(password), u["id"]))
+    return {"ok": True}
+
+
 @route("POST", r"/api/auth/dev")
 def login_dev(req):
     if not auth.DEV_LOGIN:
         fail("Topilmadi", 404)
     email = s(req.body.get("email"), 120).lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", email):
+    if not EMAIL_RE.fullmatch(email):
         fail("Pochta manzili noto'g'ri")
     return _login(req, key="email", value=email, email=email, name=s(req.body.get("name"), 60) or email.split("@")[0])
 
