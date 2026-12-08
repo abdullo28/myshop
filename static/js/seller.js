@@ -1047,6 +1047,7 @@ async function sellerVideos(box) {
     box.innerHTML = vids.length ? `<div class="grid">${vids.map((v) => `<div class="card-wrap">${cardHtml(v)}
         ${v.moderation === "pending" ? '<span class="vmod pending">Tekshiruvda</span>'
           : v.moderation === "rejected" ? `<span class="vmod rejected" title="${esc(v.modReason || "")}">Rad etildi${v.modReason ? ": " + esc(v.modReason) : ""}</span>` : ""}
+        <a class="icon-btn edit-video" href="/add?edit=${v.id}" data-link title="${tr("Tahrirlash")}" aria-label="${tr("Tahrirlash")}">${I.edit}</a>
         <button class="icon-btn del-video" data-vid="${v.id}" title="O'chirish">${I.trash}</button>
         ${v.source === "myshop" ? `<div class="vposts">${postChips(v.posts)}
           ${social ? `<button type="button" class="pchip add" data-pub="${v.id}">${icon("share", 14)} Joylash</button>` : ""}</div>` : ""}
@@ -1193,21 +1194,32 @@ async function socialSettings(el) {
 }
 
 /* ================================================================ add video */
-page(/^\/add$/, async () => {
+page(/^\/add$/, async (m, params) => {
   const cats = state.categories;
   const shop = state.me.shop;
-  const [myItems, social] = await Promise.all([
+  const editId = Number(params?.get("edit")) || 0;   // /add?edit=ID — the same form edits a video
+  const [myItems, social, mine] = await Promise.all([
     shop ? api("/api/seller/items").catch(() => []) : [],
-    shop ? api("/api/social").catch(() => null) : null,
+    shop && !editId ? api("/api/social").catch(() => null) : null,
+    editId ? api("/api/seller/videos").catch(() => []) : [],
   ]);
+  const ev = editId ? mine.find((v) => v.id === editId) : null;
+  if (editId && !ev) return renderMessage("🎬", "Video topilmadi");
+  const evThumb = ev && (ev.poster || (ev.source === "youtube" ? `https://i.ytimg.com/vi/${ev.videoId}/hqdefault.jpg` : ""));
   const maxMb = social?.maxMb || 300;
   app.innerHTML = `
   <div class="form-wrap">
-    <h1>Video qo'shish</h1>
-    <p>Videoni myshop.uz'ga yuklang yoki Instagram Reels / YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating.</p>
+    <h1>${ev ? "Videoni tahrirlash" : "Video qo'shish"}</h1>
+    <p>${ev ? "Sarlavha, tavsif, kategoriya va videodagi mahsulotlarni o'zgartiring. Videoning o'zi almashmaydi." : "Videoni myshop.uz'ga yuklang yoki Instagram Reels / YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating."}</p>
     <form class="form" id="addForm" novalidate>
       <section class="fsec">
         <h2>Video</h2>
+        ${ev ? `<div class="vedit-cur">
+          <span class="vedit-th">${evThumb ? `<img src="${esc(evThumb)}" alt="" referrerpolicy="no-referrer">` : icon("feed", 28)}</span>
+          <span class="vedit-t"><b>${esc({ myshop: "myshop.uz video", youtube: "YouTube Shorts", instagram: "Instagram Reels" }[ev.source] || ev.source)}</b>
+            <small>${tr("Video almashtirib bo'lmaydi — kerak bo'lsa, yangi video qo'shing")}</small>
+            <a href="/v/${ev.id}" data-link>${tr("Videoni ko'rish")} ›</a></span></div>` : ""}
+        <div ${ev ? "hidden" : ""}>
         <div class="seg" id="vmode"><button type="button" data-m="file" class="on">Fayl yuklash</button><button type="button" data-m="link">Havola</button></div>
         <div class="field" id="fileBox">
           <label class="vdrop" id="vdrop">
@@ -1232,6 +1244,7 @@ page(/^\/add$/, async () => {
           <label for="videoUrl">Video havolasi *</label>
           <input id="videoUrl" name="videoUrl" type="url" placeholder="https://www.instagram.com/reel/… yoki https://youtube.com/shorts/…">
           <div class="preview" id="preview"></div>
+        </div>
         </div>
         <div class="field"><label for="title">Video sarlavhasi *</label>
           <input id="title" name="title" maxlength="120" required placeholder="Masalan: Yangi yil uchun kechki obrazlar"></div>
@@ -1259,7 +1272,7 @@ page(/^\/add$/, async () => {
           : `<div class="notice">Hali mahsulot yo'q. <a href="/seller/items" data-link>Mahsulot qo'shing</a>, keyin videoga biriktirasiz.</div>`}
       </section>` : `<div class="notice">${icon("store", 18)} Xaridorlar sizdan to'g'ridan-to'g'ri buyurtma berishi uchun <a href="/open-shop" data-link>do'kon oching</a>.</div>`}
 
-      ${shop ? `<section class="fsec" id="pubSec">
+      ${shop && !ev ? `<section class="fsec" id="pubSec">
         <h2>Ijtimoiy tarmoqlarga ham joylash <span class="hint">bir marta yuklab, hammasiga</span></h2>
         <div class="pub-nets" id="pubNets"></div>
         <div class="field"><label for="caption">Post matni</label>
@@ -1268,7 +1281,8 @@ page(/^\/add$/, async () => {
       </section>` : ""}
 
       <div class="form-error" id="formError"></div>
-      <button class="btn btn-primary big" type="submit" id="submitBtn">Joylashtirish</button>
+      <div class="vedit-acts">${ev ? `<a class="btn big" href="/seller/videos" data-link>Bekor qilish</a>` : ""}
+        <button class="btn btn-primary big" type="submit" id="submitBtn">${ev ? "Saqlash" : "Joylashtirish"}</button></div>
     </form>
   </div>`;
 
@@ -1328,7 +1342,26 @@ page(/^\/add$/, async () => {
     </div>`);
     renumber();
   };
-  if (!state.me.shop || !myItems.length) addProd();
+  if (ev) {   // fill the form with the video being edited
+    const f = $("#addForm");
+    f.title.value = ev.title || "";
+    f.author.value = ev.author || "";
+    f.description.value = ev.description || "";
+    if (cats.includes(ev.category)) f.category.value = ev.category;
+    for (const p of ev.products || []) {
+      if (p.kind === "myshop" && p.itemId) { picked.add(p.itemId); continue; }
+      addProd();
+      const c = $$(".pcard", list).at(-1);
+      c.querySelector(".p-url").value = p.url || "";
+      c.querySelector(".p-title").value = p.title || "";
+      c.querySelector(".p-shop").value = p.shop || "";
+      c.querySelector(".p-price").value = p.price ? fmtMoney(p.price) : "";
+      c.querySelector(".p-old").value = p.oldPrice ? fmtMoney(p.oldPrice) : "";
+      c.querySelector(".p-image").value = p.image || "";
+      c.querySelector(".p-url").dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    drawPick();
+  } else if (!state.me.shop || !myItems.length) addProd();
   $("#addProd").addEventListener("click", addProd);
   list.addEventListener("click", (e) => {
     if (!e.target.closest(".rm")) return;
@@ -1497,6 +1530,18 @@ page(/^\/add$/, async () => {
       title: f.title.value.trim(), category: f.category.value,
       description: f.description.value.trim(), author: f.author.value.trim(), products,
     };
+    if (ev) {
+      if (payload.title.length < 3) return fail("Video sarlavhasini kiriting");
+      if (!products.length) return fail("Kamida bitta mahsulotni belgilang yoki havola qo'shing");
+      return withBusy($("#submitBtn"), async () => {
+        try {
+          const v = await api("/api/videos/" + ev.id, { method: "PUT", body: JSON.stringify(payload) });
+          toast(v.moderation === "pending" ? "Saqlandi. Video qayta tekshiruvga yuborildi" : "Video saqlandi");
+          state.feed = []; state.grid = []; state.home = [];
+          navigate("/seller/videos");
+        } catch (ex) { fail(ex.message); }
+      });
+    }
     if (mode === "file") {
       if (uploading) return fail("Video hali yuklanmoqda. Biroz kuting");
       if (!upload) return fail("Video faylini tanlang");

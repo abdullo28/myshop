@@ -419,7 +419,63 @@ def create_video(req):
     shop = _team().managed_shop(req.c, req.user)   # the owner's or a manager's shop
     if shop and shop["status"] != "active":
         fail("Do'koningiz bloklangan", 403)
+    products = video_products(req, d, shop)
 
+    author = s(d.get("author"), 60) or (shop["name"] if shop else req.user["name"])
+    import moderation
+    mod, flags = moderation.decide(req, [title, d.get("description"), author])
+    cur = req.c.execute(
+        """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
+           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
+         req.user["id"], shop["id"] if shop else None, poster, mod, flags),
+    )
+    vid = cur.lastrowid
+    if upload and shop and d.get("publish"):
+        import social   # cross-posting to the seller's networks (Telegram / YouTube / Instagram / Facebook)
+        social.queue(req.c, vid, shop["id"], d.get("publish"), s(d.get("caption"), 2200))
+    req.c.executemany(
+        """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
+           VALUES (?,?,?,?,?,?,?,?,?)""", [(vid, *p) for p in products])
+    return 201, fetch_videos(req.c, ["v.id = ?"], (vid,), limit=1, public=False)[0]
+
+
+@route("PUT", r"/api/videos/(\d+)", role="user")
+def update_video(req, vid):
+    """the shop edits its video: title, description, author, category and the products in it (not the video itself)"""
+    v = req.c.execute("SELECT * FROM videos WHERE id=?", (int(vid),)).fetchone()
+    if not v:
+        fail("Video topilmadi", 404)
+    if not (v["user_id"] == req.user["id"] or _team().manages_shop(req.c, req.user, v["shop_id"])):
+        fail("Ruxsat yo'q", 403)
+    d = req.body
+    title = s(d.get("title"), 120)
+    if len(title) < 3:
+        fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
+    category = s(d.get("category"), 40)
+    if category not in CATEGORIES:
+        category = "boshqa"
+    shop = req.c.execute("SELECT * FROM shops WHERE id=?", (v["shop_id"],)).fetchone() if v["shop_id"] else None
+    if shop and shop["status"] != "active":
+        fail("Do'koningiz bloklangan", 403)
+    products = video_products(req, d, shop)
+    description = s(d.get("description"), 1000)
+    author = s(d.get("author"), 60) or v["author"]
+    # new texts (or a rejected video being fixed) go through moderation again
+    if v["moderation"] == "rejected" or [v["title"], v["description"], v["author"]] != [title, description, author]:
+        import moderation
+        moderation.mark(req, "videos", v["id"], *moderation.decide(req, [title, description, author]))
+    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=? WHERE id=?",
+                  (title, description, author, category, v["id"]))
+    req.c.execute("DELETE FROM products WHERE video_id=?", (v["id"],))
+    req.c.executemany(
+        """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
+           VALUES (?,?,?,?,?,?,?,?,?)""", [(v["id"], *p) for p in products])
+    return fetch_videos(req.c, ["v.id = ?"], (v["id"],), limit=1, public=False)[0]
+
+
+def video_products(req, d, shop):
+    """products of a video from the request -> rows for the products table (without video_id)"""
     items_in = d.get("products") or []
     if not isinstance(items_in, list):
         fail("Mahsulotlar ro'yxati noto'g'ri")
@@ -452,24 +508,7 @@ def create_video(req):
                          price, old, image or "", None))
     if not products:
         fail("Kamida bitta mahsulot qo'shing")
-
-    author = s(d.get("author"), 60) or (shop["name"] if shop else req.user["name"])
-    import moderation
-    mod, flags = moderation.decide(req, [title, d.get("description"), author])
-    cur = req.c.execute(
-        """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
-           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
-         req.user["id"], shop["id"] if shop else None, poster, mod, flags),
-    )
-    vid = cur.lastrowid
-    if upload and shop and d.get("publish"):
-        import social   # cross-posting to the seller's networks (Telegram / YouTube / Instagram / Facebook)
-        social.queue(req.c, vid, shop["id"], d.get("publish"), s(d.get("caption"), 2200))
-    req.c.executemany(
-        """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
-           VALUES (?,?,?,?,?,?,?,?,?)""", [(vid, *p) for p in products])
-    return 201, fetch_videos(req.c, ["v.id = ?"], (vid,), limit=1, public=False)[0]
+    return products
 
 
 @route("DELETE", r"/api/videos/(\d+)", role="user")
