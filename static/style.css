@@ -65,7 +65,9 @@ svg { display: block; }
 
 .side-cats { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--line); }
 .side-cats h4 { margin: 10px 12px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.side-cats a { padding: 7px 12px; border-radius: 10px; font-size: 14px; color: var(--muted); text-transform: capitalize; }
+.side-cats a { padding: 7px 12px; border-radius: 10px; font-size: 14px; color: var(--muted); }
+.side-subs { display: grid; gap: 1px; margin: 2px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--line); }
+.side-subs a { padding: 5px 10px; font-size: 13px; }
 .side-cats a:hover, .side-cats a.active { background: var(--surface); color: var(--text); }
 
 .side-foot { margin-top: auto; display: grid; gap: 10px; padding: 12px; font-size: 14px; }
@@ -217,9 +219,12 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: none; padding: 9px 16px; border-radius: 12px; border: 0;
-  background: var(--surface-2); text-transform: capitalize; font-size: 15px; font-weight: 500;
+  background: var(--surface-2); font-size: 15px; font-weight: 500;
 }
 .chip.active { background: var(--text); color: var(--bg); }
+.chips + .sub-chips { padding-top: 0; margin-top: -4px; }
+.sub-chips .chip { padding: 7px 14px; font-size: 14px; background: transparent; border: 1px solid var(--line); }
+.sub-chips .chip.active { background: var(--surface-2); border-color: var(--text); color: var(--text); }
 .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .card {
   position: relative; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: var(--surface-2); display: block;
@@ -793,7 +798,7 @@ dialog.modal.drawer {
 /* language switch */
 .lang-btn { font-size: 14px; font-weight: 800; letter-spacing: .04em; padding: 0 12px; border: 1px solid var(--line); height: 40px; }
 /* Russian: capitalize only the first letter ("Товары для дома", not "Товары Для Дома") */
-html[lang="ru"] .side-cats a, html[lang="ru"] .chip { text-transform: none; }
+
 html[lang="ru"] .side-cats a::first-letter, html[lang="ru"] .chip::first-letter { text-transform: uppercase; }
 .lang-menu { min-width: 200px; }
 .lang-menu button b { display: inline-block; width: 32px; font-size: 13px; color: var(--muted); }

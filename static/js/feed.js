@@ -243,7 +243,7 @@ function showInfo(v) {
        ${sh.subscribed !== undefined ? subscribeBtn(sh) : ""}`
     : `<div class="who-link">${avatarHtml(v.author || "?")}
         <div class="who"><div class="name"><span>${esc(v.author || "Mehmon")}</span></div>
-        <div class="handle">${esc(v.category)}</div></div></div>`;
+        <div class="handle">${esc(catLabel(v))}</div></div></div>`;
   info.innerHTML = `
     <div class="author">${head}${state.me && v.userId === state.me.id ? "" : reportBtn("video", v.id, v.title, "icon-btn sm report-ic")}<button class="sheet-close" data-act="close-sheet" aria-label="Yopish">${I.close}</button></div>
     <div class="box">
@@ -541,22 +541,24 @@ document.addEventListener("keydown", (e) => {
 /* ================================================================ grid pages */
 page(/^\/explore$/, (m, params) => {
   state.category = params.get("c") || "";
+  state.sub = state.category && params.get("s") || "";
   state.q = params.get("q") || "";
   $("#searchInput").value = state.q;
   renderChrome();
-  renderGrid({ title: state.q ? `"${state.q}" bo'yicha natijalar` : "Katalog",
+  renderGrid({ title: state.q ? `"${state.q}" bo'yicha natijalar`
+      : state.category ? catLabel({ category: state.category, subcategory: state.sub }) : "Katalog",
     sub: "Videolardagi mahsulotlarni kategoriya bo'yicha ko'ring", chips: true, sort: "new" });
 });
 page(/^\/popular$/, () => {
-  state.category = ""; state.q = "";
+  state.category = state.sub = ""; state.q = "";
   renderGrid({ title: "Mashhur", sub: "Eng ko'p yoqtirilgan va saqlangan videolar", sort: "popular" });
 });
 page(/^\/saved$/, () => {
-  state.category = ""; state.q = "";
+  state.category = state.sub = ""; state.q = "";
   renderGrid({ title: "Saqlanganlar", sub: "Siz saqlagan videolar shu qurilmada turadi", saved: true });
 });
 page(/^\/subscriptions$/, async () => {
-  state.category = ""; state.q = "";
+  state.category = state.sub = ""; state.q = "";
   await renderGrid({ title: "Obunalar", sub: "Siz obuna bo'lgan do'konlarning videolari", subscribed: true });
   const shops = await api("/api/subscriptions").catch(() => []);
   const box = $("#shopStrip");
@@ -575,9 +577,14 @@ async function renderGrid(opts) {
     <div class="more" id="more"></div>
   </div>`;
   if (opts.chips) {
-    $("#chips").innerHTML = [["", "Hammasi"], ...state.categories.map((c) => [c, c])]
-      .map(([v, l]) => `<a class="chip${v === state.category ? " active" : ""}" data-link href="/explore${v ? "?c=" + encodeURIComponent(v) : ""}${state.q ? (v ? "&" : "?") + "q=" + encodeURIComponent(state.q) : ""}">${esc(l)}</a>`)
+    $("#chips").innerHTML = [["", "Hammasi"], ...state.catTree]
+      .map(([v, l]) => `<a class="chip${v === state.category ? " active" : ""}" data-link href="${exploreHref(v, "", state.q)}">${esc(l)}</a>`)
       .join("");
+    const subs = catNode(state.category)?.[2] || [];
+    if (subs.length) $("#chips").insertAdjacentHTML("afterend", `<div class="chips sub-chips">${[["", "Hammasi"], ...subs]
+      .map(([v, l]) => `<a class="chip${v === state.sub ? " active" : ""}" data-link href="${exploreHref(state.category, v, state.q)}">${esc(l)}</a>`)
+      .join("")}</div>`);
+    $("#chips .active")?.scrollIntoView({ block: "nearest", inline: "center" });
   }
   state.grid = [];
   await loadGrid(opts, true);
@@ -586,6 +593,7 @@ async function renderGrid(opts) {
 async function loadGrid(opts, reset) {
   const params = new URLSearchParams({ offset: reset ? 0 : state.grid.length, sort: opts.sort || "new" });
   if (state.category) params.set("category", state.category);
+  if (state.sub) params.set("sub", state.sub);
   if (state.q) params.set("q", state.q);
   if (opts.saved) params.set("ids", state.saved.join(","));
   if (opts.subscribed) params.set("subscribed", "1");

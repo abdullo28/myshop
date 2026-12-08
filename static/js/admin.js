@@ -628,9 +628,8 @@ async function adminOrders(box) {
 
 async function adminVideos(box) {
   const params = new URLSearchParams(location.search);
-  const cats = state.categories;
   box.innerHTML = `<div class="bar"><input class="bar-search" id="vq" placeholder="Sarlavha, tavsif, muallif yoki do'kon…">
-    <select id="vcat"><option value="">Barcha kategoriyalar</option>${cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select>
+    <select id="vcat"><option value="">Barcha kategoriyalar</option>${state.catTree.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select>
     <select id="vst"><option value="">Hammasi</option><option value="visible">Ko'rinadi</option><option value="hidden" ${params.get("st") === "hidden" ? "selected" : ""}>Yashirilgan</option></select></div>
     <div id="vList"></div>`;
   let vids = [];
@@ -645,7 +644,7 @@ async function adminVideos(box) {
         <td><div class="vcell"><a class="vthumb-sm" href="/v/${v.id}" data-link>${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>
           <div><b>${esc(v.title)}</b><small>#${v.id} · <span translate="no">${SRC[v.source] || v.source}</span> · ${fmtDate(v.createdAt).split(",")[0]}</small></div></div></td>
         <td>${v.shop ? `<a href="/s/${esc(v.shop.slug)}" data-link translate="no">${esc(v.shop.name)}</a>` : `<span translate="no">${esc(v.author || "—")}</span>`}</td>
-        <td>${esc(v.category)}</td>
+        <td>${esc(catLabel(v))}</td>
         <td><small>👁 ${fmtNum(v.views)} · ♥ ${fmtNum(v.likes)} · 🛍 ${v.products.length}</small></td>
         <td>${v.moderation === "pending" ? '<a class="role-tag r-mod" href="/admin/moderation" data-link>Tekshiruvda</a>'
           : v.moderation === "rejected" ? `<span class="role-tag r-hidden" title="${esc(v.modReason || "")}">Rad etilgan</span>`
@@ -659,7 +658,7 @@ async function adminVideos(box) {
   const sel = bulkSelect($("#vList"), () => `
       <button type="button" class="btn sm" data-bulk="hide">Yashirish</button>
       <button type="button" class="btn sm" data-bulk="show">Ko'rsatish</button>
-      <span class="bulk-sep"></span><select data-bulk-arg="category">${cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select>
+      <span class="bulk-sep"></span><select data-bulk-arg="category">${state.catTree.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select>
       <button type="button" class="btn sm" data-bulk="category">Kategoriyani berish</button>
       <span class="bulk-sep"></span><button type="button" class="btn sm danger" data-bulk="delete">O'chirish</button>`,
     async (action, ids, extra) => {
@@ -693,19 +692,18 @@ function editVideo(v, done) {
         <a href="/v/${v.id}" data-link>Lentada ochish</a></div></div>
     <div class="field"><label for="veTitle">Sarlavha *</label><input id="veTitle" name="title" maxlength="120" value="${esc(v.title)}"></div>
     <div class="field"><label for="veDesc">Tavsif</label><textarea id="veDesc" name="description" maxlength="1000" rows="4">${esc(v.description)}</textarea></div>
-    <div class="row2">
-      <div class="field"><label>Muallif</label><input name="author" maxlength="60" value="${esc(v.author)}"></div>
-      <div class="field"><label>Kategoriya</label><select name="category">${state.categories.map((c) => `<option value="${esc(c)}" ${c === v.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-    </div>
+    <div class="field"><label>Muallif</label><input name="author" maxlength="60" value="${esc(v.author)}"></div>
+    <div class="row2">${catFields(v.category, v.subcategory)}</div>
     <label class="agree"><input type="checkbox" name="hidden" ${v.hidden ? "checked" : ""}> <span>Yashirish — video lentada, qidiruvda va do'kon sahifasida ko'rinmaydi</span></label>
     <div class="form-error"></div>
     <button class="btn btn-primary big" type="submit">Saqlash</button>
   </form>`);
+  bindCatFields(dlg.querySelector("#veForm"));
   dlg.querySelector("#veForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const f = e.target;
     const body = { title: f.title.value.trim(), description: f.description.value.trim(), author: f.author.value.trim(),
-      category: f.category.value, hidden: f.hidden.checked };
+      category: f.category.value, subcategory: f.subcategory.value, hidden: f.hidden.checked };
     if (body.title.length < 3) return formError(f, "Video sarlavhasini kiriting");
     withBusy(e.submitter, async () => {
       try { await post(`/api/admin/videos/${v.id}`, body, "PUT"); dlg.close(); toast("Saqlandi"); done(); }
@@ -801,7 +799,7 @@ function modCard(r) {
       : thumb(v) ? `<a href="/v/${v.id}" data-link><img src="${esc(thumb(v))}" alt="" loading="lazy"></a>` : I.instagram;
     return `<div class="mod-card" data-mid="${r.id}">${chk}<div class="mod-media">${media}</div>
       <div class="mod-body">
-        <div class="mod-top"><b translate="no">${markFlags(v.title, r.flags)}</b><small class="muted">#${v.id} · ${esc(v.category)} · ${timeAgo(v.createdAt)}</small></div>
+        <div class="mod-top"><b translate="no">${markFlags(v.title, r.flags)}</b><small class="muted">#${v.id} · ${esc(catLabel(v))} · ${timeAgo(v.createdAt)}</small></div>
         <div class="mod-who">${v.shop ? `<a href="/s/${esc(v.shop.slug)}" data-link translate="no">${esc(v.shop.name)}</a>` : `<span translate="no">${esc(v.author || "—")}</span>`}
           ${v.userId ? `<button class="link" data-card="${v.userId}">kartochka</button>` : ""}</div>
         ${v.description ? `<p class="mod-text" translate="no">${markFlags(v.description, r.flags)}</p>` : ""}

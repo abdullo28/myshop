@@ -1248,10 +1248,8 @@ page(/^\/add$/, async (m, params) => {
         </div>
         <div class="field"><label for="title">Video sarlavhasi *</label>
           <input id="title" name="title" maxlength="120" required placeholder="Masalan: Yangi yil uchun kechki obrazlar"></div>
-        <div class="row2">
-          <div class="field"><label>Muallif</label><input name="author" maxlength="60" value="${esc(state.me.shop?.name || state.me.name)}"></div>
-          <div class="field"><label>Kategoriya</label><select name="category">${cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
-        </div>
+        <div class="field"><label>Muallif</label><input name="author" maxlength="60" value="${esc(state.me.shop?.name || state.me.name)}"></div>
+        <div class="row2">${catFields()}</div>
         <div class="field"><label>Tavsif</label><textarea name="description" maxlength="1000" placeholder="O'lchamlar, rang, yetkazib berish…"></textarea></div>
       </section>
 
@@ -1342,12 +1340,17 @@ page(/^\/add$/, async (m, params) => {
     </div>`);
     renumber();
   };
+  bindCatFields($("#addForm"));
   if (ev) {   // fill the form with the video being edited
     const f = $("#addForm");
     f.title.value = ev.title || "";
     f.author.value = ev.author || "";
     f.description.value = ev.description || "";
-    if (cats.includes(ev.category)) f.category.value = ev.category;
+    if (cats.includes(ev.category)) {
+      f.category.value = ev.category;
+      f.category.dispatchEvent(new Event("change"));
+      f.subcategory.value = ev.subcategory || "";
+    }
     for (const p of ev.products || []) {
       if (p.kind === "myshop" && p.itemId) { picked.add(p.itemId); continue; }
       addProd();
@@ -1527,7 +1530,7 @@ page(/^\/add$/, async (m, params) => {
       }).filter((p) => p.url),
     ];
     const payload = {
-      title: f.title.value.trim(), category: f.category.value,
+      title: f.title.value.trim(), category: f.category.value, subcategory: f.subcategory.value,
       description: f.description.value.trim(), author: f.author.value.trim(), products,
     };
     if (ev) {

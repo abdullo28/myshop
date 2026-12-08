@@ -166,15 +166,47 @@ const icon = (name, size = 20) => I[name].replace("<svg", `<svg width="${size}" 
 const state = {
   config: null,
   me: null,
-  categories: [],
+  categories: [], catTree: [],   // catTree: [[key, name, [[sub key, sub name], ...]], ...]
   feed: [], grid: [], home: [],   // home = recommendations of the main feed
-  category: "", q: "",
+  category: "", sub: "", q: "",
   current: null, tab: "products",
   muted: store.get("muted", false), // sound is on by default; the choice is remembered
   liked: new Set(store.get("liked", [])),
   saved: store.get("saved", []),
   cart: store.get("cart", []),   // [{itemId, qty}]
 };
+
+/* ================================================================ categories (two levels) */
+const catNode = (k) => state.catTree.find((c) => c[0] === k);
+const catName = (k) => catNode(k)?.[1] || k || "";
+const subName = (k, sub) => catNode(k)?.[2].find((x) => x[0] === sub)?.[1] || "";
+/** /explore link for a category / section (keeps the search text) */
+const exploreHref = (c = "", sub = "", q = "") => {
+  const p = new URLSearchParams();
+  if (c) p.set("c", c);
+  if (c && sub) p.set("s", sub);
+  if (q) p.set("q", q);
+  return "/explore" + (p.size ? "?" + p : "");
+};
+const catLabel = (v) => [catName(v.category), subName(v.category, v.subcategory)].filter(Boolean).join(" · ");
+
+/** the category + section selects of a form (name="category" / name="subcategory"); wire with bindCatFields */
+function catFields(cat = "", sub = "") {
+  return `<div class="field"><label>Kategoriya</label><select name="category">${state.catTree.map(([k, n]) =>
+      `<option value="${esc(k)}" ${k === cat ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+    <div class="field"><label>Bo'lim</label><select name="subcategory" data-sub="${esc(sub)}"></select></div>`;
+}
+function bindCatFields(f) {
+  const fill = (val) => {
+    const subs = catNode(f.category.value)?.[2] || [];
+    f.subcategory.innerHTML = `<option value="">${subs.length ? "Bo'limni tanlang" : "—"}</option>`
+      + subs.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+    f.subcategory.value = subs.some((x) => x[0] === val) ? val : "";
+    f.subcategory.disabled = !subs.length;
+  };
+  f.category.addEventListener("change", () => fill(""));
+  fill(f.subcategory.dataset.sub);
+}
 
 /* ================================================================ localized product data */
 /** pick the Russian text in Russian mode when the seller filled it in */
@@ -439,6 +471,7 @@ async function boot() {
   const [config, me] = await Promise.all([api("/api/config"), api("/api/me").catch(() => ({ user: null }))]);
   state.config = config;
   state.categories = config.categories;
+  state.catTree = config.categoryTree || [];
   state.me = me.user;
   if (state.me && typeof refreshUnread === "function") refreshUnread();
 }
@@ -569,8 +602,12 @@ function renderChrome() {
   } else {
     $("#nav").innerHTML = NAV.map(link).join("") + (cab.length ? `<div class="nav-sep"></div>` + cab.map(link).join("") : "");
   }
-  $("#sideCats").innerHTML = "<h4>Kategoriyalar</h4>" + state.categories.map((c) =>
-    `<a href="/explore?c=${encodeURIComponent(c)}" data-link class="${path === "/explore" && state.category === c ? "active" : ""}">${esc(c)}</a>`).join("")
+  $("#sideCats").innerHTML = "<h4>Kategoriyalar</h4>" + state.catTree.map(([k, name, subs]) => {
+    const on = path === "/explore" && state.category === k;
+    return `<a href="${exploreHref(k)}" data-link class="${on ? "active" : ""}">${esc(name)}</a>`
+      + (on && subs.length ? `<div class="side-subs">${subs.map(([sk, sn]) =>
+        `<a href="${exploreHref(k, sk)}" data-link class="${state.sub === sk ? "active" : ""}">${esc(sn)}</a>`).join("")}</div>` : "");
+  }).join("")
     + `<div class="legal-links"><a href="/terms" data-link>Foydalanuvchi shartnomasi</a><a href="/privacy" data-link>Maxfiylik siyosati</a></div>`;
 
   const cartN = state.cart.reduce((a, l) => a + l.qty, 0);

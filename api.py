@@ -28,10 +28,54 @@ UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
 MAX_VIDEO_BYTES = int(os.environ.get("MAX_VIDEO_MB", "300")) * 1024 * 1024
 FFMPEG = shutil.which(os.environ.get("FFMPEG", "ffmpeg"))
 
-CATEGORIES = [
-    "kiyim", "poyabzal", "go'zallik", "elektronika", "uy-ro'zg'or",
-    "bolalar", "sport", "aksessuar", "oziq-ovqat", "boshqa",
+# two-level catalogue: (key, name, [(sub key, sub name), ...]). Keys are stored in videos.category /
+# videos.subcategory and never change (the first ten are the old flat keys, so old videos keep theirs);
+# names are Uzbek UI strings, translated on the client.
+CATEGORY_TREE = [
+    ("kiyim", "Kiyim", [("ayollar", "Ayollar"), ("erkaklar", "Erkaklar"), ("bolalar", "Bolalar"),
+                        ("ichki", "Ichki kiyim"), ("bosh", "Bosh kiyim"), ("toy", "To'y liboslari")]),
+    ("poyabzal", "Poyabzal", [("ayollar", "Ayollar"), ("erkaklar", "Erkaklar"), ("bolalar", "Bolalar"),
+                              ("sport", "Sport poyabzal")]),
+    ("aksessuar", "Aksessuarlar", [("sumka", "Sumkalar"), ("soat", "Soatlar"), ("zargarlik", "Zargarlik"),
+                                   ("bijuteriya", "Bijuteriya"), ("kozoynak", "Ko'zoynaklar")]),
+    ("go'zallik", "Go'zallik va salomatlik", [("kosmetika", "Kosmetika"), ("parfyum", "Parfyumeriya"),
+                                             ("parvarish", "Parvarish vositalari"), ("bad", "BADlar"),
+                                             ("texnika", "Soch va soqol uchun texnika")]),
+    ("elektronika", "Telefonlar va gadjetlar", [("telefon", "Telefonlar"), ("aksessuar", "Aksessuarlar"),
+                                                ("smartsoat", "Smart soatlar"), ("quloqchin", "Quloqchinlar"),
+                                                ("planshet", "Planshetlar")]),
+    ("kompyuter", "Kompyuter va texnika", [("noutbuk", "Noutbuklar"), ("kompyuter", "Kompyuterlar"),
+                                           ("monitor", "Monitorlar"), ("qism", "Butlovchi qismlar"),
+                                           ("foto", "Foto/video"), ("tv", "TV va audio")]),
+    ("maishiy", "Maishiy texnika", [("oshxona", "Oshxona texnikasi"), ("uy", "Uy texnikasi"),
+                                    ("iqlim", "Konditsioner va isitgichlar"), ("changyutgich", "Changyutgichlar")]),
+    ("uy-ro'zg'or", "Uy va ro'zg'or", [("mebel", "Mebel"), ("idish", "Idish-tovoq"), ("dekor", "Interyer va dekor"),
+                                       ("yotoq", "Yotoq va to'qimachilik"), ("xojalik", "Xo'jalik mollari")]),
+    ("qurilish", "Qurilish va ta'mir", [("asbob", "Asboblar"), ("santexnika", "Santexnika"),
+                                        ("elektrika", "Elektrika"), ("material", "Qurilish materiallari")]),
+    ("bolalar", "Bolalar dunyosi", [("oyinchoq", "O'yinchoqlar"), ("aravacha", "Aravachalar"),
+                                    ("mebel", "Bolalar mebeli"), ("ovqat", "Ovqatlantirish"), ("maktab", "Maktab uchun")]),
+    ("sport", "Sport va hobbi", [("fitnes", "Fitnes"), ("velosiped", "Velosiped va samokat"),
+                                 ("turizm", "Turizm va baliq ovi"), ("musiqa", "Musiqa asboblari"), ("kitob", "Kitoblar")]),
+    ("avto", "Avto mollar", [("ehtiyot", "Ehtiyot qismlar"), ("aksessuar", "Aksessuarlar"),
+                             ("shina", "Shinalar va disklar"), ("avtozvuk", "Avtozvuk")]),
+    ("oziq-ovqat", "Oziq-ovqat", [("shirinlik", "Shirinliklar"), ("choy", "Choy va qahva"), ("asal", "Asal"),
+                                  ("meva", "Meva va sabzavot")]),
+    ("hayvonlar", "Hayvonlar uchun", [("ozuqa", "Ozuqa"), ("aksessuar", "Aksessuarlar"),
+                                      ("uycha", "Uychalar va tashuvchilar")]),
+    ("boshqa", "Boshqa", []),
 ]
+CATEGORIES = [k for k, _, _ in CATEGORY_TREE]
+SUBCATEGORIES = {k: [sk for sk, _ in subs] for k, _, subs in CATEGORY_TREE}
+
+
+def clean_category(d, fallback="boshqa"):
+    """(category, subcategory) from a request body; unknown keys fall back"""
+    cat = s(d.get("category"), 40)
+    if cat not in CATEGORIES:
+        cat = fallback
+    sub = s(d.get("subcategory"), 40)
+    return cat, (sub if sub in SUBCATEGORIES.get(cat, []) else "")
 REGIONS = [
     "Toshkent shahri", "Toshkent viloyati", "Andijon", "Buxoro", "Farg'ona", "Jizzax",
     "Xorazm", "Namangan", "Navoiy", "Qashqadaryo", "Qoraqalpog'iston", "Samarqand",
@@ -268,7 +312,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
         out.append({
             "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"], "poster": r["poster"],
             "title": r["title"], "description": r["description"], "author": r["author"],
-            "category": r["category"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
+            "category": r["category"], "subcategory": r["subcategory"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
             "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"], "hidden": bool(r["hidden"]),
             "moderation": r["moderation"], "modReason": r["mod_reason"],
             "shop": {"id": r["shop_id"], "slug": r["s_slug"], "name": r["s_name"], "logo": r["s_logo"], "verified": bool(r["s_verified"]),
@@ -287,14 +331,15 @@ CHECKOUT = os.environ.get("MYSHOP_CHECKOUT") == "1"
 def config(req):
     return {
         "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
-        "devLogin": auth.DEV_LOGIN, "categories": CATEGORIES, "regions": REGIONS,
+        "devLogin": auth.DEV_LOGIN, "categories": CATEGORIES,
+        "categoryTree": [[k, name, subs] for k, name, subs in CATEGORY_TREE], "regions": REGIONS,
         "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES, "checkout": CHECKOUT,
     }
 
 
 @route("GET", r"/api/categories")
 def categories(req):
-    return CATEGORIES
+    return [[k, name, subs] for k, name, subs in CATEGORY_TREE]
 
 
 @route("GET", r"/api/videos")
@@ -304,6 +349,10 @@ def list_videos(req):
     if cat in CATEGORIES:
         where.append("v.category = ?")
         params.append(cat)
+        sub = req.q("sub")
+        if sub in SUBCATEGORIES[cat]:
+            where.append("v.subcategory = ?")
+            params.append(sub)
     text = req.q("q").strip()[:100]
     if text:
         where.append("""(v.title LIKE ? OR v.description LIKE ? OR v.author LIKE ? OR s.name LIKE ?
@@ -413,9 +462,7 @@ def create_video(req):
     title = s(d.get("title"), 120)
     if len(title) < 3:
         fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
-    category = s(d.get("category"), 40)
-    if category not in CATEGORIES:
-        category = "boshqa"
+    category, subcategory = clean_category(d)
     shop = _team().managed_shop(req.c, req.user)   # the owner's or a manager's shop
     if shop and shop["status"] != "active":
         fail("Do'koningiz bloklangan", 403)
@@ -425,9 +472,9 @@ def create_video(req):
     import moderation
     mod, flags = moderation.decide(req, [title, d.get("description"), author])
     cur = req.c.execute(
-        """INSERT INTO videos (source, video_id, video_url, title, description, author, category,
-           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, now(),
+        """INSERT INTO videos (source, video_id, video_url, title, description, author, category, subcategory,
+           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, subcategory, now(),
          req.user["id"], shop["id"] if shop else None, poster, mod, flags),
     )
     vid = cur.lastrowid
@@ -452,9 +499,7 @@ def update_video(req, vid):
     title = s(d.get("title"), 120)
     if len(title) < 3:
         fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
-    category = s(d.get("category"), 40)
-    if category not in CATEGORIES:
-        category = "boshqa"
+    category, subcategory = clean_category(d)
     shop = req.c.execute("SELECT * FROM shops WHERE id=?", (v["shop_id"],)).fetchone() if v["shop_id"] else None
     if shop and shop["status"] != "active":
         fail("Do'koningiz bloklangan", 403)
@@ -465,8 +510,8 @@ def update_video(req, vid):
     if v["moderation"] == "rejected" or [v["title"], v["description"], v["author"]] != [title, description, author]:
         import moderation
         moderation.mark(req, "videos", v["id"], *moderation.decide(req, [title, description, author]))
-    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=? WHERE id=?",
-                  (title, description, author, category, v["id"]))
+    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, subcategory=? WHERE id=?",
+                  (title, description, author, category, subcategory, v["id"]))
     req.c.execute("DELETE FROM products WHERE video_id=?", (v["id"],))
     req.c.executemany(
         """INSERT INTO products (video_id, kind, url, title, shop, price, old_price, image, item_id)
@@ -1550,13 +1595,13 @@ def admin_edit_video(req, vid):
     title = s(d.get("title"), 120) if "title" in d else v["title"]
     if len(title) < 3:
         fail("Video sarlavhasini kiriting")
-    category = s(d.get("category"), 40) if "category" in d else v["category"]
-    if category not in CATEGORIES:
+    if "category" in d and s(d.get("category"), 40) not in CATEGORIES:
         fail("Noto'g'ri kategoriya")
+    category, subcategory = clean_category(d) if "category" in d else (v["category"], v["subcategory"])
     new = {"title": title, "description": s(d.get("description"), 1000) if "description" in d else v["description"],
            "author": s(d.get("author"), 60) if "author" in d else v["author"], "category": category,
-           "hidden": (1 if d.get("hidden") else 0) if "hidden" in d else v["hidden"]}
-    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, hidden=? WHERE id=?",
+           "subcategory": subcategory, "hidden": (1 if d.get("hidden") else 0) if "hidden" in d else v["hidden"]}
+    req.c.execute("UPDATE videos SET title=?, description=?, author=?, category=?, subcategory=?, hidden=? WHERE id=?",
                   (*new.values(), v["id"]))
     changes = {k: [v[k], val] for k, val in new.items() if v[k] != val}
     if changes:
@@ -1580,7 +1625,7 @@ def admin_bulk_videos(req):
         cat = s(req.body.get("category"), 40)
         if cat not in CATEGORIES:
             fail("Noto'g'ri kategoriya")
-        n = req.c.execute(f"UPDATE videos SET category=? WHERE id IN ({qs})", (cat, *ids)).rowcount
+        n = req.c.execute(f"UPDATE videos SET category=?, subcategory='' WHERE id IN ({qs})", (cat, *ids)).rowcount
     elif action == "delete":
         n = req.c.execute(f"DELETE FROM videos WHERE id IN ({qs})", ids).rowcount
     else:

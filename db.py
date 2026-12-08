@@ -189,6 +189,7 @@ def init():
         c.executescript(SCHEMA)
         # --- migrations from earlier versions
         _add_column(c, "videos", "saves", "INTEGER NOT NULL DEFAULT 0")
+        _add_column(c, "videos", "subcategory", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "videos", "user_id", "INTEGER REFERENCES users(id)")
         _add_column(c, "videos", "shop_id", "INTEGER REFERENCES shops(id)")
         _add_column(c, "products", "item_id", "INTEGER")
