@@ -1003,7 +1003,7 @@ function postChips(posts) {
 /* choose networks + text and send an uploaded video there */
 function publishDialog(v, social, done) {
   const nets = social.networks;
-  const caption = [v.title, v.description, "🛒 " + location.host + "/v/" + v.id].filter(Boolean).join("\n\n");
+  const caption = [v.title, v.description, "🛒 " + location.host + vurl(v)].filter(Boolean).join("\n\n");
   const dlg = modal(`<form class="form" id="pubForm" novalidate>
     <h2>Ijtimoiy tarmoqlarga joylash</h2>
     <div class="pub-nets">${Object.entries(nets).map(([k, n]) => {
@@ -1569,7 +1569,7 @@ page(/^\/add$/, async (m, params) => {
         toast(v.moderation === "pending" ? "Video tekshiruvga yuborildi. Moderator tasdiqlagach, lentada chiqadi"
           : payload.publish?.length ? "Video joylashtirildi! Tarmoqlarga yuborilmoqda…" : "Video joylashtirildi!");
         state.feed = []; state.grid = []; state.home = [];
-        navigate("/v/" + v.id);
+        navigate(vurl(v));
       } catch (ex) { fail(ex.message); }
     });
   });

@@ -528,6 +528,9 @@ function setTitle(name) {
   document.title = unread + (name ? `${name} — ${seo.siteName || "myshop.uz"}` : home);
 }
 
+/* a video's public address: /v/ + its 11-character code (older data: the number) */
+const vurl = (v) => "/v/" + (v.slug || v.id);
+
 async function route() {
   try { await boot(); } catch { app.innerHTML = '<div class="empty"><div class="big">⚠️</div><p>Server bilan aloqa yo\'q</p></div>'; return; }
   const path = location.pathname;

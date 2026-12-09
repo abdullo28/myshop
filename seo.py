@@ -131,15 +131,16 @@ def page_meta(c, path, lang="uz"):
                         else f"{r['name']} — {STATE['siteName']} do'koni")
             return {"title": r["name"], "description": _clip(r["description"]) or fallback,
                     "image": r["logo"], "type": "website"}
-    m = re.fullmatch(r"/v/(\d+)", path)
+    m = re.fullmatch(r"/v/(\d+|[A-Za-z0-9_-]{11})", path)
     if m:
-        r = c.execute("""SELECT v.* FROM videos v LEFT JOIN shops s ON s.id = v.shop_id
-                         WHERE v.id=? AND v.hidden=0 AND v.moderation='approved'
-                         AND (v.shop_id IS NULL OR s.status='active')""", (int(m.group(1)),)).fetchone()
+        key = m.group(1)
+        r = c.execute(f"""SELECT v.* FROM videos v LEFT JOIN shops s ON s.id = v.shop_id
+                         WHERE {"v.id" if key.isdigit() else "v.slug"}=? AND v.hidden=0 AND v.moderation='approved'
+                         AND (v.shop_id IS NULL OR s.status='active')""", (int(key) if key.isdigit() else key,)).fetchone()
         if r:
             image = r["poster"] or (f"https://i.ytimg.com/vi/{r['video_id']}/hqdefault.jpg" if r["source"] == "youtube" else "")
             return {"title": r["title"], "description": _clip(r["description"]) or f"{r['author']} · {STATE['siteName']}",
-                    "image": image, "type": "video.other"}
+                    "image": image, "type": "video.other", "path": f"/v/{r['slug']}"}
     return None
 
 
@@ -157,6 +158,8 @@ def head_html(path, meta=None, lang="uz"):
     else:
         title, description, image, kind = _t("title", lang), _t("description", lang), st["ogImage"], "website"
     private = _private(path)
+    if meta and meta.get("path"):
+        path = meta["path"]
     robots = "index, follow" if st["index"] and not private else "noindex, nofollow"
     out = [f"<title>{e(title)}</title>",
            f'<meta name="description" content="{e(description)}">',
@@ -233,8 +236,8 @@ def sitemap_xml():
         urls += [(f"/p/{r['id']}", r["updated"]) for r in c.execute(
             """SELECT i.id, i.created_at AS updated FROM items i JOIN shops s ON s.id=i.shop_id
                WHERE i.active=1 AND i.moderation='approved' AND s.status='active' ORDER BY i.id DESC LIMIT 20000""")]
-        urls += [(f"/v/{r['id']}", r["created_at"]) for r in c.execute(
-            """SELECT v.id, v.created_at FROM videos v LEFT JOIN shops s ON s.id=v.shop_id
+        urls += [(f"/v/{r['slug']}", r["created_at"]) for r in c.execute(
+            """SELECT v.slug, v.created_at FROM videos v LEFT JOIN shops s ON s.id=v.shop_id
                WHERE v.hidden=0 AND v.moderation='approved' AND (v.shop_id IS NULL OR s.status='active')
                ORDER BY v.id DESC LIMIT 20000""")]
     finally:

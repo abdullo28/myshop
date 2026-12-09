@@ -640,7 +640,7 @@ async function userCard(id) {
       </section>` : ""}
       ${u.videos.length ? `<section class="uc-sec"><h3>So'nggi videolar</h3><div class="uc-vids">${u.videos.map((v) => {
         const t = thumb(v);
-        return `<a class="vthumb-sm big ${v.hidden ? "is-hidden" : ""}" href="/v/${v.id}" data-link title="${esc(v.title)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>`;
+        return `<a class="vthumb-sm big ${v.hidden ? "is-hidden" : ""}" href="${vurl(v)}" data-link title="${esc(v.title)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>`;
       }).join("")}</div></section>` : ""}
       ${u.reports.length ? `<section class="uc-sec"><h3>Unga kelgan shikoyatlar</h3><div class="uc-list">${u.reports.map((r) => `<div class="uc-rep">
         <b>${tr(REPORT_REASON[r.reason] || r.reason)}</b> <small>${fmtDate(r.createdAt)} · ${r.status === "new" ? tr("Yangi") : tr(REPORT_ACTION[r.action] || r.status)}</small>
@@ -880,7 +880,7 @@ async function adminVideos(box) {
     $("#vList").innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl vtbl">
       <thead><tr>${chkHead}<th>Video</th><th>Do'kon / muallif</th><th>Kategoriya</th><th>Statistika</th><th>Holat</th><th></th></tr></thead>
       <tbody>${list.map((v) => { const t = thumb(v); return `<tr data-id="${v.id}" class="${v.hidden ? "is-blocked" : ""}">${chkCell(v.id)}
-        <td><div class="vcell"><a class="vthumb-sm" href="/v/${v.id}" data-link>${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>
+        <td><div class="vcell"><a class="vthumb-sm" href="${vurl(v)}" data-link>${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>
           <div><b>${esc(v.title)}</b><small>#${v.id} · <span translate="no">${SRC[v.source] || v.source}</span> · ${fmtDate(v.createdAt).split(",")[0]}</small></div></div></td>
         <td>${v.shop ? `<a href="/s/${esc(v.shop.slug)}" data-link translate="no">${esc(v.shop.name)}</a>` : `<span translate="no">${esc(v.author || "—")}</span>`}</td>
         <td>${esc(catLabel(v))}</td>
@@ -1139,9 +1139,9 @@ function editVideo(v, done) {
   const t = thumb(v);
   const dlg = modal(`<form class="form" id="veForm" novalidate>
     <h2>Videoni tahrirlash</h2>
-    <div class="ve-head"><a class="vthumb-sm big" href="/v/${v.id}" data-link>${t ? `<img src="${esc(t)}" alt="">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>
+    <div class="ve-head"><a class="vthumb-sm big" href="${vurl(v)}" data-link>${t ? `<img src="${esc(t)}" alt="">` : v.source === "myshop" ? framePoster(v, "") : I.instagram}</a>
       <div><small>#${v.id} · ${v.shop ? `<span translate="no">${esc(v.shop.name)}</span>` : ""}</small>
-        <a href="/v/${v.id}" data-link>Lentada ochish</a></div></div>
+        <a href="${vurl(v)}" data-link>Lentada ochish</a></div></div>
     <div class="field"><label for="veTitle">Sarlavha *</label><input id="veTitle" name="title" maxlength="120" value="${esc(v.title)}"></div>
     <div class="field"><label for="veDesc">Tavsif</label><textarea id="veDesc" name="description" maxlength="1000" rows="4">${esc(v.description)}</textarea></div>
     <div class="field"><label>Muallif</label><input name="author" maxlength="60" value="${esc(v.author)}"></div>
@@ -1248,7 +1248,7 @@ function modCard(r) {
     const v = r.video;
     if (!v) return "";
     const media = v.source === "myshop" ? `<video src="${esc(v.videoUrl)}" ${v.poster ? `poster="${esc(v.poster)}"` : ""} controls preload="metadata" playsinline></video>`
-      : thumb(v) ? `<a href="/v/${v.id}" data-link><img src="${esc(thumb(v))}" alt="" loading="lazy"></a>` : I.instagram;
+      : thumb(v) ? `<a href="${vurl(v)}" data-link><img src="${esc(thumb(v))}" alt="" loading="lazy"></a>` : I.instagram;
     return `<div class="mod-card" data-mid="${r.id}">${chk}<div class="mod-media">${media}</div>
       <div class="mod-body">
         <div class="mod-top"><b translate="no">${markFlags(v.title, r.flags)}</b><small class="muted">#${v.id} · ${esc(catLabel(v))} · ${timeAgo(v.createdAt)}</small></div>

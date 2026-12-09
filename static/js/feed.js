@@ -51,9 +51,22 @@ let observer;
 const viewed = new Set();
 
 page(/^\/$/, () => renderFeed(null));
-page(/^\/v\/(\d+)$/, (m) => renderFeed(Number(m[1])));
+/* a video's address: /v/CK-4GDdiVHI (11 characters, like YouTube); old /v/123 links still open */
+page(/^\/v\/(\d+|[A-Za-z0-9_-]{11})$/, (m) => renderFeed(m[1]));
 
-async function renderFeed(startId) {
+async function renderFeed(start) {
+  let startId = null;
+  if (start) {
+    const known = [...state.grid, ...state.home].find((v) => v.slug === start || String(v.id) === start);
+    if (known) startId = known.id;
+    else {
+      try {
+        const v = await api("/api/videos/" + encodeURIComponent(start));
+        startId = v.id;
+        state.opened = v;
+      } catch (err) { toast(err.message); }
+    }
+  }
   app.innerHTML = `<div class="lenta">
     <div class="stage"><div class="track" id="track"></div></div>
     <aside class="info" id="info"></aside>
@@ -66,7 +79,8 @@ async function renderFeed(startId) {
     if (!state.home.length) state.home = await api("/api/videos?sort=foryou").catch(() => []);
     list = state.home;
     if (startId && !list.some((v) => v.id === startId)) {
-      try { list = [await api("/api/videos/" + startId), ...list]; } catch (err) { toast(err.message); }
+      const v = state.opened?.id === startId ? state.opened : await api("/api/videos/" + startId).catch((err) => { toast(err.message); });
+      if (v) list = [v, ...list];
     }
   }
   state.feed = list;
@@ -317,7 +331,7 @@ function onSlideVisible(entries) {
     if (e.isIntersecting) {
       const id = Number(e.target.dataset.id);
       const v = state.feed.find((x) => x.id === id);
-      if (location.pathname !== "/v/" + id) history.replaceState({}, "", "/v/" + id);
+      if (location.pathname !== vurl(v)) history.replaceState({}, "", vurl(v) + location.search);
       if (v.source === "myshop") {
         if (!box.querySelector("video.vmain")) mountPlayer(box, v);
       } else if (!box.querySelector("iframe")) {
@@ -613,7 +627,7 @@ app.addEventListener("click", async (e) => {
   } else if (act === "close-sheet") {
     closeSheet();
   } else if (act === "share") {
-    const url = `${location.origin}/v/${v.id}`;
+    const url = location.origin + vurl(v);
     if (navigator.share) navigator.share({ title: v.title, url }).catch(() => {});
     else copyText(url);
   }
@@ -736,7 +750,7 @@ async function loadGrid(opts, reset) {
 function cardHtml(v) {
   const t = thumb(v);
   const minPrice = Math.min(...v.products.map((p) => p.price ?? Infinity));
-  return `<a class="card" href="/v/${v.id}" data-link>
+  return `<a class="card" href="${vurl(v)}" data-link>
     ${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : v.source === "myshop" ? framePoster(v, "vthumb") : `<div class="ph">${I.instagram}</div>`}
     <span class="from" translate="no">${SOURCE_LABEL[v.source] || ""}</span>
     <span class="tag">🛍 ${v.products.length}</span>

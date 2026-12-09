@@ -584,7 +584,7 @@ def retry(req, pid):
 
 
 def default_caption(v):
-    link = (PUBLIC_URL or "https://myshop.uz") + f"/v/{v['id']}"
+    link = (PUBLIC_URL or "https://myshop.uz") + f"/v/{v['slug'] or v['id']}"
     return "\n\n".join(x for x in (v["title"], v["description"], f"🛒 {link}") if x)
 
 

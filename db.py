@@ -192,6 +192,15 @@ def _columns(c, table):
     return {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
 
 
+def new_video_slug(c):
+    """11 characters of A-Z a-z 0-9 _ - (64^11 codes, like YouTube); never all digits — /v/123 is an old numeric link"""
+    import secrets
+    while True:
+        slug = secrets.token_urlsafe(8)   # 8 random bytes = exactly 11 characters
+        if not slug.isdigit() and not c.execute("SELECT 1 FROM videos WHERE slug=?", (slug,)).fetchone():
+            return slug
+
+
 def _add_column(c, table, column, ddl):
     if column not in _columns(c, table):
         c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
@@ -222,6 +231,10 @@ def init():
         _add_column(c, "order_items", "variant_ru", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "videos", "poster", "TEXT NOT NULL DEFAULT ''")   # cover of an uploaded video
         _add_column(c, "videos", "hidden", "INTEGER NOT NULL DEFAULT 0")   # hidden by a moderator
+        _add_column(c, "videos", "slug", "TEXT")   # public address: /v/<slug>, 11 characters
+        for (vid,) in c.execute("SELECT id FROM videos WHERE slug IS NULL OR slug = ''").fetchall():
+            c.execute("UPDATE videos SET slug=? WHERE id=?", (new_video_slug(c), vid))
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS videos_slug ON videos(slug)")
         _add_column(c, "sessions", "ip", "TEXT NOT NULL DEFAULT ''")          # user card: devices and IPs
         _add_column(c, "sessions", "ua", "TEXT NOT NULL DEFAULT ''")
         _add_column(c, "sessions", "last_seen", "INTEGER")

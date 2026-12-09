@@ -264,7 +264,7 @@ def fetch_videos(c, where=(), params=(), order="v.id DESC", limit=60, offset=0, 
     out = []
     for r in rows:
         out.append({
-            "id": r["id"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"], "poster": r["poster"],
+            "id": r["id"], "slug": r["slug"], "source": r["source"], "videoId": r["video_id"], "videoUrl": r["video_url"], "poster": r["poster"],
             "title": r["title"], "description": r["description"], "author": r["author"],
             "category": r["category"], "subcategory": r["subcategory"], "likes": r["likes"], "saves": r["saves"], "views": r["views"],
             "comments": r["comment_count"], "createdAt": r["created_at"], "userId": r["user_id"], "hidden": bool(r["hidden"]),
@@ -355,11 +355,14 @@ def list_videos(req):
     return fetch_videos(req.c, where, params, order, 60, to_int(req.q("offset"), 0, 0), viewer=req.user)
 
 
-@route("GET", r"/api/videos/(\d+)")
+@route("GET", r"/api/videos/(\d+|[A-Za-z0-9_-]{11})")
 def get_video(req, vid):
-    items = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user)
+    """by id (old links /v/123) or by the public 11-character code"""
+    key = ["v.id = ?"] if vid.isdigit() else ["v.slug = ?"]
+    arg = (int(vid),) if vid.isdigit() else (vid,)
+    items = fetch_videos(req.c, key, arg, limit=1, viewer=req.user)
     if not items and req.user:
-        own = fetch_videos(req.c, ["v.id = ?"], (int(vid),), limit=1, viewer=req.user, public=False)
+        own = fetch_videos(req.c, key, arg, limit=1, viewer=req.user, public=False)
         if own and (own[0]["userId"] == req.user["id"] or req.user["role"] in ("admin", "moderator")
                     or (own[0]["shop"] and _team().manages_shop(req.c, req.user, own[0]["shop"]["id"]))):
             items = own
@@ -448,9 +451,9 @@ def create_video(req):
     mod, flags = moderation.decide(req, [title, d.get("description"), author])
     cur = req.c.execute(
         """INSERT INTO videos (source, video_id, video_url, title, description, author, category, subcategory,
-           created_at, user_id, shop_id, poster, moderation, mod_flags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           created_at, user_id, shop_id, poster, moderation, mod_flags, slug) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (source, video_id, video_url, title, s(d.get("description"), 1000), author, category, subcategory, now(),
-         req.user["id"], shop["id"] if shop else None, poster, mod, flags),
+         req.user["id"], shop["id"] if shop else None, poster, mod, flags, db.new_video_slug(req.c)),
     )
     vid = cur.lastrowid
     if upload and shop and d.get("publish"):
