@@ -67,6 +67,12 @@ def destroy_session(c, token):
     c.execute("UPDATE sessions SET expires_at=? WHERE token=?", (int(time.time()), token))
 
 
+def end_sessions(c, user_id, keep=""):
+    """sign the user out everywhere (but the `keep` session)"""
+    now = int(time.time())
+    c.execute("UPDATE sessions SET expires_at=? WHERE user_id=? AND expires_at>? AND token!=?", (now, user_id, now, keep or ""))
+
+
 # ---------------------------------------------------------------- passwords
 PBKDF2_ITERS = 240_000
 MIN_PASSWORD = 8
@@ -137,7 +143,11 @@ def upsert_user(c, *, key, value, email="", name="", avatar="", tg_username=""):
         # same Gmail address already registered (e.g. via dev login) -> link it
         row = c.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None:
-            c.execute(f"UPDATE users SET {key}=? WHERE id=?", (value, row["id"]))
+            # email sign-up is not verified, so whoever set the password may not own the address:
+            # Google proves it does, so the password and that account's sessions go (the owner can set a new one)
+            c.execute(f"UPDATE users SET {key}=?, password_hash='' WHERE id=?", (value, row["id"]))
+            end_sessions(c, row["id"])
+            row = c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     now = int(time.time())
     if row is None:
         cols = {"email": email or None, "name": name[:60], "avatar": avatar[:500],

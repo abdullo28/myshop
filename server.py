@@ -49,6 +49,14 @@ UPLOAD_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "
                 "webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg", "mp4": "video/mp4"}
 
 
+def client_ip(peer, xff):
+    """X-Forwarded-For is trusted only from a proxy on this machine, and only its last entry
+    (the one the proxy added): anyone can send the header to dodge the per-IP sign-in limits."""
+    if peer in ("127.0.0.1", "::1") and xff and xff.rsplit(",", 1)[-1].strip():
+        return xff.rsplit(",", 1)[-1].strip()
+    return peer
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "myshop"
     sys_version = ""
@@ -168,16 +176,20 @@ class Handler(SimpleHTTPRequestHandler):
 
     def dispatch(self, method, u, match, fn, role, raw):
         # CSRF: state-changing requests must come from our own pages
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:   # a negative length would make rfile.read() take the whole stream, past the limits below
+            return self.send_json({"error": "Noto'g'ri so'rov"}, 400)
         if method != "GET":
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 return self.send_json({"error": "Ruxsat yo'q"}, 403)
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            length = int(self.headers.get("Content-Length") or 0)
             if length and not raw and ctype != "application/json":
                 return self.send_json({"error": "JSON kutilgan"}, 415)
 
-        length = int(self.headers.get("Content-Length") or 0)
         limit = api.MAX_VIDEO_BYTES if raw == "file" else MAX_RAW if raw else MAX_JSON
         if length > limit:
             if raw == "file":
@@ -214,7 +226,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             user = auth.user_from_token(c, cookies.get(auth.SESSION_COOKIE))
             req = Request(method, u.path, query, body, data if raw else None, c, user, cookies, self.headers)
-            req.ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
+            req.ip = client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"))
             if user:   # "last seen" of the session, at most once in 5 minutes
                 c.execute("UPDATE sessions SET last_seen=?, ip=? WHERE token=? AND (last_seen IS NULL OR last_seen < ?)",
                           (api.now(), req.ip[:64], cookies.get(auth.SESSION_COOKIE), api.now() - 300))
@@ -290,6 +302,7 @@ def set_password(email):
     if getpass.getpass("Parolni takrorlang: ") != password:
         return print("Parollar mos kelmadi.")
     c.execute("UPDATE users SET password_hash=? WHERE email=?", (auth.hash_password(password), email.lower()))
+    auth.end_sessions(c, c.execute("SELECT id FROM users WHERE email=?", (email.lower(),)).fetchone()["id"])
     c.commit()
     print("Tayyor: parol o'rnatildi.")
 

@@ -288,6 +288,9 @@ Bot API cheklovi: video 50 MB gacha.
 ## Serverga joylash (myshop.uz)
 
 1. VPS (Ubuntu) ga fayllarni ko'chiring, `python3 server.py` ni systemd xizmati qilib ishga tushiring (muhit o'zgaruvchilari bilan, `--dev` siz).
-2. Oldiga Nginx qo'ying (`proxy_pass http://127.0.0.1:8000;`, `client_max_body_size 6m;`), Let's Encrypt bilan HTTPS ulang, `COOKIE_SECURE=1`.
+2. Oldiga Nginx qo'ying (`proxy_pass http://127.0.0.1:8000;`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`,
+   `client_max_body_size 6m;`), Let's Encrypt bilan HTTPS ulang, `COOKIE_SECURE=1`.
+   `X-Forwarded-For` faqat shu kompyuterdagi proksidan (127.0.0.1) qabul qilinadi — proksi boshqa serverda bo'lsa,
+   hamma foydalanuvchilar proksi IP'si bilan ko'rinadi.
 3. `myshop.uz` domenining A-yozuvini server IP manziliga yo'naltiring.
 4. `myshop.db` va `uploads/` papkasining zaxira nusxasini muntazam oling.

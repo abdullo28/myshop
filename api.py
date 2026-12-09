@@ -680,6 +680,7 @@ def change_password(req):
     if (problem := auth.password_problem(password)):
         fail(problem)
     req.c.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(password), u["id"]))
+    auth.end_sessions(req.c, u["id"], keep=req.cookies.get(auth.SESSION_COOKIE))   # a thief's session goes too
     return {"ok": True}
 
 
