@@ -272,9 +272,10 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .caption .v { font-size: 14px; opacity: .75; margin-top: 4px; }
 
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: center; }
-.rail .spacer { height: 20px; }
+.rail .spacer { height: 20px; flex: 0 1 auto; min-height: 2px; }
 .rbtn {
   width: 60px; height: 60px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  flex: none; aspect-ratio: 1; padding: 0;   /* never squeezed into an oval when the window is short */
   background: var(--surface-2); color: var(--text); transition: transform .1s, background .15s;
 }
 .rbtn:hover { background: var(--surface-3); }
@@ -283,7 +284,22 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .rbtn.on-like { color: var(--like); }
 .rbtn.on-save { color: #facc15; }
 .rbtn[disabled] { opacity: .4; cursor: default; }
-.rcount { font-size: 15px; font-weight: 600; min-height: 22px; margin-bottom: 6px; }
+.rcount { font-size: 15px; font-weight: 600; min-height: 22px; margin-bottom: 6px; flex: none; }
+/* a short window: smaller round buttons so the whole column fits */
+@media (min-width: 901px) and (max-height: 820px) {
+  .rail { gap: 4px; }
+  .rbtn { width: 50px; height: 50px; }
+  .rbtn svg { width: 24px; height: 24px; }
+  .rcount { font-size: 14px; min-height: 18px; margin-bottom: 2px; }
+  .rail .spacer { height: 12px; }
+}
+@media (min-width: 901px) and (max-height: 660px) {
+  .rail { gap: 2px; }
+  .rbtn { width: 42px; height: 42px; }
+  .rbtn svg { width: 21px; height: 21px; }
+  .rcount { font-size: 13px; min-height: 16px; margin-bottom: 0; }
+  .rail .spacer { height: 6px; }
+}
 
 /* info panel */
 .info {
