@@ -182,7 +182,7 @@ Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/
 
 ### Birinchi admin
 
-1. `ADMIN_EMAILS=siz@gmail.com` (yoki `ADMIN_TG_IDS=123456789`) bilan serverni ishga tushiring va shu hisob bilan kiring — avtomatik admin bo'lasiz.
+1. `ADMIN_EMAILS=siz@gmail.com` (yoki `ADMIN_TG_IDS=123456789`) bilan serverni ishga tushiring va shu hisob bilan **Google (yoki Telegram) orqali** kiring — avtomatik admin bo'lasiz. Pochta + parol bilan ochilgan hisob avtomatik admin bo'lmaydi (pochta tasdiqlanmaydi): uni `py server.py make-admin EMAIL` bilan admin qiling.
 2. Yoki saytga bir marta kirgandan keyin: `py server.py make-admin siz@gmail.com`
 
 ## Kirish (registratsiya): Telegram va Gmail
@@ -218,7 +218,7 @@ Kalitlar kiritilmasa videolar serverning `uploads/` papkasida qoladi. Kiritilsa,
 | `UPLOAD_DIR` | Yuklangan rasmlar papkasi | `uploads/` |
 | `GOOGLE_CLIENT_ID` | Google bilan kirish | — |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Telegram bilan kirish va xabarnomalar | — |
-| `ADMIN_EMAILS`, `ADMIN_TG_IDS` | Vergul bilan: kirganda admin bo'ladiganlar | — |
+| `ADMIN_EMAILS`, `ADMIN_TG_IDS` | Vergul bilan: Google / Telegram orqali kirganda admin bo'ladiganlar | — |
 | `COOKIE_SECURE` | `1` — HTTPS da ishlaganda | — |
 | `PUBLIC_URL` | Saytning ochiq manzili (`https://myshop.uz`): OAuth qaytish manzillari va Instagram uchun | — |
 | `MAX_VIDEO_MB` | Yuklanadigan videoning eng katta hajmi | `300` |

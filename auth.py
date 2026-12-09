@@ -4,7 +4,7 @@ Sozlamalar (muhit o'zgaruvchilari):
     GOOGLE_CLIENT_ID        Google Cloud Console -> OAuth client ID (Web)
     TELEGRAM_BOT_TOKEN      @BotFather bergan token
     TELEGRAM_BOT_USERNAME   bot nomi (masalan myshopuz_bot), /setdomain bilan domen ulangan bo'lishi kerak
-    ADMIN_EMAILS            vergul bilan: shu pochtalar kirganda admin bo'ladi
+    ADMIN_EMAILS            vergul bilan: shu pochtalar Google orqali kirganda admin bo'ladi
     ADMIN_TG_IDS            vergul bilan: shu Telegram ID lar admin bo'ladi
     COOKIE_SECURE=1         HTTPS da ishlaganda
 """
@@ -169,7 +169,10 @@ def upsert_user(c, *, key, value, email="", name="", avatar="", tg_username=""):
         )
     if row["blocked"]:
         raise AuthError("Hisobingiz bloklangan. Administrator bilan bog'laning.")
-    is_admin = (row["email"] or "").lower() in ADMIN_EMAILS or (row["tg_id"] in ADMIN_TG_IDS)
+    # ADMIN_EMAILS only for an address the sign-in itself proves (Google); anyone can type an
+    # e-mail into the password sign-up form. Password accounts: py server.py make-admin EMAIL
+    email_proven = key == "google_sub" or DEV_LOGIN
+    is_admin = (email_proven and (row["email"] or "").lower() in ADMIN_EMAILS) or (row["tg_id"] in ADMIN_TG_IDS)
     if is_admin and row["role"] != "admin":
         c.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
     return c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
