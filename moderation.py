@@ -127,10 +127,6 @@ def mark(req, table, row_id, status, flags):
                   (status, flags, "Taqiqlangan so'z" if status == "rejected" else "", row_id))
 
 
-def public_item_sql(alias="i"):
-    return f"{alias}.active=1 AND {alias}.moderation='approved'"
-
-
 # ================================================================ queue (admin + moderator)
 def listing_json(c, kind, r):
     base = {"id": r["id"], "type": kind, "status": r["moderation"], "flags": r["mod_flags"], "reason": r["mod_reason"],
