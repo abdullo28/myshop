@@ -35,11 +35,18 @@ const KEY_INFO = {
   R2_SECRET_ACCESS_KEY: ["Secret Access Key", "O'sha tokenning Secret Access Key'i (faqat bir marta ko'rsatiladi)"],
   R2_BUCKET: ["Bucket nomi", "Masalan: myshop-videos"],
   R2_PUBLIC_URL: ["Ochiq domen", "Bucket → Settings → Custom Domains: masalan https://media.myshop.uz"],
+  SMTP_HOST: ["SMTP server", "Masalan smtp.gmail.com yoki smtp-relay.brevo.com"],
+  SMTP_PORT: ["Port", "587 (tavsiya). Hetzner 25 va 465 portlarni yopib qo'ygan"],
+  SMTP_USER: ["Login", "Odatda pochta manzili (Gmail) yoki SMTP login (Brevo)"],
+  SMTP_PASSWORD: ["Parol", "Gmail: «App password» (16 belgi, 2 bosqichli himoya yoqilgan bo'lishi kerak). Oddiy parol ishlamaydi"],
+  SMTP_FROM: ["Yuboruvchi", "Xat kimdan kelgani: masalan myshop.uz &lt;noreply@myshop.uz&gt;. Bo'sh bo'lsa — login"],
   R2_BACKUP_BUCKET: ["Zaxira bucket", "Kunlik zaxira nusxalar uchun ALOHIDA bucket, ochiq domen ulanMAGAN (masalan myshop-backups). Token ikkala bucketga ruxsatli bo'lsin"],
 };
 const KEY_GROUPS = [["site", "Sayt", "website"], ["telegram", "Telegram", "telegram"], ["google", "Google (Gmail bilan kirish)", "google"],
   ["youtube", "YouTube Shorts", "youtube"], ["meta", "Instagram + Facebook (Meta)", "instagram"],
-  ["r2", "Cloudflare R2 (videolarni saqlash)", "upload"]];
+  ["r2", "Cloudflare R2 (videolarni saqlash)", "upload"], ["smtp", "Pochta (SMTP) — ro'yxatdan o'tish kodlari", "mail"]];
+
+I.mail = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
 
 async function keysForm(el) {
   const d = await api("/api/admin/settings");
@@ -49,6 +56,7 @@ async function keysForm(el) {
       <h3><span class="pn-ic kind-${ic === "website" ? "site" : ic}">${I[ic]}</span> <span translate="no">${title}</span></h3>
       ${g === "youtube" ? `<small class="hint">Redirect URI: <code translate="no">${esc(d.redirects.youtube)}</code></small>` : ""}
       ${g === "meta" ? `<small class="hint">Redirect URI: <code translate="no">${esc(d.redirects.meta)}</code></small>` : ""}
+      ${g === "smtp" ? `<small class="hint">Ro'yxatdan o'tish va «Parolni unutdingizmi?» uchun pochtaga kod shu orqali yuboriladi. Sozlanmasa, pochta + parol bilan ro'yxatdan o'tib bo'lmaydi.</small>` : ""}
       ${g === "r2" ? `<small class="hint">Ixtiyoriy. Beshala maydon to'ldirilsa, yuklangan videolar avtomatik R2 ga ko'chiriladi va serverdan o'chiriladi.</small>` : ""}
       ${d.fields.filter((f) => f.group === g).map((f) => `<div class="field key-field">
         <label for="k_${f.key}"><b>${KEY_INFO[f.key][0]}</b> <code translate="no">${f.key}</code>
@@ -60,6 +68,8 @@ async function keysForm(el) {
         </div>
         <small class="hint">${KEY_INFO[f.key][1]}</small>
       </div>`).join("")}
+      ${g === "smtp" ? `<div class="key-row mail-test"><input id="mailTestTo" type="email" placeholder="${esc(state.me?.email || "siz@gmail.com")}" autocomplete="off">
+        <button type="button" class="btn sm" id="mailTestBtn">Sinov xati yuborish</button></div>` : ""}
     </div>`).join("")}
     <div class="form-error"></div>
     <button class="btn btn-primary" type="submit">Saqlash</button>
@@ -77,6 +87,9 @@ async function keysForm(el) {
     if (!Object.keys(body).length) return formError(form, "O'zgarish yo'q");
     save(body);
   });
+  $("#mailTestBtn", el).addEventListener("click", (e) => withBusy(e.currentTarget, () =>
+    post("/api/admin/mail-test", { to: $("#mailTestTo", el).value.trim() })
+      .then((r) => toast(`${tr("Sinov xati yuborildi")}: ${r.to}`)).catch((ex) => formError(form, ex.message))));
   form.addEventListener("click", (e) => {
     const b = e.target.closest("[data-clear]");
     if (b && confirm(`${b.dataset.clear} o'chirilsinmi? Server muhitida qiymat bo'lsa, o'shanisi ishlaydi.`)) save({ [b.dataset.clear]: "" });

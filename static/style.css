@@ -589,6 +589,11 @@ html.side-mini .side-head { flex-direction: column; gap: 10px; }
 .auth-seg button { flex: 1; }
 .auth-form { width: 100%; text-align: left; }
 .auth-form:not([data-mode="register"]) .reg-only { display: none; }
+.auth-form[data-mode="register"] .log-only { display: none; }
+.auth-forgot, .auth-resend, .auth-back { justify-self: center; display: block; margin: 4px auto 0; color: var(--accent-soft); font-weight: 600; }
+.auth-resend:disabled { color: var(--muted); cursor: default; }
+.auth-step { width: 100%; display: grid; gap: 14px; }
+.code-input { font-size: 26px !important; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; }
 .auth-form .hint { margin: -4px 0 0; }
 .auth-or { width: 100%; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
@@ -1650,6 +1655,8 @@ dialog.modal.chat-dlg > .modal-x { display: none; }
 .kind-youtube { background: #ff0033; }
 .kind-facebook { background: #1877f2; }
 .pn-ic.kind-telegram, .pc-ic.kind-telegram { background: var(--telegram); }
+.pn-ic.kind-mail { background: #0ea5e9; }
+.mail-test { margin-top: 4px; }
 .pn-ic.kind-instagram, .pc-ic.kind-instagram { background: linear-gradient(160deg, #833ab4, #e1306c, #fcb045); }
 .vposts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pchip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 4px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; text-decoration: none; cursor: default; }

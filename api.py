@@ -653,27 +653,6 @@ def login_telegram(req):
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]{2,}")
 
 
-@route("POST", r"/api/auth/register")
-def register(req):
-    name = s(req.body.get("name"), 60)
-    email = s(req.body.get("email"), 120).lower()
-    password = str(req.body.get("password") or "")
-    if len(name) < 2:
-        fail("Ismingizni kiriting")
-    if not EMAIL_RE.fullmatch(email):
-        fail("Pochta manzili noto'g'ri")
-    if (problem := auth.password_problem(password)):
-        fail(problem)
-    if auth.too_many_fails("reg:" + req.ip):
-        fail("Juda ko'p urinish. 15 daqiqadan keyin qayta urinib ko'ring.", 429)
-    if req.c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
-        auth.note_fail("reg:" + req.ip)
-        fail("Bu pochta allaqachon ro'yxatdan o'tgan. «Kirish» bo'limidan foydalaning.", 409)
-    user = auth.upsert_user(req.c, key="email", value=email, email=email, name=name)
-    req.c.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(password), user["id"]))
-    return 201, login_response(req, req.c.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone())
-
-
 @route("POST", r"/api/auth/login")
 def login_password(req):
     email = s(req.body.get("email"), 120).lower()

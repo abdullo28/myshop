@@ -33,8 +33,9 @@ function loginPage(params, admin = false) {
       <div class="field reg-only"><label>Ism</label><input name="name" maxlength="60" autocomplete="name" placeholder="Ismingiz"></div>
       <div class="field"><label>Pochta</label><input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="siz@gmail.com"></div>
       <div class="field"><label>Parol</label><input name="password" type="password" required maxlength="200" autocomplete="current-password"></div>
-      <p class="hint reg-only">Kamida 8 belgi, harf va raqam aralash.</p>
+      <p class="hint reg-only">Kamida 8 belgi, harf va raqam aralash. Pochtangizga tasdiqlash kodi yuboriladi.</p>
       <button class="btn btn-primary" type="submit">Kirish</button>
+      <button type="button" class="link auth-forgot log-only" id="forgotBtn">Parolni unutdingizmi?</button>
     </form>
     ${social ? `<div class="auth-or"><span>yoki</span></div>
     <div class="auth-btns">
@@ -68,8 +69,92 @@ function loginPage(params, admin = false) {
     const body = { email: form.email.value.trim(), password: form.password.value };
     if (reg) body.name = form.name.value.trim();
     withBusy(form.querySelector("button[type=submit]"), () =>
-      post(reg ? "/api/auth/register" : "/api/auth/login", body).then(done).catch((err) => formError(form, err.message)));
+      post(reg ? "/api/auth/register" : "/api/auth/login", body)
+        .then((r) => (r.pending ? codeStep({ purpose: "register", email: r.email, wait: r.resendIn, resend: () => post("/api/auth/register", body) }) : done(r)))
+        .catch((err) => formError(form, err.message)));
   });
+  $("#forgotBtn").addEventListener("click", () => resetStep(form.email.value.trim()));
+
+  /* the card's body is swapped for one step: e-mail code, forgotten password */
+  const card = $(".auth-card");
+  const stepView = (html) => {
+    $$(".auth-card > :not(.logo-mark):not(h1):not(.auth-step)").forEach((el) => { el.dataset.stepHid = "1"; el.style.display = "none"; });
+    card.insertAdjacentHTML("beforeend", `<div class="auth-step">${html}
+      <button type="button" class="link auth-back">← Orqaga</button></div>`);
+    const step = $(".auth-step", card);
+    $(".auth-back", step).addEventListener("click", () => {
+      step.remove();
+      $$(".auth-card > [data-step-hid]").forEach((el) => { delete el.dataset.stepHid; el.style.display = ""; });
+    });
+    return step;
+  };
+
+  function resetStep(email) {
+    const step = stepView(`<p class="sub">Pochtangizni kiriting — unga parolni tiklash kodi yuboriladi.</p>
+      <form class="form auth-form" id="resetForm" novalidate>
+        <div class="field"><label>Pochta</label><input name="email" type="email" required maxlength="120" autocomplete="email" placeholder="siz@gmail.com" value="${esc(email)}"></div>
+        <div class="form-error"></div>
+        <button class="btn btn-primary" type="submit">Kod yuborish</button>
+      </form>`);
+    const f = $("#resetForm", step);
+    f.email.focus();
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const body = { email: f.email.value.trim() };
+      withBusy(f.querySelector("button[type=submit]"), () => post("/api/auth/reset", body)
+        .then((r) => { step.remove(); codeStep({ purpose: "reset", email: r.email, wait: r.resendIn, resend: () => post("/api/auth/reset", body) }); })
+        .catch((err) => formError(f, err.message)));
+    });
+  }
+
+  function codeStep({ purpose, email, wait, resend }) {
+    $(".auth-step", card)?.remove();
+    const reset = purpose === "reset";
+    const step = stepView(`<p class="sub"><b translate="no">${esc(email)}</b> manziliga 6 xonali kod yuborildi.
+        Xat kelmasa, «Spam» papkasini ham tekshiring.</p>
+      <form class="form auth-form" id="codeForm" novalidate>
+        <div class="field"><label>Tasdiqlash kodi</label>
+          <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required></div>
+        ${reset ? `<div class="field"><label>Yangi parol</label><input name="password" type="password" required maxlength="200" autocomplete="new-password"></div>
+        <p class="hint">Kamida 8 belgi, harf va raqam aralash.</p>` : ""}
+        <div class="form-error"></div>
+        <button class="btn btn-primary" type="submit">${reset ? "Parolni saqlash" : "Tasdiqlash"}</button>
+        <button type="button" class="link auth-resend" disabled></button>
+      </form>`);
+    const f = $("#codeForm", step);
+    const again = $(".auth-resend", f);
+    let timer;
+    const countdown = (sec) => {
+      clearInterval(timer);
+      const tick = () => {
+        if (!step.isConnected) return clearInterval(timer);
+        again.disabled = sec > 0;
+        again.textContent = sec > 0 ? `${tr("Kodni qayta yuborish")} (${sec})` : tr("Kodni qayta yuborish");
+        if (sec-- <= 0) clearInterval(timer);
+      };
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    countdown(wait || 60);
+    again.addEventListener("click", () => withBusy(again, () => resend()
+      .then((r) => { toast("Yangi kod yuborildi"); formError(f, ""); setTimeout(() => countdown(r.resendIn || 60)); })
+      .catch((err) => formError(f, err.message))));
+    f.code.focus();
+    f.code.addEventListener("input", () => {
+      f.code.value = f.code.value.replace(/\D/g, "").slice(0, 6);
+      if (!reset && f.code.value.length === 6) f.requestSubmit();
+    });
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (f.code.value.length !== 6) return formError(f, "6 xonali kodni kiriting");
+      const body = { email, code: f.code.value };
+      if (reset) body.password = f.password.value;
+      withBusy(f.querySelector("button[type=submit]"), () =>
+        post(reset ? "/api/auth/reset/confirm" : "/api/auth/register/verify", body)
+          .then((r) => { clearInterval(timer); if (reset) toast("Parol yangilandi"); done(r); })
+          .catch((err) => formError(f, err.message)));
+    });
+  }
 
   if (cfg.telegramBot && social) {
     window.onTelegramAuth = (user) => post("/api/auth/telegram", user).then(done).catch((err) => toast(err.message));

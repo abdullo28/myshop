@@ -17,6 +17,7 @@ import audit
 import auth
 import db
 import social
+import mailer
 import storage
 from web import fail, route, s
 
@@ -36,6 +37,11 @@ FIELDS = [
     ("R2_BUCKET", storage, "BUCKET", False, "r2"),
     ("R2_PUBLIC_URL", storage, "PUBLIC_URL", False, "r2"),
     ("R2_BACKUP_BUCKET", storage, "BACKUP_BUCKET", False, "r2"),
+    ("SMTP_HOST", mailer, "HOST", False, "smtp"),
+    ("SMTP_PORT", mailer, "PORT", False, "smtp"),
+    ("SMTP_USER", mailer, "USER", False, "smtp"),
+    ("SMTP_PASSWORD", mailer, "PASSWORD", True, "smtp"),
+    ("SMTP_FROM", mailer, "FROM", False, "smtp"),
 ]
 KEYS = {f[0]: f for f in FIELDS}
 ENV = {k: os.environ.get(k, "") for k in KEYS}   # what the server was started with
@@ -153,6 +159,10 @@ def save_settings(req):
     for k in ("GOOGLE_CLIENT_ID", "YOUTUBE_CLIENT_ID"):
         if vals.get(k) and not vals[k].endswith(".apps.googleusercontent.com"):
             fail(f"{k} …apps.googleusercontent.com bilan tugashi kerak")
+    if vals.get("SMTP_PORT") and vals["SMTP_PORT"] not in ("587", "465", "25", "2525"):
+        fail("SMTP port 587 (tavsiya), 465 yoki 2525 bo'lishi kerak")
+    if vals.get("SMTP_HOST") and not re.fullmatch(r"[\w.-]+", vals["SMTP_HOST"]):
+        fail("SMTP server nomi noto'g'ri, masalan smtp.gmail.com")
     if vals.get("META_APP_ID") and not vals["META_APP_ID"].isdigit():
         fail("META_APP_ID faqat raqamlardan iborat")
     for k, v in vals.items():

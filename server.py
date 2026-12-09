@@ -30,6 +30,7 @@ import pos  # noqa: F401  (the register: shifts, sales, returns, customers' debt
 import finance  # noqa: F401  (profit, expenses, ABC analysis, Excel)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import storage  # (videos kept in Cloudflare R2 when its keys are set)
+import emailauth  # noqa: F401  (e-mail codes: sign-up confirmation, forgotten password)
 import seo  # (site title, meta tags, robots.txt, sitemap.xml — edited in the admin panel)
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import catalog  # noqa: F401  (categories and sections, edited in the admin panel)

@@ -204,6 +204,12 @@ Kalitlar kiritilmasa videolar serverning `uploads/` papkasida qoladi. Kiritilsa,
 4. Admin panel → Tizim → API kalitlari → «Cloudflare R2»: Account ID, Access Key ID, Secret Access Key,
    bucket nomi va `https://media.myshop.uz` ni kiriting.
 
+### Pochta (SMTP)
+Pochta + parol bilan ro'yxatdan o'tishda hisob darhol ochilmaydi: pochtaga 6 xonali kod boradi va kod kiritilgandagina
+hisob yaratiladi (birovning pochtasi bilan hisob ochib bo'lmaydi). Shu kod bilan «Parolni unutdingizmi?» ham ishlaydi.
+Admin panel → Tizim → API kalitlari → «Pochta (SMTP)». Gmail: `smtp.gmail.com`, port `587`, login — pochta,
+parol — «App password». Hetzner 25 va 465 portlarni yopadi, 587 ishlating.
+
 ### Zaxira nusxa
 `py server.py backup` — baza (sayt to'xtamasdan), `private/` va `uploads/` dagi rasmlar bitta arxivga
 (videolar kirmaydi). Arxivlar baza yonidagi `backups/` da, 14 kundan eskisi o'chiriladi.
@@ -231,6 +237,7 @@ alohida bo'lsin — arxivda foydalanuvchilar ma'lumoti bor. Serverda har kuni is
 | `PUBLIC_URL` | Saytning ochiq manzili (`https://myshop.uz`): OAuth qaytish manzillari va Instagram uchun | — |
 | `MAX_VIDEO_MB` | Yuklanadigan videoning eng katta hajmi | `300` |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, `R2_BACKUP_BUCKET` | Videolarni Cloudflare R2 da saqlash (admin panelda ham kiritiladi) | — |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Pochtaga kod yuborish: ro'yxatdan o'tishni tasdiqlash va parolni tiklash (admin panelda ham kiritiladi). Sozlanmasa, pochta + parol bilan ro'yxatdan o'tib bo'lmaydi | — |
 | `FFMPEG` | ffmpeg dasturi yo'li (bo'lsa videolar MP4 H.264 ga o'giriladi) | `ffmpeg` |
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | YouTube Shorts'ga joylash | — |
 | `META_APP_ID`, `META_APP_SECRET`, `META_API_VERSION` | Instagram Reels va Facebook Reels'ga joylash | —, —, `v21.0` |
