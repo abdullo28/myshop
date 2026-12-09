@@ -5,12 +5,18 @@
    EN and EN_PATTERNS live in i18n-en.js, which is loaded before this file. */
 
 const LANGS = [["uz", "O'Z", "O'zbekcha"], ["ru", "RU", "Русский"], ["en", "EN", "English"]];
-const LANG = (() => { try { const l = JSON.parse(localStorage.getItem("lang")); return LANGS.some(([c]) => c === l) ? l : "uz"; } catch { return "uz"; } })();
+const LANG = (() => {
+  const ok = (l) => LANGS.some(([c]) => c === l);
+  const q = new URLSearchParams(location.search).get("lang");   // ?lang=ru — the address search engines show
+  if (ok(q)) { try { localStorage.setItem("lang", JSON.stringify(q)); } catch {} return q; }
+  try { const l = JSON.parse(localStorage.getItem("lang")); return ok(l) ? l : "uz"; } catch { return "uz"; }
+})();
 document.documentElement.lang = LANG;
 
 function setLang(l) {
   try { localStorage.setItem("lang", JSON.stringify(l)); } catch {}
-  location.reload();
+  const u = new URL(location.href);
+  if (u.searchParams.has("lang")) { u.searchParams.delete("lang"); location.replace(u); } else location.reload();
 }
 
 /* Russian plural: plural(5, "товар", "товара", "товаров") */
@@ -601,6 +607,10 @@ const RU = {
   "SEO sozlamalarini o'zgartirdi": "Изменил настройки SEO",
   "Rasm manzili https://… yoki yuklangan rasm bo'lishi kerak": "Адрес картинки должен быть https://… или загруженной картинкой",
   "Tasdiqlash kodi noto'g'ri. Faqat content=\"…\" ichidagi kodni qo'ying": "Неверный код подтверждения. Вставьте только код из content=\"…\"",
+  "Ruscha versiya": "Русская версия",
+  "Google va Yandex ruscha qidiruvda shu sarlavha va tavsifni ko'rsatadi. Mahsulotlarning ruscha nomi mahsulot kartochkasidan olinadi": "Google и Яндекс показывают этот заголовок и описание в русской выдаче. Русские названия товаров берутся из карточки товара",
+  "Sarlavha (ruscha)": "Заголовок (рус.)",
+  "Kalit so'zlar (ruscha)": "Ключевые слова (рус.)",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",

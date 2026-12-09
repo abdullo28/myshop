@@ -107,6 +107,9 @@ body.maint-mode .shell { padding-bottom: 0; }
 .seo-og-acts { display: grid; gap: 8px; flex: 1; min-width: 0; }
 .seo-og-acts > div { display: flex; gap: 8px; flex-wrap: wrap; }
 .seo-idx { margin-top: 2px; }
+.seo-ru { display: grid; gap: 12px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.seo-ru legend { padding: 0 6px; font-weight: 700; }
+.seo-ru legend small { font-weight: 400; margin-left: 6px; word-break: break-all; }
 @media (max-width: 600px) { .seo-og { flex-direction: column; } .seo-og-img { width: 100%; max-width: 320px; } .seo-og-acts { width: 100%; } .seo-form { padding: 14px; } }
 .seo-links { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .seo-links a { color: var(--accent-soft); font-weight: 600; }

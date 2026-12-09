@@ -524,7 +524,8 @@ async function boot() {
 function setTitle(name) {
   const seo = state.config?.seo || {};
   const unread = (document.title.match(/^\(\d+\+?\)\s*/) || [""])[0];   // chat.js keeps its (3) prefix
-  document.title = unread + (name ? `${name} — ${seo.siteName || "myshop.uz"}` : (seo.title || "myshop.uz"));
+  const home = (LANG === "ru" && seo.titleRu) || seo.title || "myshop.uz";
+  document.title = unread + (name ? `${name} — ${seo.siteName || "myshop.uz"}` : home);
 }
 
 async function route() {

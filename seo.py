@@ -5,6 +5,9 @@ Sayt bitta sahifali ilova (SPA), shuning uchun server index.html ni berishdan ol
 meta teglarni o'zi yozadi: qidiruv botlari va Telegram / Facebook havola ko'rinishi JavaScript'ni
 kutmasdan sarlavha, tavsif va rasmni ko'radi. Mahsulot (/p/ID), do'kon (/s/slug) va video (/v/ID)
 sahifalari o'z nomi, tavsifi va rasmi bilan chiqadi.
+
+Ruscha versiya: har bir sahifaning ?lang=ru manzili ruscha sarlavha / tavsif bilan beriladi va
+hreflang teglari Google'ga ikkala versiyani ko'rsatadi (brauzerda ?lang=ru tilni rusga o'tkazadi).
 """
 
 import html
@@ -25,13 +28,18 @@ DEFAULTS = {
     "description": "myshop.uz — Instagram Reels va YouTube Shorts videolaridagi mahsulotlarni toping va "
                    "to'g'ridan-to'g'ri buyurtma bering.",
     "keywords": "",
+    "titleRu": "myshop.uz — покупки через видео",
+    "descriptionRu": "myshop.uz — находите товары из видео Instagram Reels и YouTube Shorts и заказывайте "
+                     "напрямую у продавца.",
+    "keywordsRu": "",
     "ogImage": "",
     "index": True,          # let search engines index the site
     "googleVerify": "",
     "yandexVerify": "",
 }
 STATE = dict(DEFAULTS)
-LIMITS = {"siteName": 60, "title": 120, "description": 300, "keywords": 300, "ogImage": 500,
+LIMITS = {"siteName": 60, "title": 120, "description": 300, "keywords": 300,
+          "titleRu": 120, "descriptionRu": 300, "keywordsRu": 300, "ogImage": 500,
           "googleVerify": 100, "yandexVerify": 100}
 # pages people should not land on from a search engine
 PRIVATE_PATHS = ("/admin", "/seller", "/profile", "/orders", "/chats", "/cart", "/checkout", "/login",
@@ -40,6 +48,7 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 _TPL = {"mtime": None, "text": ""}
 _LOCK = threading.Lock()
 SEO_BLOCK = re.compile(r"<!--seo-->.*?<!--/seo-->", re.S)
+LANGS = ("uz", "ru")     # languages with their own address for search engines (?lang=ru)
 
 
 def init():
@@ -56,7 +65,7 @@ def init():
 
 
 def public():
-    return {"siteName": STATE["siteName"], "title": STATE["title"]}
+    return {"siteName": STATE["siteName"], "title": STATE["title"], "titleRu": STATE["titleRu"]}
 
 
 def base_url():
@@ -76,11 +85,20 @@ def _clip(text, n=160):
     return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
-def _price(n):
-    return f"{n:,}".replace(",", " ") + " so'm"
+def _price(n, lang="uz"):
+    return f"{n:,}".replace(",", " ") + (" сум" if lang == "ru" else " so'm")
 
 
-def page_meta(c, path):
+def _t(key, lang):
+    """a site text in this language (falls back to Uzbek)"""
+    return (STATE.get(key + "Ru") if lang == "ru" else "") or STATE[key]
+
+
+def lang_url(path, lang):
+    return base_url() + path + ("?lang=ru" if lang == "ru" else "")
+
+
+def page_meta(c, path, lang="uz"):
     """title / description / image / extra JSON-LD for one page; None = the site defaults"""
     m = re.fullmatch(r"/p/(\d+)", path)
     if m:
@@ -92,21 +110,26 @@ def page_meta(c, path):
                 images = [x for x in json.loads(r["images"] or "[]") if isinstance(x, str)]
             except ValueError:
                 images = []
-            desc = _clip(f"{_price(r['price'])} · {r['shop_name']}. {r['description']}")
-            ld = {"@context": "https://schema.org", "@type": "Product", "name": r["title"],
-                  "description": _clip(r["description"], 500) or r["title"],
+            ru = lang == "ru"
+            name = (ru and r["title_ru"]) or r["title"]
+            about = (ru and r["description_ru"]) or r["description"]
+            desc = _clip(f"{_price(r['price'], lang)} · {r['shop_name']}. {about}")
+            ld = {"@context": "https://schema.org", "@type": "Product", "name": name,
+                  "description": _clip(about, 500) or name,
                   "image": [_abs(x) for x in images[:5]],
                   "brand": {"@type": "Brand", "name": r["shop_name"]},
                   "offers": {"@type": "Offer", "price": r["price"], "priceCurrency": "UZS",
                              "availability": "https://schema.org/InStock" if (r["stock"] or 0) > 0
-                             else "https://schema.org/OutOfStock", "url": base_url() + path}}
-            return {"title": r["title"], "description": desc, "image": images[0] if images else "",
+                             else "https://schema.org/OutOfStock", "url": lang_url(path, lang)}}
+            return {"title": name, "description": desc, "image": images[0] if images else "",
                     "type": "product", "ld": ld}
     m = re.fullmatch(r"/s/([a-z0-9_-]+)", path)
     if m:
         r = c.execute("SELECT * FROM shops WHERE slug=? AND status='active'", (m.group(1),)).fetchone()
         if r:
-            return {"title": r["name"], "description": _clip(r["description"]) or f"{r['name']} — {STATE['siteName']} do'koni",
+            fallback = (f"Магазин {r['name']} на {STATE['siteName']}" if lang == "ru"
+                        else f"{r['name']} — {STATE['siteName']} do'koni")
+            return {"title": r["name"], "description": _clip(r["description"]) or fallback,
                     "image": r["logo"], "type": "website"}
     m = re.fullmatch(r"/v/(\d+)", path)
     if m:
@@ -125,29 +148,34 @@ def _private(path):
     return any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in PRIVATE_PATHS)
 
 
-def head_html(path, meta=None):
+def head_html(path, meta=None, lang="uz"):
     e = lambda v: html.escape(str(v), quote=True)  # noqa: E731
     st = STATE
     if meta:
         title = f"{meta['title']} — {st['siteName']}"
         description, image, kind = meta["description"], meta.get("image") or st["ogImage"], meta["type"]
     else:
-        title, description, image, kind = st["title"], st["description"], st["ogImage"], "website"
-    url = base_url() + (path if path != "/" else "/")
-    robots = "index, follow" if st["index"] and not _private(path) else "noindex, nofollow"
+        title, description, image, kind = _t("title", lang), _t("description", lang), st["ogImage"], "website"
+    private = _private(path)
+    robots = "index, follow" if st["index"] and not private else "noindex, nofollow"
     out = [f"<title>{e(title)}</title>",
            f'<meta name="description" content="{e(description)}">',
            f'<meta name="robots" content="{robots}">']
-    if st["keywords"]:
-        out.append(f'<meta name="keywords" content="{e(st["keywords"])}">')
+    keywords = _t("keywords", lang)
+    if keywords:
+        out.append(f'<meta name="keywords" content="{e(keywords)}">')
     if base_url():
-        out.append(f'<link rel="canonical" href="{e(url)}">')
-        out.append(f'<meta property="og:url" content="{e(url)}">')
+        out.append(f'<link rel="canonical" href="{e(lang_url(path, lang))}">')
+        out.append(f'<meta property="og:url" content="{e(lang_url(path, lang))}">')
+        if not private:
+            for code in LANGS:
+                out.append(f'<link rel="alternate" hreflang="{code}" href="{e(lang_url(path, code))}">')
+            out.append(f'<link rel="alternate" hreflang="x-default" href="{e(lang_url(path, "uz"))}">')
     out += [f'<meta property="og:site_name" content="{e(st["siteName"])}">',
             f'<meta property="og:type" content="{e(kind)}">',
             f'<meta property="og:title" content="{e(meta["title"] if meta else title)}">',
             f'<meta property="og:description" content="{e(description)}">',
-            '<meta property="og:locale" content="uz_UZ">',
+            f'<meta property="og:locale" content="{"ru_RU" if lang == "ru" else "uz_UZ"}">',
             f'<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}">']
     if image:
         out.append(f'<meta property="og:image" content="{e(_abs(image))}">')
@@ -171,17 +199,19 @@ def _template():
         return _TPL["text"]
 
 
-def render(path):
-    """index.html with this page's <head> tags"""
+def render(path, lang="uz"):
+    """index.html with this page's <head> tags in this language"""
+    lang = lang if lang in LANGS else "uz"
     meta = None
     if re.fullmatch(r"/(p|s|v)/[A-Za-z0-9_-]+", path):
         c = db.connect()
         try:
-            meta = page_meta(c, path)
+            meta = page_meta(c, path, lang)
         finally:
             c.close()
-    block = "<!--seo-->\n  " + head_html(path, meta) + "\n  <!--/seo-->"
-    return SEO_BLOCK.sub(lambda _: block, _template(), count=1).encode("utf-8")
+    block = "<!--seo-->\n  " + head_html(path, meta, lang) + "\n  <!--/seo-->"
+    page = SEO_BLOCK.sub(lambda _: block, _template(), count=1)
+    return page.replace('<html lang="uz"', f'<html lang="{lang}"', 1).encode("utf-8")
 
 
 # ---------------------------------------------------------------- robots.txt, sitemap.xml
@@ -211,10 +241,13 @@ def sitemap_xml():
         c.close()
     import datetime
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
-           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
     for path, ts in urls:
         lastmod = f"<lastmod>{datetime.date.fromtimestamp(ts).isoformat()}</lastmod>" if ts else ""
-        out.append(f"<url><loc>{html.escape(base + path)}</loc>{lastmod}</url>")
+        alt = "".join(f'<xhtml:link rel="alternate" hreflang="{code}" href="{html.escape(lang_url(path, code))}"/>'
+                      for code in LANGS)
+        for code in LANGS:   # each language version is its own entry, both point to each other
+            out.append(f"<url><loc>{html.escape(lang_url(path, code))}</loc>{lastmod}{alt}</url>")
     out.append("</urlset>")
     return "\n".join(out) + "\n"
 
@@ -235,7 +268,7 @@ def set_state(req):
             new[k] = s(d.get(k), limit)
     if "index" in d:
         new["index"] = bool(d["index"])
-    for k in ("siteName", "title", "description"):
+    for k in ("siteName", "title", "description", "titleRu", "descriptionRu"):
         if len(new[k]) < 2:
             new[k] = DEFAULTS[k]
     if new["ogImage"] and not re.fullmatch(r"(https://[^\s\"'<>]+|/uploads/[A-Za-z0-9_-]+\.(jpg|png|webp|gif))", new["ogImage"]):

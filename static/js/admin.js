@@ -171,6 +171,16 @@ async function seoForm(el) {
     <div class="field"><label for="seoKw">Kalit so'zlar <small class="muted">(ixtiyoriy)</small></label>
       <input id="seoKw" name="keywords" maxlength="300" value="${esc(d.keywords)}" placeholder="video do'kon, onlayn xarid, kiyim, Toshkent" translate="no">
       <small class="hint">Vergul bilan. Yandex qisman hisobga oladi, Google e'tiborsiz qoldiradi</small></div>
+    <fieldset class="seo-ru">
+      <legend>Ruscha versiya <small class="muted" translate="no">${esc((d.publicUrl || location.origin) + "/?lang=ru")}</small></legend>
+      <small class="hint">Google va Yandex ruscha qidiruvda shu sarlavha va tavsifni ko'rsatadi. Mahsulotlarning ruscha nomi mahsulot kartochkasidan olinadi</small>
+      <div class="field"><label for="seoTitleRu">Sarlavha (ruscha) <small class="muted seo-cnt" data-for="seoTitleRu"></small></label>
+        <input id="seoTitleRu" name="titleRu" maxlength="120" value="${esc(d.titleRu)}" translate="no"></div>
+      <div class="field"><label for="seoDescRu">Tavsif (ruscha) <small class="muted seo-cnt" data-for="seoDescRu"></small></label>
+        <textarea id="seoDescRu" name="descriptionRu" maxlength="300" rows="2" translate="no">${esc(d.descriptionRu)}</textarea></div>
+      <div class="field"><label for="seoKwRu">Kalit so'zlar (ruscha)</label>
+        <input id="seoKwRu" name="keywordsRu" maxlength="300" value="${esc(d.keywordsRu)}" placeholder="интернет магазин, онлайн покупки, Ташкент" translate="no"></div>
+    </fieldset>
     <div class="field"><label>Ulashish rasmi (Open Graph)</label>
       <div class="seo-og">
         <span class="seo-og-img" id="seoOgImg">${d.ogImage ? `<img src="${esc(d.ogImage)}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
@@ -206,7 +216,7 @@ async function seoForm(el) {
     $("#seoPD", el).textContent = f.description.value.trim() || d.defaults.description;
     $$(".seo-cnt", el).forEach((c) => {
       const n = $("#" + c.dataset.for, el).value.trim().length;
-      const [lo, hi] = c.dataset.for === "seoTitle" ? [30, 60] : [70, 160];
+      const [lo, hi] = c.dataset.for.startsWith("seoTitle") ? [30, 60] : [70, 160];
       c.textContent = `${n} ${tr("belgi")}`;
       c.classList.toggle("warn", n > hi || n < lo);
     });
@@ -227,11 +237,11 @@ async function seoForm(el) {
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     const body = { index: f.index.checked };
-    ["siteName", "title", "description", "keywords", "ogImage", "googleVerify", "yandexVerify"].forEach((k) => { body[k] = f[k].value.trim(); });
+    ["siteName", "title", "description", "keywords", "titleRu", "descriptionRu", "keywordsRu", "ogImage", "googleVerify", "yandexVerify"].forEach((k) => { body[k] = f[k].value.trim(); });
     withBusy(f.querySelector("button[type=submit]"), async () => {
       try {
         const r = await post("/api/admin/seo", body, "PUT");
-        state.config.seo = { siteName: r.siteName, title: r.title };
+        state.config.seo = { siteName: r.siteName, title: r.title, titleRu: r.titleRu };
         setTitle();
         toast("Saqlandi");
         await seoForm(el);

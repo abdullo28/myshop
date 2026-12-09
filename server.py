@@ -114,13 +114,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_text(seo.sitemap_xml(), "application/xml; charset=utf-8")
         last = u.path.rsplit("/", 1)[-1]
         if "." not in last:  # client-side routes: /, /v/1, /s/shop, /seller, /admin ...
-            return self.send_page(u.path)
+            return self.send_page(u.path, (parse_qs(u.query).get("lang") or ["uz"])[0])
         return super().do_GET()
 
-    def send_page(self, path):
+    def send_page(self, path, lang="uz"):
         """index.html with the page's title / description / Open Graph tags (seo.py)"""
         try:
-            body = seo.render(path)
+            body = seo.render(path, lang)
         except Exception:  # noqa: BLE001 — never lose the page over its meta tags
             traceback.print_exc()
             with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
