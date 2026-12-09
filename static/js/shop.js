@@ -10,7 +10,7 @@ function loginPage(params, admin = false) {
   const next = params.get("next") || (admin ? "/admin" : "/");
   if (state.me && (!admin || isStaff())) return navigate(next, true);
   const cfg = state.config;
-  const social = !admin && (cfg.googleClientId || cfg.telegramBot);
+  const social = cfg.googleClientId || cfg.telegramBot;
   if (admin && state.me) {   // signed in, but not as staff
     app.innerHTML = `<div class="auth-wrap"><div class="auth-card admin-auth">
       <span class="logo-mark big adm">${I.shield}</span>
