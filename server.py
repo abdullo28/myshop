@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import time
+import traceback
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -29,6 +30,7 @@ import pos  # noqa: F401  (the register: shifts, sales, returns, customers' debt
 import finance  # noqa: F401  (profit, expenses, ABC analysis, Excel)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
 import storage  # (videos kept in Cloudflare R2 when its keys are set)
+import seo  # (site title, meta tags, robots.txt, sitemap.xml — edited in the admin panel)
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import catalog  # noqa: F401  (categories and sections, edited in the admin panel)
 import search  # noqa: F401  (search conditions and suggestions under the search box)
@@ -106,10 +108,38 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.fullmatch(r"/uploads/([A-Za-z0-9_-]+\.(jpg|png|webp|gif|webm|ogg|m4a|mp3|mp4))", u.path)
         if m:
             return self.send_upload(m.group(1))
+        if u.path == "/robots.txt":
+            return self.send_text(seo.robots_txt(), "text/plain; charset=utf-8")
+        if u.path == "/sitemap.xml":
+            return self.send_text(seo.sitemap_xml(), "application/xml; charset=utf-8")
         last = u.path.rsplit("/", 1)[-1]
         if "." not in last:  # client-side routes: /, /v/1, /s/shop, /seller, /admin ...
-            self.path = "/index.html"
+            return self.send_page(u.path)
         return super().do_GET()
+
+    def send_page(self, path):
+        """index.html with the page's title / description / Open Graph tags (seo.py)"""
+        try:
+            body = seo.render(path)
+        except Exception:  # noqa: BLE001 — never lose the page over its meta tags
+            traceback.print_exc()
+            with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
+                body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_text(self, text, ctype):
+        body = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_upload(self, name):
         path = os.path.join(api.UPLOAD_DIR, name)

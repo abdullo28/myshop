@@ -520,6 +520,13 @@ async function boot() {
   if (state.me && typeof refreshUnread === "function") refreshUnread();
 }
 
+/* the tab title: a page's own name + the site name, or the site title (admin panel → Tizim → SEO) */
+function setTitle(name) {
+  const seo = state.config?.seo || {};
+  const unread = (document.title.match(/^\(\d+\+?\)\s*/) || [""])[0];   // chat.js keeps its (3) prefix
+  document.title = unread + (name ? `${name} — ${seo.siteName || "myshop.uz"}` : (seo.title || "myshop.uz"));
+}
+
 async function route() {
   try { await boot(); } catch { app.innerHTML = '<div class="empty"><div class="big">⚠️</div><p>Server bilan aloqa yo\'q</p></div>'; return; }
   const path = location.pathname;
@@ -535,6 +542,7 @@ async function route() {
   if (closed && !signIn) return renderMaintenance();
   renderChrome();
   maintBar();
+  setTitle();
   app.scrollTop = 0;
   for (const p of PAGES) {
     const m = path.match(p.re);

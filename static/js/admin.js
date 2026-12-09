@@ -147,6 +147,99 @@ async function sourcesForm(el) {
   })));
 }
 
+/* SEO: the site title, description, share picture, search engine verification */
+async function seoForm(el) {
+  const d = await api("/api/admin/seo");
+  const host = (d.publicUrl || location.origin).replace(/^https?:\/\//, "");
+  el.innerHTML = `<form class="seo-form" id="seoForm" novalidate>
+    <div class="seo-prev" aria-hidden="true">
+      <small translate="no">${esc(host)}</small>
+      <b id="seoPT" translate="no"></b>
+      <span id="seoPD" translate="no"></span>
+    </div>
+    <div class="row2">
+      <div class="field"><label for="seoName">Sayt nomi</label>
+        <input id="seoName" name="siteName" maxlength="60" value="${esc(d.siteName)}" translate="no">
+        <small class="hint">Sahifa sarlavhalari oxiriga qo'shiladi: «Mahsulot nomi — ${esc(d.siteName)}»</small></div>
+      <div class="field"><label for="seoTitle">Bosh sahifa sarlavhasi <small class="muted seo-cnt" data-for="seoTitle"></small></label>
+        <input id="seoTitle" name="title" maxlength="120" value="${esc(d.title)}" translate="no">
+        <small class="hint">Brauzer yorlig'ida va Google natijasida chiqadi. 50–60 belgi eng yaxshisi</small></div>
+    </div>
+    <div class="field"><label for="seoDesc">Tavsif (meta description) <small class="muted seo-cnt" data-for="seoDesc"></small></label>
+      <textarea id="seoDesc" name="description" maxlength="300" rows="2" translate="no">${esc(d.description)}</textarea>
+      <small class="hint">Google natijasida sarlavha ostida chiqadi. 120–160 belgi eng yaxshisi</small></div>
+    <div class="field"><label for="seoKw">Kalit so'zlar <small class="muted">(ixtiyoriy)</small></label>
+      <input id="seoKw" name="keywords" maxlength="300" value="${esc(d.keywords)}" placeholder="video do'kon, onlayn xarid, kiyim, Toshkent" translate="no">
+      <small class="hint">Vergul bilan. Yandex qisman hisobga oladi, Google e'tiborsiz qoldiradi</small></div>
+    <div class="field"><label>Ulashish rasmi (Open Graph)</label>
+      <div class="seo-og">
+        <span class="seo-og-img" id="seoOgImg">${d.ogImage ? `<img src="${esc(d.ogImage)}" alt="" referrerpolicy="no-referrer">` : I.image}</span>
+        <div class="seo-og-acts">
+          <input id="seoOg" name="ogImage" maxlength="500" value="${esc(d.ogImage)}" placeholder="https://… yoki rasm yuklang" spellcheck="false">
+          <div><label class="btn sm">${icon("upload", 16)} Rasm yuklash<input type="file" id="seoOgFile" accept="image/*" hidden></label>
+            ${d.ogImage ? `<button type="button" class="btn sm ghost" id="seoOgClear">O'chirish</button>` : ""}</div>
+        </div>
+      </div>
+      <small class="hint">Havola Telegram, Facebook va boshqalarda ulashilganda chiqadi. 1200×630 px tavsiya etiladi. Mahsulot va do'kon sahifalari o'z rasmi bilan chiqadi</small></div>
+    <label class="switch seo-idx"><input type="checkbox" name="index" ${d.index ? "checked" : ""}><span></span>
+      Qidiruv tizimlarida ko'rinsin (Google, Yandex)</label>
+    <small class="hint">O'chirilsa, robots.txt barcha botlarni to'xtatadi va sahifalarga noindex qo'yiladi — sayt sinov bosqichida bo'lsa qulay</small>
+    <div class="row2">
+      <div class="field"><label for="seoG">Google Search Console kodi</label>
+        <input id="seoG" name="googleVerify" maxlength="200" value="${esc(d.googleVerify)}" placeholder="google-site-verification kodi" spellcheck="false" translate="no">
+        <small class="hint">search.google.com/search-console → HTML tag. Butun tegni qo'ysangiz ham bo'ladi</small></div>
+      <div class="field"><label for="seoY">Yandex Webmaster kodi</label>
+        <input id="seoY" name="yandexVerify" maxlength="200" value="${esc(d.yandexVerify)}" placeholder="yandex-verification kodi" spellcheck="false" translate="no">
+        <small class="hint">webmaster.yandex.ru → Meta-teg</small></div>
+    </div>
+    <div class="seo-links">
+      <a href="/robots.txt" target="_blank" rel="noopener" translate="no">robots.txt ↗</a>
+      <a href="/sitemap.xml" target="_blank" rel="noopener" translate="no">sitemap.xml ↗</a>
+      <small class="hint">Sitemap manzilini Google Search Console va Yandex Webmaster'ga qo'shing${d.publicUrl ? "" : " (avval API kalitlaridagi «Sayt manzili» ni kiriting)"}</small>
+    </div>
+    <div class="form-error"></div>
+    <button class="btn btn-primary" type="submit">Saqlash</button>
+  </form>`;
+  const f = $("#seoForm", el);
+  const preview = () => {
+    $("#seoPT", el).textContent = f.title.value.trim() || d.defaults.title;
+    $("#seoPD", el).textContent = f.description.value.trim() || d.defaults.description;
+    $$(".seo-cnt", el).forEach((c) => {
+      const n = $("#" + c.dataset.for, el).value.trim().length;
+      const [lo, hi] = c.dataset.for === "seoTitle" ? [30, 60] : [70, 160];
+      c.textContent = `${n} ${tr("belgi")}`;
+      c.classList.toggle("warn", n > hi || n < lo);
+    });
+  };
+  f.addEventListener("input", preview);
+  preview();
+  const setImg = (url) => {
+    f.ogImage.value = url;
+    $("#seoOgImg", el).innerHTML = url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : I.image;
+  };
+  $("#seoOgFile", el).addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { setImg(await uploadImage(file)); } catch (ex) { toast(ex.message); }
+    e.target.value = "";
+  });
+  $("#seoOgClear", el)?.addEventListener("click", () => setImg(""));
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const body = { index: f.index.checked };
+    ["siteName", "title", "description", "keywords", "ogImage", "googleVerify", "yandexVerify"].forEach((k) => { body[k] = f[k].value.trim(); });
+    withBusy(f.querySelector("button[type=submit]"), async () => {
+      try {
+        const r = await post("/api/admin/seo", body, "PUT");
+        state.config.seo = { siteName: r.siteName, title: r.title };
+        setTitle();
+        toast("Saqlandi");
+        await seoForm(el);
+      } catch (ex) { formError(f, ex.message); }
+    });
+  });
+}
+
 async function adminSystem(box) {
   const d = await api("/api/admin/system");
   const st = { queued: "navbatda", running: "yuklanmoqda…", done: "joylandi", error: "xato" };
@@ -154,6 +247,10 @@ async function adminSystem(box) {
     <section class="sys-sec">
       <h2>Texnik xizmat <span class="hint">saytni vaqtincha yopish</span></h2>
       <div id="mtBox"><div class="hint">Yuklanmoqda…</div></div>
+    </section>
+    <section class="sys-sec">
+      <h2>SEO va sayt sarlavhasi <span class="hint">Google, Yandex, ulashilgan havolalar</span></h2>
+      <div id="seoBox"><div class="hint">Yuklanmoqda…</div></div>
     </section>
     <section class="sys-sec">
       <h2>Video qo'shish usullari <span class="hint">o'chirib / yoqish</span></h2>
@@ -189,6 +286,7 @@ async function adminSystem(box) {
           <td class="sys-err">${esc(e.error)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     </section>`;
   maintForm($("#mtBox", box)).catch((ex) => { $("#mtBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
+  seoForm($("#seoBox", box)).catch((ex) => { $("#seoBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
   sourcesForm($("#vsBox", box)).catch((ex) => { $("#vsBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
   keysForm($("#keysBox", box)).catch((ex) => { $("#keysBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
 }
@@ -367,6 +465,7 @@ const LOG_ACTION = {
   "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
   "settings.update": "API kalitlarini o'zgartirdi",
   "maintenance.on": "Texnik xizmat rejimini yoqdi", "maintenance.off": "Texnik xizmat rejimini o'chirdi",
+  "seo.update": "SEO sozlamalarini o'zgartirdi",
   "video_source.on": "Video qo'shish usulini yoqdi", "video_source.off": "Video qo'shish usulini o'chirdi",
   "category.create": "Kategoriya qo'shdi", "category.edit": "Kategoriyani tahrirladi", "category.delete": "Kategoriyani o'chirdi",
   "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",

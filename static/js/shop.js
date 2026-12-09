@@ -200,6 +200,7 @@ page(/^\/s\/([a-z0-9_-]+)$/, async (m) => {
   let d;
   try { d = await api("/api/shops/" + m[1]); } catch (err) { return renderMessage("🏪", err.message); }
   const sh = d.shop;
+  setTitle(sh.name);
   state.grid = d.videos;
   app.innerHTML = `<div class="page">
     ${sh.status !== "active" ? '<div class="form-error show">Bu do\'kon administrator tomonidan bloklangan va boshqalarga ko\'rinmaydi.</div>' : ""}
@@ -265,6 +266,7 @@ page(/^\/p\/(\d+)$/, async (m) => {
   const vars = it.variants || [];
   const sel = it.options.map((o) => (o.values.length === 1 ? o.values[0].uz : null));
   const desc = L(it.description, it.descriptionRu);
+  setTitle(L(it.title, it.titleRu));
   state.grid = it.videos;
   app.innerHTML = `<div class="page item-page">
     ${!it.active ? '<div class="form-error show">Bu mahsulot yashirilgan — xaridorlarga ko\'rinmaydi.</div>' : ""}

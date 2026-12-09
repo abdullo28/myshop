@@ -287,9 +287,14 @@ def config(req):
         "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
         "devLogin": auth.DEV_LOGIN, "categories": catalog.keys(),
         "categoryTree": catalog.public(), "maintenance": _maintenance(), "regions": REGIONS,
-        "videoSources": _sources().public(),
+        "videoSources": _sources().public(), "seo": _seo().public(),
         "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES, "checkout": CHECKOUT,
     }
+
+
+def _seo():
+    import seo
+    return seo
 
 
 def _sources():
