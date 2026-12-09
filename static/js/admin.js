@@ -30,9 +30,15 @@ const KEY_INFO = {
   YOUTUBE_CLIENT_SECRET: ["YouTube Client secret", "O'sha OAuth client'ning secret'i"],
   META_APP_ID: ["Meta App ID", "developers.facebook.com → ilovangiz → App settings → Basic"],
   META_APP_SECRET: ["Meta App secret", "O'sha sahifadagi App secret"],
+  R2_ACCOUNT_ID: ["Account ID", "Cloudflare → R2 → o'ng tomondagi Account ID"],
+  R2_ACCESS_KEY_ID: ["Access Key ID", "R2 → Manage API tokens → Create token (Object Read & Write, shu bucket)"],
+  R2_SECRET_ACCESS_KEY: ["Secret Access Key", "O'sha tokenning Secret Access Key'i (faqat bir marta ko'rsatiladi)"],
+  R2_BUCKET: ["Bucket nomi", "Masalan: myshop-videos"],
+  R2_PUBLIC_URL: ["Ochiq domen", "Bucket → Settings → Custom Domains: masalan https://media.myshop.uz"],
 };
 const KEY_GROUPS = [["site", "Sayt", "website"], ["telegram", "Telegram", "telegram"], ["google", "Google (Gmail bilan kirish)", "google"],
-  ["youtube", "YouTube Shorts", "youtube"], ["meta", "Instagram + Facebook (Meta)", "instagram"]];
+  ["youtube", "YouTube Shorts", "youtube"], ["meta", "Instagram + Facebook (Meta)", "instagram"],
+  ["r2", "Cloudflare R2 (videolarni saqlash)", "upload"]];
 
 async function keysForm(el) {
   const d = await api("/api/admin/settings");
@@ -42,6 +48,7 @@ async function keysForm(el) {
       <h3><span class="pn-ic kind-${ic === "website" ? "site" : ic}">${I[ic]}</span> <span translate="no">${title}</span></h3>
       ${g === "youtube" ? `<small class="hint">Redirect URI: <code translate="no">${esc(d.redirects.youtube)}</code></small>` : ""}
       ${g === "meta" ? `<small class="hint">Redirect URI: <code translate="no">${esc(d.redirects.meta)}</code></small>` : ""}
+      ${g === "r2" ? `<small class="hint">Ixtiyoriy. Beshala maydon to'ldirilsa, yuklangan videolar avtomatik R2 ga ko'chiriladi va serverdan o'chiriladi.</small>` : ""}
       ${d.fields.filter((f) => f.group === g).map((f) => `<div class="field key-field">
         <label for="k_${f.key}"><b>${KEY_INFO[f.key][0]}</b> <code translate="no">${f.key}</code>
           ${f.set ? `<span class="key-st ok">✓ ${src[f.source] || ""}</span>` : '<span class="key-st no">kiritilmagan</span>'}</label>

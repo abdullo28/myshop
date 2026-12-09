@@ -27,6 +27,7 @@ import warehouse  # noqa: F401  (goods and stock: cost price, suppliers, receipt
 import pos  # noqa: F401  (the register: shifts, sales, returns, customers' debts)
 import finance  # noqa: F401  (profit, expenses, ABC analysis, Excel)
 import social  # noqa: F401  (video cross-posting: Telegram, YouTube, Instagram, Facebook)
+import storage  # (videos kept in Cloudflare R2 when its keys are set)
 import settings  # noqa: F401  (API keys entered in the admin panel)
 import catalog  # noqa: F401  (categories and sections, edited in the admin panel)
 import search  # noqa: F401  (search conditions and suggestions under the search box)
@@ -112,6 +113,13 @@ class Handler(SimpleHTTPRequestHandler):
     def send_upload(self, name):
         path = os.path.join(api.UPLOAD_DIR, name)
         if not os.path.isfile(path):
+            if name.endswith(".mp4") and storage.enabled():   # moved to R2: the CDN serves it
+                self.send_response(302)
+                self.send_header("Location", storage.public_url(name))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             return self.send_json({"error": "Topilmadi"}, 404)
         ctype = UPLOAD_TYPES[name.rsplit(".", 1)[1]]
         size = os.path.getsize(path)
@@ -317,6 +325,7 @@ def main():
     auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
     db.init()
     social.start_worker()   # after db.init: the worker reads the videos table
+    storage.start_worker()  # moves uploaded videos to R2 (does nothing without R2 keys)
     crm.start_reminders()   # CRM tasks: Telegram reminders when they are due
     # On Windows SO_REUSEADDR lets a second server bind the same port silently,
     # so an old copy keeps answering requests. Refuse to start instead.

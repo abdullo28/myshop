@@ -195,6 +195,15 @@ Bekor qilinganda mahsulot soni omborga qaytadi. To'lov — qabul qilganda (naqd/
 Bot tokeni berilsa, **sotuvchiga yangi buyurtma haqida**, xaridorga esa **status o'zgarganda** Telegram xabari boradi
 (Telegram orqali kirgan foydalanuvchilarga).
 
+### Cloudflare R2 (videolarni saqlash, ixtiyoriy)
+Kalitlar kiritilmasa videolar serverning `uploads/` papkasida qoladi. Kiritilsa, yuklangan videolar
+(avvalgilari ham) fon jarayonida R2 ga ko'chiriladi va serverdan o'chiriladi; ularni Cloudflare beradi.
+1. Cloudflare → **R2** → *Create bucket* (masalan `myshop-videos`).
+2. Bucket → *Settings* → *Custom Domains* → `media.myshop.uz` ni ulang.
+3. R2 → *Manage API tokens* → *Create API token*: **Object Read & Write**, faqat shu bucket.
+4. Admin panel → Tizim → API kalitlari → «Cloudflare R2»: Account ID, Access Key ID, Secret Access Key,
+   bucket nomi va `https://media.myshop.uz` ni kiriting.
+
 ### Google (Gmail)
 1. https://console.cloud.google.com → APIs & Services → Credentials → **OAuth client ID** → *Web application*.
 2. *Authorized JavaScript origins*: `https://myshop.uz` (sinov uchun `http://localhost:8000` ham qo'shing).
@@ -213,6 +222,7 @@ Bot tokeni berilsa, **sotuvchiga yangi buyurtma haqida**, xaridorga esa **status
 | `COOKIE_SECURE` | `1` — HTTPS da ishlaganda | — |
 | `PUBLIC_URL` | Saytning ochiq manzili (`https://myshop.uz`): OAuth qaytish manzillari va Instagram uchun | — |
 | `MAX_VIDEO_MB` | Yuklanadigan videoning eng katta hajmi | `300` |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` | Videolarni Cloudflare R2 da saqlash (admin panelda ham kiritiladi) | — |
 | `FFMPEG` | ffmpeg dasturi yo'li (bo'lsa videolar MP4 H.264 ga o'giriladi) | `ffmpeg` |
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | YouTube Shorts'ga joylash | — |
 | `META_APP_ID`, `META_APP_SECRET`, `META_API_VERSION` | Instagram Reels va Facebook Reels'ga joylash | —, —, `v21.0` |

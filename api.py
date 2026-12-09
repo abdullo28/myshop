@@ -537,8 +537,24 @@ def delete_video(req, vid):
     if not shop_side:
         t = req.c.execute("SELECT title FROM videos WHERE id=?", (int(vid),)).fetchone()
         audit.log(req, "video.delete", "video", int(vid), t["title"] if t else "")
+    files = _own_files(req.c, [int(vid)])
     req.c.execute("DELETE FROM videos WHERE id=?", (int(vid),))
+    req.c.commit()
+    _forget(files)
     return {"ok": True}
+
+
+def _own_files(c, ids):
+    """file names of uploaded (myshop) videos among these ids"""
+    qs = ",".join("?" * len(ids))
+    return [r["video_url"].rsplit("/", 1)[1] for r in
+            c.execute(f"SELECT video_url FROM videos WHERE source='myshop' AND id IN ({qs})", ids)]
+
+
+def _forget(files):
+    import storage
+    for name in files:
+        storage.forget(name)
 
 
 @route("POST", r"/api/videos/(\d+)/(like|save|view)")
@@ -1661,7 +1677,10 @@ def admin_bulk_videos(req):
             fail("Noto'g'ri kategoriya")
         n = req.c.execute(f"UPDATE videos SET category=?, subcategory='' WHERE id IN ({qs})", (cat, *ids)).rowcount
     elif action == "delete":
+        files = _own_files(req.c, ids)
         n = req.c.execute(f"DELETE FROM videos WHERE id IN ({qs})", ids).rowcount
+        req.c.commit()
+        _forget(files)
     else:
         fail("Noto'g'ri amal")
     return {"done": n, "skipped": []}

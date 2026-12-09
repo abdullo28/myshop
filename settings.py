@@ -17,6 +17,7 @@ import audit
 import auth
 import db
 import social
+import storage
 from web import fail, route, s
 
 # key, module, attribute, secret?, group
@@ -29,6 +30,11 @@ FIELDS = [
     ("YOUTUBE_CLIENT_SECRET", social, "YT_CLIENT_SECRET", True, "youtube"),
     ("META_APP_ID", social, "META_APP_ID", False, "meta"),
     ("META_APP_SECRET", social, "META_APP_SECRET", True, "meta"),
+    ("R2_ACCOUNT_ID", storage, "ACCOUNT_ID", False, "r2"),
+    ("R2_ACCESS_KEY_ID", storage, "ACCESS_KEY_ID", False, "r2"),
+    ("R2_SECRET_ACCESS_KEY", storage, "SECRET_ACCESS_KEY", True, "r2"),
+    ("R2_BUCKET", storage, "BUCKET", False, "r2"),
+    ("R2_PUBLIC_URL", storage, "PUBLIC_URL", False, "r2"),
 ]
 KEYS = {f[0]: f for f in FIELDS}
 ENV = {k: os.environ.get(k, "") for k in KEYS}   # what the server was started with
@@ -45,7 +51,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 def clean(key, v):
     v = (v or "").strip()
-    if key == "PUBLIC_URL":
+    if key in ("PUBLIC_URL", "R2_PUBLIC_URL"):
         return v.rstrip("/")
     if key == "TELEGRAM_BOT_USERNAME":
         return v.lstrip("@")
@@ -133,6 +139,9 @@ def save_settings(req):
     url = vals.get("PUBLIC_URL")
     if url and not re.fullmatch(r"https?://[\w.-]+(:\d+)?", url):
         fail("Sayt manzili https://myshop.uz ko'rinishida bo'lishi kerak")
+    r2url = vals.get("R2_PUBLIC_URL")
+    if r2url and not re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./-]*)?", r2url):
+        fail("R2 ochiq domeni https://media.myshop.uz ko'rinishida bo'lishi kerak")
     token = vals.get("TELEGRAM_BOT_TOKEN")
     if token:
         if not re.fullmatch(r"\d{5,}:[\w-]{30,}", token):

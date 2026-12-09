@@ -159,7 +159,8 @@ def multipart(fields, file_field, path, filename):
 
 
 def video_path(v):
-    return os.path.join(api.UPLOAD_DIR, v["video_url"].rsplit("/", 1)[1])
+    import storage   # brings the file back from R2 if it was moved there
+    return storage.local_path(v["video_url"].rsplit("/", 1)[1])
 
 
 # ================================================================ Telegram channel
@@ -590,6 +591,7 @@ def default_caption(v):
 # ================================================================ admin: what is set up on the server
 @route("GET", r"/api/admin/system", role="admin")
 def admin_system(req):
+    import storage
     """which keys / options are set (never the values themselves) + cross-posting activity"""
     counts = {r["status"]: r["n"] for r in req.c.execute("SELECT status, COUNT(*) n FROM social_posts GROUP BY status")}
     errors = [{"id": r["id"], "network": r["network"], "error": r["error"], "shop": r["name"], "videoId": r["video_id"],
@@ -606,6 +608,10 @@ def admin_system(req):
             {"key": "GOOGLE_CLIENT_ID", "ok": bool(auth.GOOGLE_CLIENT_ID), "hint": "Gmail bilan kirish"},
             {"key": "YOUTUBE_CLIENT_ID / SECRET", "ok": bool(YT_CLIENT_ID and YT_CLIENT_SECRET), "hint": "YouTube Shorts'ga joylash"},
             {"key": "META_APP_ID / SECRET", "ok": bool(META_APP_ID and META_APP_SECRET), "hint": "Instagram Reels va Facebook Reels'ga joylash"},
+            {"key": "R2 (Cloudflare)", "ok": storage.enabled(),
+             "hint": "Videolar Cloudflare R2 da saqlanadi" + (f" · ko'chirildi: {storage.STATUS['moved']}" if storage.STATUS["moved"] else "")
+                     if storage.enabled() else "Ixtiyoriy: kalitlar kiritilsa, videolar serverda emas, R2 da saqlanadi",
+             "value": storage.STATUS["error"] if storage.enabled() else ""},
             {"key": "ffmpeg", "ok": bool(api.FFMPEG), "hint": "Videolarni MP4 ga o'girish. Bo'lmasa faqat MP4 / MOV qabul qilinadi"},
         ],
         "mode": "checkout" if api.CHECKOUT else "classifieds",
