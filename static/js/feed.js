@@ -140,7 +140,125 @@ function applySound(f) {
 }
 function applySoundAll() {
   $$('[data-act="sound"]:not([disabled])').forEach((b) => { b.innerHTML = soundOn() ? I.soundOn : I.soundOff; });
-  $$(".vbox iframe, .vbox video.vplay").forEach(applySound);
+  $$(".vbox iframe, .vbox video.vmain").forEach(applySound);
+  $$(".vbox video.vmain").forEach((f) => f.dispatchEvent(new Event("volumechange")));
+}
+function toggleSound() {
+  state.muted = soundOn(); // flip what the user actually hears
+  gestured = true;
+  store.set("muted", state.muted);
+  applySoundAll();
+}
+
+/* ---------- the player of videos uploaded to myshop.uz: play / pause, seek bar, time, volume */
+const PI = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none" font-family="Arial">5</text></svg>',
+  fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none" font-family="Arial">5</text></svg>',
+};
+const fmtTime = (s) => {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
+};
+function mountPlayer(box, v) {
+  box.querySelector(".caption").insertAdjacentHTML("beforebegin",
+    `<video class="vmain" src="${esc(v.videoUrl)}" ${v.poster ? `poster="${esc(v.poster)}"` : ""} playsinline loop muted autoplay preload="auto"></video>
+    <div class="vflash" aria-hidden="true"></div>
+    <div class="vctl">
+      <input class="vseek" type="range" min="0" max="1000" step="1" value="0" aria-label="Video vaqti">
+      <div class="vctl-row">
+        <button type="button" class="vcb" data-vc="play" aria-label="Pauza">${PI.pause}</button>
+        <button type="button" class="vcb vskip" data-vc="back" aria-label="5 soniya orqaga">${PI.back}</button>
+        <button type="button" class="vcb vskip" data-vc="fwd" aria-label="5 soniya oldinga">${PI.fwd}</button>
+        <span class="vtime" translate="no">0:00 / 0:00</span>
+        <span class="vgap"></span>
+        <div class="vvol">
+          <button type="button" class="vcb" data-vc="mute" aria-label="Ovoz">${soundOn() ? I.soundOn : I.soundOff}</button>
+          <input class="vvol-r" type="range" min="0" max="1" step="0.05" aria-label="Ovoz balandligi">
+        </div>
+      </div>
+    </div>`);
+  box.classList.add("has-player");
+  const f = box.querySelector("video.vmain");
+  const seek = box.querySelector(".vseek"), time = box.querySelector(".vtime");
+  const playBtn = box.querySelector('[data-vc="play"]'), muteBtn = box.querySelector('[data-vc="mute"]');
+  const vol = box.querySelector(".vvol-r"), flash = box.querySelector(".vflash");
+  f.volume = store.get("volume", 1);
+  let dragging = false;
+
+  const paint = () => {
+    const d = f.duration || 0;
+    const p = d ? f.currentTime / d : 0;
+    if (!dragging) seek.value = Math.round(p * 1000);
+    seek.style.setProperty("--p", (dragging ? seek.value / 10 : p * 100) + "%");
+    time.textContent = `${fmtTime(dragging ? (seek.value / 1000) * d : f.currentTime)} / ${fmtTime(d)}`;
+  };
+  const loop = () => { if (!f.isConnected) return; if (!f.paused) paint(); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  const syncPlay = () => {
+    playBtn.innerHTML = f.paused ? PI.play : PI.pause;
+    playBtn.setAttribute("aria-label", tr(f.paused ? "Ijro etish" : "Pauza"));
+    box.classList.toggle("paused", f.paused);
+    if (f.paused) flash.innerHTML = PI.play;
+  };
+  const syncVol = () => {
+    const on = !f.muted && f.volume > 0;
+    muteBtn.innerHTML = on ? I.soundOn : I.soundOff;
+    vol.value = f.muted ? 0 : f.volume;
+    vol.style.setProperty("--p", (f.muted ? 0 : f.volume * 100) + "%");
+  };
+  const showFlash = (html) => {
+    flash.innerHTML = html;
+    flash.classList.remove("go");
+    void flash.offsetWidth;   // restart the animation
+    flash.classList.add("go");
+  };
+  const toggle = () => {
+    if (f.paused) f.play().catch(() => {}); else f.pause();
+    showFlash(PI.play);   // while paused the big play sign stays (CSS); on play it fades out
+  };
+  const skip = (sec) => {
+    if (!f.duration) return;
+    f.currentTime = Math.min(Math.max(0, f.currentTime + sec), f.duration - 0.1);
+    if (!f.paused) showFlash(sec < 0 ? PI.back : PI.fwd);
+    paint();
+  };
+  box._player = { toggle, skip };
+
+  f.addEventListener("loadedmetadata", () => {
+    box.classList.toggle("wide", f.videoWidth > f.videoHeight * 1.05);   // landscape: shown whole, not cropped
+    paint();
+  });
+  ["play", "pause"].forEach((ev) => f.addEventListener(ev, syncPlay));
+  f.addEventListener("timeupdate", paint);
+  f.addEventListener("volumechange", syncVol);
+  f.addEventListener("click", toggle);
+  playBtn.addEventListener("click", toggle);
+  box.querySelector('[data-vc="back"]').addEventListener("click", () => skip(-5));
+  box.querySelector('[data-vc="fwd"]').addEventListener("click", () => skip(5));
+  muteBtn.addEventListener("click", toggleSound);
+  seek.addEventListener("pointerdown", () => { dragging = true; });
+  seek.addEventListener("input", () => {
+    dragging = true;
+    if (f.duration) f.currentTime = (seek.value / 1000) * f.duration;
+    paint();
+  });
+  const release = () => { dragging = false; paint(); };
+  seek.addEventListener("change", release);
+  seek.addEventListener("pointerup", release);
+  seek.addEventListener("pointercancel", release);
+  vol.addEventListener("input", () => {
+    const x = Number(vol.value);
+    if (x > 0) { f.volume = x; store.set("volume", x); }
+    if ((x > 0) !== soundOn()) toggleSound(); else syncVol();
+  });
+  // a swipe on the controls must not scroll the feed to the next video
+  box.querySelector(".vctl").addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
+  syncPlay();
+  syncVol();
+  applySound(f);
 }
 for (const ev of ["pointerdown", "pointerup", "touchend", "keydown", "click"]) {
   document.addEventListener(ev, (e) => {
@@ -201,13 +319,7 @@ function onSlideVisible(entries) {
       const v = state.feed.find((x) => x.id === id);
       if (location.pathname !== "/v/" + id) history.replaceState({}, "", "/v/" + id);
       if (v.source === "myshop") {
-        if (!box.querySelector("video.vplay")) {
-          box.querySelector(".caption").insertAdjacentHTML("beforebegin",
-            `<video class="vplay" src="${esc(v.videoUrl)}" ${v.poster ? `poster="${esc(v.poster)}"` : ""} playsinline loop muted autoplay preload="auto"></video>`);
-          const f = box.querySelector("video.vplay");
-          f.addEventListener("click", () => (f.paused ? f.play() : f.pause()));
-          applySound(f);
-        }
+        if (!box.querySelector("video.vmain")) mountPlayer(box, v);
       } else if (!box.querySelector("iframe")) {
         const ig = v.source === "instagram";
         box.querySelector(".caption").insertAdjacentHTML("beforebegin",
@@ -223,7 +335,9 @@ function onSlideVisible(entries) {
       }
     } else {
       box.querySelector("iframe")?.remove();
-      box.querySelector("video.vplay")?.remove();
+      box.querySelectorAll("video.vmain, .vflash, .vctl").forEach((el) => el.remove());
+      box.classList.remove("has-player", "paused", "wide");
+      delete box._player;
       igResize.unobserve(box);
     }
   }
@@ -468,10 +582,7 @@ app.addEventListener("click", async (e) => {
   if (act === "prev" || act === "next") {
     track.scrollBy({ top: (act === "next" ? 1 : -1) * track.clientHeight, behavior: "smooth" });
   } else if (act === "sound") {
-    state.muted = soundOn(); // flip what the user actually hears
-    gestured = true;
-    store.set("muted", state.muted);
-    applySoundAll();
+    toggleSound();
   } else if (act === "like" || act === "save") {
     const isLike = act === "like";
     const undo = isLike ? state.liked.has(v.id) : state.saved.includes(v.id);
@@ -536,6 +647,12 @@ document.addEventListener("keydown", (e) => {
     track.scrollBy({ top: (e.key === "ArrowDown" ? 1 : -1) * track.clientHeight, behavior: "smooth" });
   }
   if (e.key === "Escape") closeSheet();
+  // the visible uploaded video: space / k — play or pause, ← → — 5 seconds back / forward, m — sound
+  const box = [...$$(".vbox.has-player")].find((b) => { const r = b.getBoundingClientRect(); return r.top < innerHeight / 2 && r.bottom > innerHeight / 2; });
+  if (!box?._player || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " " || e.key === "k") { e.preventDefault(); box._player.toggle(); }
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); box._player.skip(e.key === "ArrowLeft" ? -5 : 5); }
+  else if (e.key === "m") toggleSound();
 });
 
 /* ================================================================ grid pages */

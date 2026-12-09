@@ -1620,7 +1620,50 @@ dialog.modal.chat-dlg > .modal-x { display: none; }
 .dof-qty b { margin-left: auto; font-size: 17px; }
 
 /* ---------- videos uploaded to myshop.uz */
-.vbox video.vplay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+/* the player of uploaded videos */
+.vbox video.vmain { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; cursor: pointer; border-radius: 0; }
+.vbox.wide video.vmain { object-fit: contain; background: transparent; }
+.vbox.wide .poster { filter: blur(28px) brightness(.45); transform: scale(1.2); }
+.vbox.has-player .caption { padding-bottom: 70px; }
+.vflash { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%;
+  background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; pointer-events: none; opacity: 0; z-index: 2; }
+.vflash svg { width: 38px; height: 38px; }
+.vflash.go { animation: vflash .6s ease-out; }
+@keyframes vflash { 0% { opacity: 1; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.25); } }
+.vbox.paused .vflash { opacity: 1; animation: none; }
+.vbox.paused .vflash svg { margin-left: 4px; }
+.vctl { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 18px 12px 8px; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.55)); opacity: 0; transition: opacity .2s; }
+.vbox:hover .vctl, .vbox.paused .vctl, .vctl:focus-within { opacity: 1; }
+.vctl-row { display: flex; align-items: center; gap: 2px; }
+.vcb { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+.vcb:hover { background: rgba(255,255,255,.16); }
+.vcb svg { width: 22px; height: 22px; }
+.vtime { font-size: 12.5px; font-variant-numeric: tabular-nums; margin-left: 6px; opacity: .92; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.vgap { flex: 1; }
+.vvol { display: flex; align-items: center; }
+.vctl input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; cursor: pointer; --p: 0%; }
+.vctl input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px;
+  background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,.3) var(--p)); }
+.vctl input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255,255,255,.3); }
+.vctl input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: #fff; }
+.vctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); transform: scale(0); transition: transform .15s; }
+.vctl input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; transform: scale(0); transition: transform .15s; }
+.vctl input[type=range]:hover::-webkit-slider-thumb, .vctl input[type=range]:active::-webkit-slider-thumb, .vctl input[type=range]:focus-visible::-webkit-slider-thumb { transform: scale(1); }
+.vctl input[type=range]:hover::-moz-range-thumb, .vctl input[type=range]:active::-moz-range-thumb { transform: scale(1); }
+.vseek { display: block; width: 100%; height: 16px; }
+.vseek:hover::-webkit-slider-runnable-track, .vseek:active::-webkit-slider-runnable-track { height: 6px; }
+.vseek:hover::-webkit-slider-thumb, .vseek:active::-webkit-slider-thumb { margin-top: -4px; }
+.vvol-r { width: 0; height: 16px; opacity: 0; transition: width .2s, opacity .2s, margin .2s; }
+.vvol:hover .vvol-r, .vvol:focus-within .vvol-r { width: 76px; opacity: 1; margin: 0 8px 0 4px; }
+@media (hover: none) {
+  .vctl { opacity: 1; padding: 10px 10px 4px; background: none; }
+  .vctl-row { display: none; }   /* phone: the seek bar only (TikTok-like); tap the video to pause */
+  .vbox.paused .vctl-row { display: flex; }
+  .vctl input[type=range]::-webkit-slider-thumb { transform: scale(1); }
+  .vbox.has-player .caption { padding-bottom: 30px; }
+  .vbox.has-player.paused .caption { padding-bottom: 70px; }
+}
 .vbox video.poster { background: #000; }
 .card video.vthumb { width: 100%; height: 100%; object-fit: cover; background: #111; pointer-events: none; }
 
