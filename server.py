@@ -5,6 +5,7 @@ Faqat Python standart kutubxonasi ishlatiladi (o'rnatish shart emas):
     py server.py --dev                # lokal sinov: pochta bilan parolsiz kirish yoqiladi
     py server.py make-admin EMAIL     # foydalanuvchini admin qilish (yoki Telegram ID)
     py server.py set-password EMAIL   # hisobga parol o'rnatish (pochta + parol bilan kirish uchun)
+    py server.py backup               # zaxira nusxa: baza + fayllar (backup.py ga qarang)
 Sozlamalar: README.md
 """
 
@@ -322,6 +323,10 @@ def main():
         return make_admin(args[1])
     if args[:1] == ["set-password"] and len(args) == 2:
         return set_password(args[1])
+    if args[:1] == ["backup"]:
+        import backup
+        db.init()
+        sys.exit(backup.run())
     auth.DEV_LOGIN = "--dev" in args or os.environ.get("DEV_LOGIN") == "1"
     db.init()
     social.start_worker()   # after db.init: the worker reads the videos table

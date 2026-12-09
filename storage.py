@@ -5,6 +5,7 @@
     R2_SECRET_ACCESS_KEY   o'sha tokenning secret'i
     R2_BUCKET              bucket nomi (masalan myshop-videos)
     R2_PUBLIC_URL          bucketga ulangan ochiq domen (masalan https://media.myshop.uz)
+    R2_BACKUP_BUCKET       zaxira nusxalar uchun ALOHIDA bucket, ochiq domensiz (backup.py)
     R2_ENDPOINT            (faqat muhitdan, ixtiyoriy) boshqa S3-mos xizmat yoki sinov serveri
 
 Kalitlar kiritilmasa hammasi avvalgidek: videolar serverning uploads/ papkasida.
@@ -33,6 +34,7 @@ ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "")
 SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "")
 BUCKET = os.environ.get("R2_BUCKET", "")
 PUBLIC_URL = os.environ.get("R2_PUBLIC_URL", "")
+BACKUP_BUCKET = os.environ.get("R2_BACKUP_BUCKET", "")   # private: never the public videos bucket
 ENDPOINT = os.environ.get("R2_ENDPOINT", "")   # default: https://<account>.r2.cloudflarestorage.com
 PREFIX = "videos/"
 INTERVAL = 60   # seconds between offload rounds
@@ -80,13 +82,13 @@ def sign(method, url, headers, payload_hash, key_id, secret, region="auto", serv
     return h
 
 
-def _object_url(name):
+def _object_url(name, bucket=None, prefix=PREFIX):
     base = (ENDPOINT or f"https://{ACCOUNT_ID}.r2.cloudflarestorage.com").rstrip("/")
-    return f"{base}/{BUCKET}/{PREFIX}{name}"
+    return f"{base}/{bucket or BUCKET}/{prefix}{name}"
 
 
-def _request(method, name, body=None, payload_hash=None, headers=None, timeout=60):
-    url = _object_url(name)
+def _request(method, name, body=None, payload_hash=None, headers=None, timeout=60, bucket=None, prefix=PREFIX):
+    url = _object_url(name, bucket, prefix)
     h = sign(method, url, headers or {}, payload_hash or hashlib.sha256(b"").hexdigest(), ACCESS_KEY_ID, SECRET_ACCESS_KEY)
     req = urllib.request.Request(url, data=body, method=method, headers=h)
     try:
@@ -106,12 +108,20 @@ def _file_sha256(path):
     return h.hexdigest()
 
 
-def put(path, name, ctype="video/mp4"):
+def put(path, name, ctype="video/mp4", bucket=None, prefix=PREFIX):
     size = os.path.getsize(path)
+    headers = {"Content-Type": ctype, "Content-Length": str(size)}
+    if bucket is None:   # videos: the file never changes
+        headers["Cache-Control"] = "public, max-age=31536000, immutable"
     with open(path, "rb") as f:
-        _request("PUT", name, body=f, payload_hash=_file_sha256(path), timeout=900,
-                 headers={"Content-Type": ctype, "Content-Length": str(size),
-                          "Cache-Control": "public, max-age=31536000, immutable"}).close()
+        _request("PUT", name, body=f, payload_hash=_file_sha256(path), timeout=900, headers=headers,
+                 bucket=bucket, prefix=prefix).close()
+
+
+def backups_enabled():
+    """a private bucket for backups, different from the public videos bucket"""
+    return bool((ACCOUNT_ID or ENDPOINT) and ACCESS_KEY_ID and SECRET_ACCESS_KEY and BACKUP_BUCKET
+                and BACKUP_BUCKET != BUCKET)
 
 
 def get(name, path):

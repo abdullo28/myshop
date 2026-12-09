@@ -1,0 +1,10 @@
+[Unit]
+Description=myshop.uz zaxira nusxa: har kuni 03:30 da
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

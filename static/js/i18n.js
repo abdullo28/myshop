@@ -579,6 +579,8 @@ const RU = {
   "Ixtiyoriy: kalitlar kiritilsa, videolar serverda emas, R2 da saqlanadi": "Необязательно: с ключами видео хранятся не на сервере, а в R2",
   "Videolar Cloudflare R2 da saqlanadi": "Видео хранятся в Cloudflare R2",
   "R2 ochiq domeni https://media.myshop.uz ko'rinishida bo'lishi kerak": "Публичный домен R2 должен быть вида https://media.myshop.uz",
+  "Zaxira bucket": "Bucket для бэкапов",
+  "Kunlik zaxira nusxalar uchun ALOHIDA bucket, ochiq domen ulanMAGAN (masalan myshop-backups). Token ikkala bucketga ruxsatli bo'lsin": "ОТДЕЛЬНЫЙ bucket для ежедневных бэкапов, БЕЗ публичного домена (например myshop-backups). Токен должен иметь доступ к обоим bucket",
   "Kassadan xaridlar": "Покупки на кассе",
   "Nasiya qarzi:": "Долг (в рассрочку):",
   "Sotib olgan": "Купил на сумму",

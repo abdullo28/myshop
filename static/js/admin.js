@@ -35,6 +35,7 @@ const KEY_INFO = {
   R2_SECRET_ACCESS_KEY: ["Secret Access Key", "O'sha tokenning Secret Access Key'i (faqat bir marta ko'rsatiladi)"],
   R2_BUCKET: ["Bucket nomi", "Masalan: myshop-videos"],
   R2_PUBLIC_URL: ["Ochiq domen", "Bucket → Settings → Custom Domains: masalan https://media.myshop.uz"],
+  R2_BACKUP_BUCKET: ["Zaxira bucket", "Kunlik zaxira nusxalar uchun ALOHIDA bucket, ochiq domen ulanMAGAN (masalan myshop-backups). Token ikkala bucketga ruxsatli bo'lsin"],
 };
 const KEY_GROUPS = [["site", "Sayt", "website"], ["telegram", "Telegram", "telegram"], ["google", "Google (Gmail bilan kirish)", "google"],
   ["youtube", "YouTube Shorts", "youtube"], ["meta", "Instagram + Facebook (Meta)", "instagram"],

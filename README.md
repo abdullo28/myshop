@@ -204,6 +204,14 @@ Kalitlar kiritilmasa videolar serverning `uploads/` papkasida qoladi. Kiritilsa,
 4. Admin panel → Tizim → API kalitlari → «Cloudflare R2»: Account ID, Access Key ID, Secret Access Key,
    bucket nomi va `https://media.myshop.uz` ni kiriting.
 
+### Zaxira nusxa
+`py server.py backup` — baza (sayt to'xtamasdan), `private/` va `uploads/` dagi rasmlar bitta arxivga
+(videolar kirmaydi). Arxivlar baza yonidagi `backups/` da, 14 kundan eskisi o'chiriladi.
+Admin panelda **«Zaxira bucket»** (`R2_BACKUP_BUCKET`) kiritilsa, arxiv R2 ga ham yuboriladi
+(`backups/myshop-day-NN.tar.gz`, oxirgi ~31 kun). Bu bucket **ochiq domensiz** va video bucketidan
+alohida bo'lsin — arxivda foydalanuvchilar ma'lumoti bor. Serverda har kuni ishga tushirish:
+`deploy/myshop-backup.service` va `deploy/myshop-backup.timer` (fayl ichida ko'rsatma bor).
+
 ### Google (Gmail)
 1. https://console.cloud.google.com → APIs & Services → Credentials → **OAuth client ID** → *Web application*.
 2. *Authorized JavaScript origins*: `https://myshop.uz` (sinov uchun `http://localhost:8000` ham qo'shing).
@@ -222,7 +230,7 @@ Kalitlar kiritilmasa videolar serverning `uploads/` papkasida qoladi. Kiritilsa,
 | `COOKIE_SECURE` | `1` — HTTPS da ishlaganda | — |
 | `PUBLIC_URL` | Saytning ochiq manzili (`https://myshop.uz`): OAuth qaytish manzillari va Instagram uchun | — |
 | `MAX_VIDEO_MB` | Yuklanadigan videoning eng katta hajmi | `300` |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` | Videolarni Cloudflare R2 da saqlash (admin panelda ham kiritiladi) | — |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, `R2_BACKUP_BUCKET` | Videolarni Cloudflare R2 da saqlash (admin panelda ham kiritiladi) | — |
 | `FFMPEG` | ffmpeg dasturi yo'li (bo'lsa videolar MP4 H.264 ga o'giriladi) | `ffmpeg` |
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | YouTube Shorts'ga joylash | — |
 | `META_APP_ID`, `META_APP_SECRET`, `META_API_VERSION` | Instagram Reels va Facebook Reels'ga joylash | —, —, `v21.0` |

@@ -560,6 +560,8 @@ const EN = {
   "Ixtiyoriy: kalitlar kiritilsa, videolar serverda emas, R2 da saqlanadi": "Optional: with the keys, videos are kept in R2 instead of the server",
   "Videolar Cloudflare R2 da saqlanadi": "Videos are kept in Cloudflare R2",
   "R2 ochiq domeni https://media.myshop.uz ko'rinishida bo'lishi kerak": "The R2 public domain must look like https://media.myshop.uz",
+  "Zaxira bucket": "Backup bucket",
+  "Kunlik zaxira nusxalar uchun ALOHIDA bucket, ochiq domen ulanMAGAN (masalan myshop-backups). Token ikkala bucketga ruxsatli bo'lsin": "A SEPARATE bucket for daily backups, with NO public domain (e.g. myshop-backups). The token needs access to both buckets",
   "Kassadan xaridlar": "Register purchases",
   "Nasiya qarzi:": "Credit debt:",
   "Sotib olgan": "Bought",

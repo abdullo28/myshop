@@ -1,0 +1,21 @@
+# Kunlik zaxira nusxa (backup.py). O'rnatish (root):
+#   cp deploy/myshop-backup.service deploy/myshop-backup.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now myshop-backup.timer
+# Qo'lda ishga tushirish: systemctl start myshop-backup   ·   Natija: journalctl -u myshop-backup
+# Environment qatorlari myshop.service dagisi bilan bir xil bo'lsin.
+[Unit]
+Description=myshop.uz zaxira nusxa
+
+[Service]
+Type=oneshot
+User=myshop
+Group=myshop
+WorkingDirectory=/opt/myshop/app
+Environment=DB_PATH=/opt/myshop/myshop.db
+Environment=UPLOAD_DIR=/opt/myshop/uploads
+Environment=PRIVATE_DIR=/opt/myshop/private
+Environment=BACKUP_DIR=/opt/myshop/backups
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 server.py backup
+Nice=10
+IOSchedulingClass=idle

@@ -35,6 +35,7 @@ FIELDS = [
     ("R2_SECRET_ACCESS_KEY", storage, "SECRET_ACCESS_KEY", True, "r2"),
     ("R2_BUCKET", storage, "BUCKET", False, "r2"),
     ("R2_PUBLIC_URL", storage, "PUBLIC_URL", False, "r2"),
+    ("R2_BACKUP_BUCKET", storage, "BACKUP_BUCKET", False, "r2"),
 ]
 KEYS = {f[0]: f for f in FIELDS}
 ENV = {k: os.environ.get(k, "") for k in KEYS}   # what the server was started with
