@@ -1207,10 +1207,13 @@ page(/^\/add$/, async (m, params) => {
   if (editId && !ev) return renderMessage("🎬", "Video topilmadi");
   const evThumb = ev && (ev.poster || (ev.source === "youtube" ? `https://i.ytimg.com/vi/${ev.videoId}/hqdefault.jpg` : ""));
   const maxMb = social?.maxMb || 300;
+  const vs = state.config.videoSources || { upload: true, instagram: true, youtube: true };
+  const links = [vs.instagram && "Instagram Reels", vs.youtube && "YouTube Shorts"].filter(Boolean);
+  if (!ev && !vs.upload && !links.length) return renderMessage("🎬", "Video qo'shish vaqtincha o'chirilgan");
   app.innerHTML = `
   <div class="form-wrap">
     <h1>${ev ? "Videoni tahrirlash" : "Video qo'shish"}</h1>
-    <p>${ev ? "Sarlavha, tavsif, kategoriya va videodagi mahsulotlarni o'zgartiring. Videoning o'zi almashmaydi." : "Videoni myshop.uz'ga yuklang yoki Instagram Reels / YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating."}</p>
+    <p>${ev ? "Sarlavha, tavsif, kategoriya va videodagi mahsulotlarni o'zgartiring. Videoning o'zi almashmaydi." : (vs.upload && links.length === 2 ? "Videoni myshop.uz'ga yuklang yoki Instagram Reels / YouTube Shorts havolasini qo'ying va videodagi mahsulotlarni ko'rsating." : "Video qo'shing va videodagi mahsulotlarni ko'rsating.")}</p>
     <form class="form" id="addForm" novalidate>
       <section class="fsec">
         <h2>Video</h2>
@@ -1220,7 +1223,7 @@ page(/^\/add$/, async (m, params) => {
             <small>${tr("Video almashtirib bo'lmaydi — kerak bo'lsa, yangi video qo'shing")}</small>
             <a href="/v/${ev.id}" data-link>${tr("Videoni ko'rish")} ›</a></span></div>` : ""}
         <div ${ev ? "hidden" : ""}>
-        <div class="seg" id="vmode"><button type="button" data-m="file" class="on">Fayl yuklash</button><button type="button" data-m="link">Havola</button></div>
+        <div class="seg" id="vmode" ${vs.upload && links.length ? "" : 'style="display:none"'}><button type="button" data-m="file" class="on">Fayl yuklash</button><button type="button" data-m="link">Havola</button></div>
         <div class="field" id="fileBox">
           <label class="vdrop" id="vdrop">
             <input type="file" id="vfile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
@@ -1242,7 +1245,8 @@ page(/^\/add$/, async (m, params) => {
         </div>
         <div class="field" id="linkBox" hidden>
           <label for="videoUrl">Video havolasi *</label>
-          <input id="videoUrl" name="videoUrl" type="url" placeholder="https://www.instagram.com/reel/… yoki https://youtube.com/shorts/…">
+          <input id="videoUrl" name="videoUrl" type="url" placeholder="${[vs.instagram && "https://www.instagram.com/reel/…", vs.youtube && "https://youtube.com/shorts/…"].filter(Boolean).join(" yoki ")}">
+          ${links.length < 2 ? `<small class="hint">${tr("Faqat {x} havolasi qabul qilinadi").replace("{x}", links[0])}</small>` : ""}
           <div class="preview" id="preview"></div>
         </div>
         </div>
@@ -1393,6 +1397,7 @@ page(/^\/add$/, async (m, params) => {
     if ($("#pubSec")) $("#pubSec").hidden = m !== "file";
   };
   $("#vmode").addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); });
+  if (!ev && !vs.upload) setMode("link");
 
   const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   const makePoster = (vid) => new Promise((resolve) => {
@@ -1552,7 +1557,9 @@ page(/^\/add$/, async (m, params) => {
         publish: $$("#pubNets input:checked").map((i) => i.value), caption: $("#caption")?.value.trim() || "" });
     } else {
       payload.videoUrl = f.videoUrl.value.trim();
-      if (!parseVideo(payload.videoUrl)) return fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak");
+      const pv = parseVideo(payload.videoUrl);
+      if (!pv) return fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak");
+      if (vs[pv.source] === false) return fail(`${pv.source === "youtube" ? "YouTube Shorts" : "Instagram Reels"} vaqtincha o'chirilgan`);
     }
     if (payload.title.length < 3) return fail("Video sarlavhasini kiriting");
     if (!products.length) return fail("Kamida bitta mahsulotni belgilang yoki havola qo'shing");

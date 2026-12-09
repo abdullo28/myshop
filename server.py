@@ -32,6 +32,7 @@ import catalog  # noqa: F401  (categories and sections, edited in the admin pane
 import search  # noqa: F401  (search conditions and suggestions under the search box)
 import admin_tools  # noqa: F401  (admin: all products, Ctrl+K search, «Bugun» block)
 import maintenance  # (the site closed for maintenance by the admin)
+import sources  # noqa: F401  (ways to add a video, switched on / off by the admin)
 import audit  # noqa: F401  (admin actions log)
 import moderation  # noqa: F401  (listings queue, banned words)
 import trust  # noqa: F401  (complaints about listings, seller verification)

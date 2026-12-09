@@ -112,6 +112,33 @@ async function maintForm(el) {
   $("#mtSave", el).addEventListener("click", (e) => save(d.on, e.currentTarget));
 }
 
+/* ways to add a video: own file, Instagram Reels link, YouTube Shorts link */
+const VIDEO_SOURCES = [
+  ["upload", "Video yuklash", "upload", "site", "Sotuvchi videoni faylini myshop.uz'ga yuklaydi"],
+  ["instagram", "Instagram Reels", "instagram", "instagram", "Instagram Reels havolasini qo'yib video qo'shish"],
+  ["youtube", "YouTube Shorts", "youtube", "youtube", "YouTube Shorts havolasini qo'yib video qo'shish"],
+];
+async function sourcesForm(el) {
+  const d = await api("/api/admin/video-sources");
+  el.innerHTML = `<div class="vs-list">${VIDEO_SOURCES.map(([k, name, ic, kind, hint]) => `<div class="vs-row ${d[k] ? "" : "vs-off"}">
+      <span class="pn-ic kind-${kind}">${I[ic]}</span>
+      <div><b translate="no">${name}</b><small>${hint}</small></div>
+      <em>${d[k] ? "Yoqilgan" : "O'chirilgan"}</em>
+      <label class="switch"><input type="checkbox" data-src="${k}" ${d[k] ? "checked" : ""} aria-label="${name}"><span></span></label>
+    </div>`).join("")}</div>
+    <small class="hint">O'chirilgan usul bilan yangi video qo'shib bo'lmaydi. Avval qo'shilgan videolar lentada qoladi.</small>
+    <div class="form-error"></div>`;
+  $$("[data-src]", el).forEach((inp) => inp.addEventListener("change", () => withBusy(inp, async () => {
+    try {
+      const r = await post("/api/admin/video-sources", { [inp.dataset.src]: inp.checked }, "PUT");
+      state.config.videoSources = r;
+      const name = VIDEO_SOURCES.find((s) => s[0] === inp.dataset.src)[1];
+      toast(`${name}: ${inp.checked ? tr("yoqildi") : tr("o'chirildi")}`);
+      await sourcesForm(el);
+    } catch (ex) { inp.checked = !inp.checked; formError(el, ex.message); }
+  })));
+}
+
 async function adminSystem(box) {
   const d = await api("/api/admin/system");
   const st = { queued: "navbatda", running: "yuklanmoqda…", done: "joylandi", error: "xato" };
@@ -119,6 +146,10 @@ async function adminSystem(box) {
     <section class="sys-sec">
       <h2>Texnik xizmat <span class="hint">saytni vaqtincha yopish</span></h2>
       <div id="mtBox"><div class="hint">Yuklanmoqda…</div></div>
+    </section>
+    <section class="sys-sec">
+      <h2>Video qo'shish usullari <span class="hint">o'chirib / yoqish</span></h2>
+      <div id="vsBox"><div class="hint">Yuklanmoqda…</div></div>
     </section>
     <section class="sys-sec">
       <h2>Rejim</h2>
@@ -150,6 +181,7 @@ async function adminSystem(box) {
           <td class="sys-err">${esc(e.error)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     </section>`;
   maintForm($("#mtBox", box)).catch((ex) => { $("#mtBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
+  sourcesForm($("#vsBox", box)).catch((ex) => { $("#vsBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
   keysForm($("#keysBox", box)).catch((ex) => { $("#keysBox", box).innerHTML = `<div class="form-error show">${esc(ex.message)}</div>`; });
 }
 
@@ -327,6 +359,7 @@ const LOG_ACTION = {
   "report.dismiss": "Shikoyatni rad etdi", "report.delete": "Shikoyat bo'yicha xabarni o'chirdi", "report.block": "Shikoyat bo'yicha blokladi",
   "settings.update": "API kalitlarini o'zgartirdi",
   "maintenance.on": "Texnik xizmat rejimini yoqdi", "maintenance.off": "Texnik xizmat rejimini o'chirdi",
+  "video_source.on": "Video qo'shish usulini yoqdi", "video_source.off": "Video qo'shish usulini o'chirdi",
   "category.create": "Kategoriya qo'shdi", "category.edit": "Kategoriyani tahrirladi", "category.delete": "Kategoriyani o'chirdi",
   "video.approve": "Videoni tasdiqladi", "video.reject": "Videoni rad etdi",
   "item.approve": "Mahsulotni tasdiqladi", "item.reject": "Mahsulotni rad etdi",

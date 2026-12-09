@@ -287,8 +287,14 @@ def config(req):
         "googleClientId": auth.GOOGLE_CLIENT_ID, "telegramBot": auth.TELEGRAM_BOT_USERNAME,
         "devLogin": auth.DEV_LOGIN, "categories": catalog.keys(),
         "categoryTree": catalog.public(), "maintenance": _maintenance(), "regions": REGIONS,
+        "videoSources": _sources().public(),
         "slots": DELIVERY_SLOTS, "statuses": db.ORDER_STATUSES, "checkout": CHECKOUT,
     }
+
+
+def _sources():
+    import sources
+    return sources
 
 
 def _maintenance():
@@ -373,6 +379,7 @@ def upload_video(req):
     """a video file of the seller (shown in the feed, posted to Telegram / YouTube / Instagram / Facebook).
     With ffmpeg on the server it is converted to MP4 (H.264 + AAC, at most 1080 px wide, fast start) —
     the format every network accepts. Without ffmpeg an MP4 / MOV is kept as it is."""
+    _sources().require("upload")
     tmp = req.raw
     size = os.path.getsize(tmp) if tmp and os.path.exists(tmp) else 0
     if size < 1024:
@@ -409,6 +416,7 @@ def create_video(req):
     poster = ""
     if upload:
         # own video file uploaded to myshop.uz
+        _sources().require("upload")
         if not re.fullmatch(r"/uploads/[A-Za-z0-9_-]+\.mp4", upload) or not os.path.isfile(os.path.join(UPLOAD_DIR, upload.rsplit("/", 1)[1])):
             fail("Videoni qaytadan yuklang")
         poster = clean_image(d.get("poster")) if d.get("poster") else ""
@@ -420,6 +428,7 @@ def create_video(req):
         if not parsed:
             fail("Video havolasi YouTube Shorts yoki Instagram Reels bo'lishi kerak")
         source, video_id, video_url = parsed
+        _sources().require(source)
     title = s(d.get("title"), 120)
     if len(title) < 3:
         fail("Video sarlavhasi kamida 3 ta belgidan iborat bo'lsin")
